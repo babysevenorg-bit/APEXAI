@@ -1,0 +1,59 @@
+# Architecture
+
+## Product loop
+
+```text
+Prompt
+  → typed AppSpec
+  → deterministic blueprint
+  → generated project files
+  → verification
+  → preview / edit / deploy
+```
+
+## Why spec first?
+
+Weak and small models are unreliable when asked to write arbitrary files. The system asks the model for a compact JSON specification, validates it with Zod, repairs invalid output, and then uses deterministic TypeScript generators to create the project. This is the mechanism that makes cheap models usable.
+
+## Model adaptation
+
+1. `GET /v1/models` discovers models available to the user's NVIDIA key.
+2. `inferProfile` estimates tier and capabilities from model IDs.
+3. `ModelRouter` assigns roles by capability:
+   - classifier/summarizer → smallest usable model
+   - planner → largest or reasoning-capable model
+   - coder/repair → code-capable medium/large model
+   - vision → vision-capable model
+4. `generateJson` adapts prompts by tier and retries schema failures.
+5. User preferences can override any role model.
+
+## Credential isolation
+
+Credentials are stored in an encrypted JSON vault keyed by an HTTP-only session cookie. The browser receives only a masked key and status. Production deployments should replace the file vault with Postgres plus a KMS-managed key and add per-user accounts/rate limits.
+
+## Hybrid helpers
+
+`packages/hybrid` keeps two small, locally implemented helpers:
+
+1. **Snapshots (dyad-inspired)** — `SnapshotStore` records a checksummed,
+   restorable copy of every generated project. `BuildEngine` registers the
+   snapshot during a build; `/api/hybrid` lists and restores it. No Electron,
+   SQLite, or `dyad/src/pro/**` code is used.
+2. **Tool loop (chef-inspired)** — `apexHybridTools` describes a generic
+   `view_project` → `edit_file` → `verify_project` loop. `HybridController`
+   parses tool calls and applies them to in-memory project files. Convex auth,
+   provisioning, and control-plane code are excluded.
+
+The Workbench **Hybrid** tab exposes both helpers and applies restored or edited
+files to the current code/diff/preview views.
+
+## Verification
+
+`SandboxProvider` currently runs static checks. Production implementation:
+
+1. Create an isolated E2B/Daytona sandbox from a pre-warmed template.
+2. Write generated files.
+3. Run install, typecheck, lint, build, and tests.
+4. Start the app and expose a preview port.
+5. Use Playwright to click key flows and capture screenshots.
+6. Feed structured failures back into the repair stage.

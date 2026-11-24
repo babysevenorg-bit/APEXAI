@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Token efficiency · Apex by Spyro Companies</title>
+  <style>
+    :root { color-scheme: light; --bg:#f7f5fb; --panel:#fff; --text:#171428; --muted:#6c6780; --line:#e7e2f0; --accent:#6d4df6; }
+    html[data-theme="dark"] { color-scheme: dark; --bg:#0f0d18; --panel:#171426; --text:#f6f4ff; --muted:#b7b1c9; --line:#2c2740; --accent:#9b83ff; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:var(--bg); color:var(--text); font:15px/1.65 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    main { max-width:860px; margin:0 auto; padding:56px 28px 80px; }
+    .brand { display:flex; align-items:center; gap:12px; font-weight:800; letter-spacing:.14em; color:var(--accent); }
+    .brand span { width:12px; height:12px; border-radius:4px; background:linear-gradient(135deg,#7c5cff,#20d6c7); }
+    .kicker { margin-top:42px; color:var(--accent); font-size:12px; font-weight:700; letter-spacing:.18em; }
+    h1 { font-size:38px; line-height:1.15; margin:10px 0 14px; }
+    .intro { color:var(--muted); font-size:17px; max-width:700px; }
+    section { margin-top:34px; padding:24px 26px; background:var(--panel); border:1px solid var(--line); border-radius:16px; }
+    h2 { margin:0 0 10px; font-size:18px; }
+    p, li { color:var(--muted); }
+    code { background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:1px 6px; font-size:13px; }
+    a { color:var(--accent); }
+    footer { margin-top:36px; color:var(--muted); font-size:13px; }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="brand"><span></span> APEX · SPYRO COMPANIES</div>
+    <div class="kicker">APEX GUIDE</div>
+    <h1>Token efficiency</h1>
+    <p class="intro">Short prompts, bounded edits, and reusing file context reduce token use. Ask Apex to patch specific files instead of regenerating whole projects.</p>
+    <section><h2>Details</h2><p>Short prompts, bounded edits, and reusing file context reduce token use. Ask Apex to patch specific files instead of regenerating whole projects.</p></section>
+    <footer>Apex by Spyro Companies · Windows · macOS · Linux · Local-first</footer>
+  </main>
+  <script>
+    const theme = new URLSearchParams(location.search).get('theme');
+    if (theme) document.documentElement.dataset.theme = theme;
+  </script>
+</body>
+</html>

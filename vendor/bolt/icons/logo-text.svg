@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 64" role="img" aria-label="Apex by Spyro Companies wordmark">
+  <defs>
+    <linearGradient id="apexWordmark" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#7C5CFF" />
+      <stop offset="0.55" stop-color="#4D8DFF" />
+      <stop offset="1" stop-color="#20D6C7" />
+    </linearGradient>
+  </defs>
+  <rect x="2" y="6" width="52" height="52" rx="14" fill="url(#apexWordmark)" />
+  <path d="M28 16 45 50h-7.4l-3.1-6H20.5l-3.1 6H10l17-34h1Zm0 12.2-4.4 8.7h8.8L28 28.2Z" fill="#fff" />
+  <text x="68" y="38" font-family="Inter, Arial, sans-serif" font-size="30" font-weight="700" letter-spacing="3" fill="currentColor">APEX</text>
+  <text x="69" y="55" font-family="Inter, Arial, sans-serif" font-size="10" font-weight="600" letter-spacing="1.5" fill="currentColor" opacity="0.68">BY SPYRO COMPANIES</text>
+</svg>

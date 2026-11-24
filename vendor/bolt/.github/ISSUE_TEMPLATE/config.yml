@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Apex.new related issues
+    url: /apex-docs/bug-report.html
+    about: Report issues related to Apex.new (not Apex.diy)
+  - name: Chat
+    url: /apex-docs/index.html
+    about: Ask questions and discuss with other Apex.diy users.

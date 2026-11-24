@@ -1,0 +1,19 @@
+{
+  "name": "apex-app-builder",
+  "author": "Spyro Companies",
+  "private": true,
+  "version": "0.1.0",
+  "packageManager": "pnpm@12.6.0",
+  "scripts": {
+    "dev": "pnpm --filter @apex/web dev",
+    "build": "pnpm --filter @apex/web build",
+    "start": "pnpm --filter @apex/web start",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "typescript": "^5.7.0"
+  }
+}

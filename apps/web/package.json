@@ -1,0 +1,22 @@
+{
+  "name": "@apex/web",
+  "author": "Spyro Companies",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start"
+  },
+  "dependencies": {
+    "@apex/blueprints": "workspace:*",
+    "@apex/core": "workspace:*",
+    "@apex/models": "workspace:*",
+    "@apex/orchestrator": "workspace:*",
+    "@apex/sandbox": "workspace:*",
+    "next": "^15.5.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  }
+}
