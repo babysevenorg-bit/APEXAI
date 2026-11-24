@@ -1,5 +1,6 @@
 import { useEffect, useState, useRef, useMemo, useCallback } from 'react';
 import type { KeyboardEvent } from 'react';
+import { openApexSettings } from '~/lib/apex-navigation';
 import type { ModelInfo } from '~/lib/modules/llm/types';
 import { LOCAL_PROVIDERS } from '~/lib/stores/settings';
 import type { ProviderInfo } from '~/types/model';
@@ -438,9 +439,17 @@ export const ModelSelector = ({
     return (
       <div className="mb-2 p-4 rounded-lg border border-bolt-elements-borderColor bg-bolt-elements-prompt-background text-bolt-elements-textPrimary">
         <p className="text-center">
-          No providers are currently enabled. Please enable at least one provider in the settings to start using the
-          chat.
+          Apex model settings need attention. Enable the Apex NVIDIA provider in settings to start chatting.
         </p>
+        <div className="mt-3 flex justify-center">
+          <button
+            type="button"
+            onClick={() => openApexSettings('cloud-providers')}
+            className="rounded-md border border-bolt-elements-borderColor px-3 py-1.5 text-xs font-medium hover:bg-bolt-elements-background-depth-2"
+          >
+            Open Apex settings
+          </button>
+        </div>
       </div>
     );
   }

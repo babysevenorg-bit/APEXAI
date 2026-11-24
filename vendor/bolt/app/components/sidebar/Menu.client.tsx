@@ -18,6 +18,7 @@ import { Dialog, DialogButton, DialogDescription, DialogRoot, DialogTitle } from
 import { DocumentationPanel } from '~/components/ui/DocumentationPanel';
 import { SettingsButton, HelpButton } from '~/components/ui/SettingsButton';
 import { ThemeSwitch } from '~/components/ui/ThemeSwitch';
+import { APEX_OPEN_SETTINGS_EVENT, openApexSettings, type ApexSettingsTab } from '~/lib/apex-navigation';
 import { useSearchFilter } from '~/lib/hooks/useSearchFilter';
 import { db, deleteById, getAll, chatId, type ChatHistoryItem, useChatHistory } from '~/lib/persistence';
 import { DEFAULT_AVATAR, profileStore } from '~/lib/stores/profile';
@@ -47,6 +48,13 @@ const menuVariants = {
 
 type DialogContent =
   { type: 'delete'; item: ChatHistoryItem } | { type: 'bulkDelete'; items: ChatHistoryItem[] } | null;
+
+const APEX_NAV_ITEMS: Array<{ label: string; icon: string; tab: ApexSettingsTab }> = [
+  { label: 'Apex Settings', icon: 'i-ph:gear-six', tab: 'settings' },
+  { label: 'API & Keys', icon: 'i-ph:key', tab: 'cloud-providers' },
+  { label: 'Models', icon: 'i-ph:cpu', tab: 'local-providers' },
+  { label: 'Plugins', icon: 'i-ph:plug', tab: 'plugins' },
+];
 
 function CurrentDateTime() {
   const [dateTime, setDateTime] = useState(new Date());
@@ -328,6 +336,22 @@ export const Menu = () => {
     };
   }, []);
 
+  useEffect(() => {
+    const handleOpenApexSettings = (event: Event) => {
+      const detail = (event as CustomEvent<{ tab?: ApexSettingsTab }>).detail;
+
+      setSettingsInitialTab(detail?.tab ?? 'settings');
+      setIsSettingsOpen(true);
+      setOpen(false);
+    };
+
+    window.addEventListener(APEX_OPEN_SETTINGS_EVENT, handleOpenApexSettings);
+
+    return () => {
+      window.removeEventListener(APEX_OPEN_SETTINGS_EVENT, handleOpenApexSettings);
+    };
+  }, []);
+
   const handleDuplicate = async (id: string) => {
     await duplicateCurrentChat(id);
     loadEntries(); // Reload the list after duplication
@@ -405,6 +429,35 @@ export const Menu = () => {
                 <span className={selectionMode ? 'i-ph:x h-4 w-4' : 'i-ph:check-square h-4 w-4'} />
               </button>
             </div>
+            <nav
+              aria-label="Apex navigation"
+              className="rounded-lg border border-bolt-elements-borderColor bg-bolt-elements-background-depth-2 p-2"
+            >
+              <div className="px-1 pb-1 text-[10px] font-semibold uppercase tracking-wider text-bolt-elements-textTertiary">
+                Apex navigation
+              </div>
+              <div className="grid grid-cols-2 gap-1">
+                {APEX_NAV_ITEMS.map((item) => (
+                  <button
+                    key={item.label}
+                    type="button"
+                    onClick={() => openApexSettings(item.tab)}
+                    className="flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-bolt-elements-textSecondary hover:bg-bolt-elements-background-depth-3 hover:text-bolt-elements-textPrimary"
+                  >
+                    <span className={`${item.icon} h-3.5 w-3.5 shrink-0`} aria-hidden="true" />
+                    <span className="truncate">{item.label}</span>
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => setIsDocumentationOpen(true)}
+                  className="flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-bolt-elements-textSecondary hover:bg-bolt-elements-background-depth-3 hover:text-bolt-elements-textPrimary"
+                >
+                  <span className="i-ph:book h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span className="truncate">Apex docs</span>
+                </button>
+              </div>
+            </nav>
             <div className="relative w-full">
               <div className="absolute left-3 top-1/2 -translate-y-1/2">
                 <span className="i-ph:magnifying-glass h-4 w-4 text-gray-400 dark:text-gray-500" />

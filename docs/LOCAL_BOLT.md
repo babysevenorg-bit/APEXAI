@@ -94,6 +94,13 @@ These are contracts or legal notices, not product identity.
 | `package.json`, `electron-builder.yml`, `electron-update.yml`, `wrangler.jsonc` | Apex/Spyro Companies identities |
 | `public/apex-logo-*.svg`, `public/apex-favicon.svg`, `public/*.png`, `assets/icons/*` | Apex visual assets |
 | `public/apex-docs/*` | local manual, guides, release notes, and version file |
+| `app/lib/apex-navigation.ts` | shared typed event for opening the settings panel from any surface |
+| `app/lib/stores/settings.ts` | one-time bootstrap enables the Apex NVIDIA provider so the workbench is never left with zero providers |
+| `app/components/onboarding/FirstRunOnboarding.tsx` | Apex-only setup: profile, “Apex community key connected” (no other provider/model choice), MCP, appearance; skipping still leaves Apex enabled |
+| `app/components/header/Header.tsx` | always-visible “Apex Settings” button |
+| `app/components/chat/BaseChat.tsx` | intro shortcuts for Apex Settings, API & Keys, Plugins, and local docs |
+| `app/components/sidebar/Menu.client.tsx` | Apex navigation grid (settings, keys, models, plugins, docs) |
+| `app/components/chat/ModelSelector.tsx` | Apex-specific fallback with an “Open Apex settings” button |
 
 ## Verification
 

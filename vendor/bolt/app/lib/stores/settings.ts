@@ -57,6 +57,41 @@ const AUTO_ENABLED_KEY = 'auto_enabled_providers';
 // Add this helper function at the top of the file
 const isBrowser = typeof window !== 'undefined';
 
+/*
+ * Apex local patch: the local NVIDIA bridge provider is ready out of the box.
+ * The working default is applied in memory only, so first-run detection is not
+ * fooled into thinking the user already completed setup. An explicit disable
+ * in Settings is remembered with a dedicated marker and is always respected.
+ */
+const APEX_BRIDGE_DISABLED_KEY = 'apex_bridge_provider_disabled';
+
+export const getApexBridgeProviderName = (): string => {
+  const preferred =
+    typeof import.meta.env.VITE_APEX_DEFAULT_PROVIDER === 'string'
+      ? import.meta.env.VITE_APEX_DEFAULT_PROVIDER.trim()
+      : '';
+
+  return preferred || 'OpenAILike';
+};
+
+const applyApexBridgeDefault = (settings: ProviderSetting): ProviderSetting => {
+  if (!isBrowser || localStorage.getItem(APEX_BRIDGE_DISABLED_KEY)) {
+    return settings;
+  }
+
+  const name = getApexBridgeProviderName();
+  const provider = settings[name];
+
+  if (provider) {
+    settings[name] = {
+      ...provider,
+      settings: { ...provider.settings, enabled: true },
+    };
+  }
+
+  return settings;
+};
+
 // Interface for configured provider info from server
 interface ConfiguredProvider {
   name: string;
@@ -117,7 +152,7 @@ const getInitialProviderSettings = (): ProviderSetting => {
     }
   }
 
-  return initialSettings;
+  return applyApexBridgeDefault(initialSettings);
 };
 
 // Auto-enable providers that are configured on the server
@@ -221,6 +256,30 @@ export const updateProviderSettings = (provider: string, settings: IProviderSett
   // If this is a local provider, update the auto-enabled tracking
   if (LOCAL_PROVIDERS.includes(provider) && updatedProvider.settings.enabled !== undefined) {
     updateAutoEnabledTracking(provider, updatedProvider.settings.enabled);
+  }
+
+  // Remember an explicit choice to turn off the Apex provider.
+  if (isBrowser && provider === getApexBridgeProviderName() && updatedProvider.settings.enabled !== undefined) {
+    if (updatedProvider.settings.enabled) {
+      localStorage.removeItem(APEX_BRIDGE_DISABLED_KEY);
+    } else {
+      localStorage.setItem(APEX_BRIDGE_DISABLED_KEY, 'true');
+    }
+  }
+};
+
+/** Make sure the Apex bridge provider is active after onboarding/skip. */
+export const ensureApexProviderEnabled = (): void => {
+  if (!isBrowser) {
+    return;
+  }
+
+  const name = getApexBridgeProviderName();
+  const current = providersStore.get();
+  const provider = current[name];
+
+  if (provider && !provider.settings.enabled) {
+    updateProviderSettings(name, { enabled: true });
   }
 };
 

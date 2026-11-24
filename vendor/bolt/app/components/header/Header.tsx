@@ -1,6 +1,7 @@
 import { useStore } from '@nanostores/react';
 import { ClientOnly } from 'remix-utils/client-only';
 import { HeaderActionButtons } from './HeaderActionButtons.client';
+import { openApexSettings } from '~/lib/apex-navigation';
 import { ChatDescription } from '~/lib/persistence/ChatDescription.client';
 import { chatStore } from '~/lib/stores/chat';
 import { classNames } from '~/utils/classNames';
@@ -44,6 +45,19 @@ export function Header() {
           </ClientOnly>
         </>
       )}
+      <button
+        type="button"
+        onClick={() => openApexSettings('settings')}
+        title="Open Apex settings"
+        className={classNames(
+          'ml-auto flex items-center gap-1.5 rounded-md border border-bolt-elements-borderColor',
+          'px-3 py-1.5 text-xs font-medium text-bolt-elements-textPrimary',
+          'hover:bg-bolt-elements-background-depth-2 transition-colors',
+        )}
+      >
+        <span className="i-ph:gear-six text-sm" aria-hidden="true" />
+        <span>Apex Settings</span>
+      </button>
     </header>
   );
 }

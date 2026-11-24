@@ -1,16 +1,13 @@
-import Cookies from 'js-cookie';
 import { useEffect, useMemo, useState } from 'react';
 import { Dialog, DialogDescription, DialogRoot, DialogTitle } from '~/components/ui/Dialog';
-import { API_KEYS_UPDATED_EVENT, type ApiKeysUpdatedDetail } from '~/lib/api/apiKeys';
-import { setSecureCookie } from '~/lib/api/secure-cookies';
+import { openApexSettings } from '~/lib/apex-navigation';
 import { getAll, openDatabase } from '~/lib/persistence/db';
 import type { MCPConfig } from '~/lib/services/mcpService';
 import { useMCPStore } from '~/lib/stores/mcp';
 import { DEFAULT_AVATARS, DEFAULT_AVATAR, updateProfile } from '~/lib/stores/profile';
-import { providersStore, updateProviderSettings } from '~/lib/stores/settings';
+import { ensureApexProviderEnabled } from '~/lib/stores/settings';
 import { setTheme, themeStore } from '~/lib/stores/theme';
 import { THEMES, type Theme } from '~/types/theme';
-import { PROVIDER_LIST } from '~/utils/constants';
 
 const COMPLETED_KEY = 'apex_onboarding_completed';
 const EMPTY_MCP_CONFIG = { mcpServers: {} };
@@ -20,8 +17,6 @@ export function FirstRunOnboarding() {
   const [step, setStep] = useState(0);
   const [name, setName] = useState('');
   const [avatar, setAvatar] = useState<string>(DEFAULT_AVATAR);
-  const [providerName, setProviderName] = useState('');
-  const [apiKey, setApiKey] = useState('');
   const [mcpText, setMcpText] = useState(JSON.stringify(EMPTY_MCP_CONFIG, null, 2));
   const [selectedTheme, setSelectedTheme] = useState<Theme>(() => themeStore.get());
 
@@ -45,7 +40,7 @@ export function FirstRunOnboarding() {
   const initializeMcp = useMCPStore((store) => store.initialize);
   const updateMcpSettings = useMCPStore((store) => store.updateSettings);
   const mcpInitialized = useMCPStore((store) => store.isInitialized);
-  const stepTitles = useMemo(() => ['Your profile', 'Connect an AI provider', 'MCP servers', 'Appearance'], []);
+  const stepTitles = useMemo(() => ['Your profile', 'Apex is ready', 'MCP servers', 'Appearance'], []);
 
   useEffect(() => {
     let active = true;
@@ -70,8 +65,7 @@ export function FirstRunOnboarding() {
           profile?.username ||
           localStorage.getItem('apex_theme') ||
           localStorage.getItem('provider_settings') ||
-          localStorage.getItem('apex_user_profile') ||
-          Cookies.get('apiKeys'),
+          localStorage.getItem('apex_user_profile'),
         );
 
         const db = await openDatabase();
@@ -110,46 +104,13 @@ export function FirstRunOnboarding() {
   }, [open, mcpInitialized, initializeMcp]);
 
   const finish = () => {
+    /*
+     * Apex ships with a working shared NVIDIA key. Never leave the workbench
+     * with zero enabled providers, even when onboarding is skipped.
+     */
+    ensureApexProviderEnabled();
     localStorage.setItem(COMPLETED_KEY, 'true');
     setOpen(false);
-  };
-
-  const saveApiKey = () => {
-    const current = Cookies.get('apiKeys');
-
-    let keys: Record<string, string> = {};
-
-    try {
-      keys = current ? (JSON.parse(current) as Record<string, string>) : {};
-    } catch {
-      keys = {};
-    }
-
-    if (providerName && apiKey.trim()) {
-      const apiKeys = { ...keys, [providerName]: apiKey.trim() };
-      setSecureCookie('apiKeys', JSON.stringify(apiKeys), { expires: 365 });
-      window.dispatchEvent(
-        new CustomEvent<ApiKeysUpdatedDetail>(API_KEYS_UPDATED_EVENT, { detail: { apiKeys, providerName } }),
-      );
-    }
-
-    /*
-     * Onboarding is an explicit provider selection step. Start with every
-     * provider disabled and enable only the selected provider when a key was
-     * supplied. Users can enable additional providers later in Settings.
-     */
-    const currentProviders = providersStore.get();
-    Object.keys(currentProviders).forEach((name) => {
-      updateProviderSettings(name, { enabled: name === providerName && Boolean(apiKey.trim()) });
-    });
-
-    const providerSettings = providersStore.get();
-    Cookies.set(
-      'providers',
-      JSON.stringify(
-        Object.fromEntries(Object.entries(providerSettings).map(([name, provider]) => [name, provider.settings])),
-      ),
-    );
   };
 
   const next = async () => {
@@ -162,7 +123,7 @@ export function FirstRunOnboarding() {
     }
 
     if (step === 1) {
-      saveApiKey();
+      ensureApexProviderEnabled();
     }
 
     if (step === 2) {
@@ -326,39 +287,31 @@ export function FirstRunOnboarding() {
         )}
 
         {step === 1 && (
-          <div className="space-y-3">
+          <div className="space-y-4">
+            <div className="rounded-lg border border-[#2f6f52] bg-[#12261d] p-4">
+              <div className="flex items-center gap-2 text-sm font-medium text-[#7ee2a8]">
+                <span className="i-ph:check-circle h-4 w-4" aria-hidden="true" />
+                Apex community key connected
+              </div>
+              <p className="mt-2 text-sm text-[#a09baa]">
+                Free NVIDIA NIM models are already enabled for this workspace. You do not need to add another provider
+                or choose another model to start building.
+              </p>
+            </div>
             <p className="text-sm text-[#a09baa]">
-              Choose a provider and add its API key to start building. You can skip this and enable providers later in
-              Settings, then add their keys from the prompt box.
+              Want to use your own NVIDIA key or adjust the agent model? Open API &amp; model settings at any time from
+              the header, the sidebar, or this button.
             </p>
-            <label className="block text-sm font-medium" htmlFor="onboarding-provider">
-              AI provider
-            </label>
-            <select
-              id="onboarding-provider"
-              value={providerName}
-              onChange={(event) => setProviderName(event.target.value)}
-              className="w-full rounded-md border border-[#302e39] bg-[#121116] px-3 py-2 text-sm text-[#f4f1fa]"
+            <button
+              type="button"
+              onClick={() => {
+                finish();
+                openApexSettings('cloud-providers');
+              }}
+              className="rounded-md border border-[#393641] bg-[#302e39] px-4 py-2 text-sm font-medium text-[#eeeaf5] hover:bg-[#3b3846]"
             >
-              <option value="">None for now</option>
-              {PROVIDER_LIST.map((provider) => (
-                <option key={provider.name} value={provider.name}>
-                  {provider.name}
-                </option>
-              ))}
-            </select>
-            <label className="block text-sm font-medium" htmlFor="onboarding-api-key">
-              API key
-            </label>
-            <input
-              id="onboarding-api-key"
-              type="password"
-              autoComplete="new-password"
-              value={apiKey}
-              onChange={(event) => setApiKey(event.target.value)}
-              placeholder="Paste your API key"
-              className="w-full rounded-md border border-[#302e39] bg-[#121116] px-3 py-2 text-sm text-[#f4f1fa] outline-none focus:border-[#8b5cf6]"
-            />
+              Open API &amp; model settings
+            </button>
           </div>
         )}
 
