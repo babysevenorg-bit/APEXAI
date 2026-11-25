@@ -277,6 +277,13 @@ export function toSafeStreamErrorMessage(error: unknown): string {
     return 'Custom error: Network error. Please check your internet connection and try again.';
   }
 
+  if (
+    (statusCode !== undefined && [502, 503, 504].includes(statusCode)) ||
+    /\b(?:502|503|504)\b/.test(providerMessage)
+  ) {
+    return 'Custom error: The AI provider is temporarily unavailable. Apex retried automatically; wait a moment and retry, or switch models in Apex API Keys.';
+  }
+
   return 'Custom error: The AI provider request failed. Check your provider settings and try again.';
 }
 

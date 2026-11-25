@@ -79,39 +79,71 @@ export async function POST(request: NextRequest) {
     headers["X-Title"] = "Apex by Spyro Companies";
   }
 
-  try {
-    const upstream = await fetch(`${runtime.baseUrl}/chat/completions`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({ ...body, stream: body.stream === true }),
-      signal: AbortSignal.timeout(180_000),
-      cache: "no-store"
-    });
+  const payload = JSON.stringify({ ...body, stream: body.stream === true });
+  const maxAttempts = 3;
 
-    if (!upstream.ok) {
-      const detail = await upstream.text().catch(() => "");
-      return NextResponse.json(
-        {
-          error: `${runtime.label} request failed (${upstream.status}).`,
-          detail: redactSecret(detail, [runtime.apiKey])
-        },
-        { status: upstream.status, headers: cors }
-      );
-    }
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      const upstream = await fetch(`${runtime.baseUrl}/chat/completions`, {
+        method: "POST",
+        headers,
+        body: payload,
+        signal: AbortSignal.timeout(180_000),
+        cache: "no-store"
+      });
 
-    return new Response(upstream.body, {
-      status: 200,
-      headers: {
-        ...cors,
-        "Content-Type": upstream.headers.get("content-type") ?? "application/json",
-        "Cache-Control": "no-cache, no-transform",
-        "X-Apex-Model": String(body.model)
+      if (!upstream.ok) {
+        const detail = await upstream.text().catch(() => "");
+        const redactedDetail = redactSecret(detail, [runtime.apiKey]);
+
+        console.warn("[Apex chat upstream failure]", {
+          attempt,
+          status: upstream.status,
+          model: body.model,
+          stream: body.stream === true,
+          messages: Array.isArray((body as { messages?: unknown }).messages)
+            ? (body as { messages?: unknown[] }).messages?.length
+            : null,
+          tools: Array.isArray((body as { tools?: unknown }).tools)
+            ? (body as { tools?: unknown[] }).tools?.length
+            : null,
+          detail: redactedDetail.slice(0, 500)
+        });
+
+        if ([502, 503, 504].includes(upstream.status) && attempt < maxAttempts) {
+          await new Promise((resolve) => setTimeout(resolve, attempt * 600));
+          continue;
+        }
+
+        return NextResponse.json(
+          { error: `${runtime.label} request failed (${upstream.status}).`, detail: redactedDetail },
+          { status: upstream.status, headers: cors }
+        );
       }
-    });
-  } catch (error) {
-    return NextResponse.json(
-      { error: redactSecret(error instanceof Error ? error.message : String(error), [runtime.apiKey]) },
-      { status: 502, headers: cors }
-    );
+
+      return new Response(upstream.body, {
+        status: 200,
+        headers: {
+          ...cors,
+          "Content-Type": upstream.headers.get("content-type") ?? "application/json",
+          "Cache-Control": "no-cache, no-transform",
+          "X-Apex-Model": String(body.model)
+        }
+      });
+    } catch (error) {
+      const message = redactSecret(error instanceof Error ? error.message : String(error), [runtime.apiKey]);
+
+      if (attempt < maxAttempts) {
+        await new Promise((resolve) => setTimeout(resolve, attempt * 600));
+        continue;
+      }
+
+      return NextResponse.json({ error: message }, { status: 502, headers: cors });
+    }
   }
+
+  return NextResponse.json(
+    { error: `${runtime.label} request failed after ${maxAttempts} attempts.` },
+    { status: 502, headers: cors }
+  );
 }

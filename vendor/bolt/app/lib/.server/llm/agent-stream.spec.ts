@@ -135,6 +135,46 @@ describe('agent provider recovery', () => {
     expect(chunks.some((chunk) => chunk.type === 'text-delta')).toBe(false);
   });
 
+  it('satisfies a required tool step with a read-only inspection when the model only answers in prose', async () => {
+    const execute = vi.fn(async () => ({ files: ['package.json'] }));
+
+    const model = new MockLanguageModelV4({
+      doStream: async () => ({
+        stream: new ReadableStream({
+          start(controller) {
+            controller.enqueue({ type: 'stream-start', warnings: [] });
+            controller.enqueue({ type: 'text-start', id: 'prose' });
+            controller.enqueue({ type: 'text-delta', id: 'prose', delta: 'OK' });
+            controller.enqueue({ type: 'text-end', id: 'prose' });
+            finish(controller);
+          },
+        }),
+      }),
+    });
+
+    const onRetry = vi.fn();
+
+    const result = await streamText({
+      model: withAgentToolCallRecovery(withAgentStreamDeadlines(model), onRetry),
+      prompt: 'Build a landing page.',
+      toolChoice: 'required',
+      tools: {
+        project_list_paths: tool({
+          inputSchema: jsonSchema({ type: 'object', properties: {}, additionalProperties: false }),
+          execute,
+        }),
+      },
+      streamRetries: 0,
+    });
+
+    const chunks = await collect(result);
+    expect(onRetry).toHaveBeenCalledOnce();
+    expect(model.doStreamCalls).toHaveLength(2);
+    expect(execute).toHaveBeenCalledOnce();
+    expect(chunks.some((chunk) => chunk.type === 'error')).toBe(false);
+    expect(chunks.some((chunk) => chunk.type === 'text-delta')).toBe(false);
+  });
+
   it.each([
     '[{"name":"unavailable_tool","parameters":{}}]',
     'Example only: [{"name":"project_read_file","parameters":{"path":"src/index.css"}}]',

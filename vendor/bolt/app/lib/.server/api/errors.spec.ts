@@ -162,6 +162,15 @@ describe('toSafeStreamErrorMessage', () => {
     expect(toSafeStreamErrorMessage(error)).toContain('API rate limit exceeded');
   });
 
+  it('gives actionable guidance for an upstream bad gateway', () => {
+    const error = Object.assign(new Error('Provider request failed (502)'), { statusCode: 502 });
+    const hint = toSafeStreamErrorMessage(error);
+
+    expect(hint).toContain('temporarily unavailable');
+    expect(hint).toContain('Apex retried automatically');
+    expect(hint).toContain('switch models');
+  });
+
   it('returns a generic message instead of an unknown provider diagnostic', () => {
     const diagnostic = 'Request https://provider.example/?api_key=secret-value failed';
     const responseMessage = toSafeStreamErrorMessage(new Error(diagnostic));

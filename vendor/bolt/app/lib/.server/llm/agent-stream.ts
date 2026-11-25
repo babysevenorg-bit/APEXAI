@@ -170,6 +170,47 @@ export function withAgentToolCallRecovery(
                   continue;
                 }
 
+                const available = (params.tools ?? [])
+                  .filter((tool) => tool.type === 'function')
+                  .map((tool) => tool.name);
+
+                const emitFallback = (fallback: RecoveredCall, source: string) => {
+                  if (!available.includes(fallback.name)) {
+                    return false;
+                  }
+
+                  if (choice.type === 'tool' && fallback.name !== choice.toolName) {
+                    return false;
+                  }
+
+                  for (const part of buffered.filter(
+                    (part) => !part.type.startsWith('text-') && part.type !== 'finish',
+                  )) {
+                    controller.enqueue(part);
+                  }
+
+                  controller.enqueue({
+                    type: 'tool-call',
+                    toolCallId: generateId(),
+                    toolName: fallback.name,
+                    input: JSON.stringify(fallback.input),
+                    providerMetadata: { bolt: { [source]: true } },
+                  });
+
+                  const finish = buffered.find((part) => part.type === 'finish');
+
+                  if (finish?.type === 'finish') {
+                    controller.enqueue({
+                      ...finish,
+                      finishReason: { unified: 'tool-calls', raw: source },
+                    });
+                  }
+
+                  controller.close();
+
+                  return true;
+                };
+
                 /*
                  * A small model may write a final summary while a preview process
                  * is still unverified. Rather than surfacing a tool-choice error,
@@ -178,42 +219,40 @@ export function withAgentToolCallRecovery(
                 if (finished && !satisfied && !failed && missingToolCallFallback) {
                   const fallback = missingToolCallFallback(choice);
 
-                  const available = (params.tools ?? [])
-                    .filter((tool) => tool.type === 'function')
-                    .map((tool) => tool.name);
-                  const usable =
-                    fallback &&
-                    Object.keys(fallback.input).length > 0 &&
-                    available.includes(fallback.name) &&
-                    (choice.type === 'required' || fallback.name === choice.toolName);
-
-                  if (fallback && usable) {
-                    for (const part of buffered.filter(
-                      (part) => !part.type.startsWith('text-') && part.type !== 'finish',
-                    )) {
-                      controller.enqueue(part);
-                    }
-
-                    controller.enqueue({
-                      type: 'tool-call',
-                      toolCallId: generateId(),
-                      toolName: fallback.name,
-                      input: JSON.stringify(fallback.input),
-                      providerMetadata: { bolt: { recoveredFromFallback: true } },
-                    });
-
-                    const finish = buffered.find((part) => part.type === 'finish');
-
-                    if (finish?.type === 'finish') {
-                      controller.enqueue({
-                        ...finish,
-                        finishReason: { unified: 'tool-calls', raw: 'fallback-tool-call' },
-                      });
-                    }
-
-                    controller.close();
-
+                  if (fallback && emitFallback(fallback, 'recoveredFromFallback')) {
                     return;
+                  }
+                }
+
+                /*
+                 * A small model may keep answering in prose even after the retry
+                 * prompt. Satisfy a required tool step with a read-only inspection
+                 * call (or a minimal plan) so the build loop can continue instead
+                 * of failing on a tool-choice violation.
+                 */
+                if (finished && !satisfied && !failed) {
+                  const text = buffered
+                    .filter((part) => part.type === 'text-delta')
+                    .map((part) => part.delta)
+                    .join('');
+
+                  /* A malformed printed call must stay an error, not become a synthetic action. */
+                  const looksLikeToolCallAttempt = /[\[{<]/.test(text);
+
+                  if (!looksLikeToolCallAttempt) {
+                    const safeFallbacks: RecoveredCall[] = [{ name: 'project_list_paths', input: {} }];
+
+                    const plan = buildAgentPlanFallback(params.prompt);
+
+                    if (plan) {
+                      safeFallbacks.push({ name: 'agent_plan', input: plan });
+                    }
+
+                    for (const fallback of safeFallbacks) {
+                      if (emitFallback(fallback, 'recoveredFromMissingToolCall')) {
+                        return;
+                      }
+                    }
                   }
                 }
 
@@ -247,6 +286,55 @@ export function withAgentToolCallRecovery(
 type RecoveredCall = { name: string; input: Record<string, unknown> };
 type ModelTools = Parameters<Exclude<LanguageModel, string>['doStream']>[0]['tools'];
 type ToolChoice = { type: 'required' } | { type: 'tool'; toolName: string };
+
+/** Minimal valid agent_plan input derived from the latest user request. */
+function buildAgentPlanFallback(prompt: unknown): Record<string, unknown> | undefined {
+  if (!Array.isArray(prompt)) {
+    return undefined;
+  }
+
+  let request = '';
+
+  for (const message of prompt) {
+    if (!message || typeof message !== 'object' || (message as { role?: unknown }).role !== 'user') {
+      continue;
+    }
+
+    const content = (message as { content?: unknown }).content;
+
+    if (typeof content === 'string') {
+      request = content;
+    } else if (Array.isArray(content)) {
+      request = content
+        .map((part) => {
+          if (typeof part === 'string') {
+            return part;
+          }
+
+          if (part && typeof part === 'object' && 'text' in part) {
+            return String((part as { text?: unknown }).text ?? '');
+          }
+
+          return '';
+        })
+        .join('\n');
+    }
+  }
+
+  return {
+    goal: request.slice(0, 500) || 'Inspect the project and complete the requested change.',
+    steps: [
+      'Inspect the current project files.',
+      'Implement the requested change.',
+      'Run the relevant checks and verify the result.',
+    ],
+    criteria: [
+      { id: 'implemented', description: 'The requested change is present in the project.' },
+      { id: 'verified', description: 'Relevant checks pass and the result is verified.' },
+    ],
+    requiresPreview: true,
+  };
+}
 
 const RECOVERABLE_ARGUMENT_KEYS = new Set([
   'path',
