@@ -37,6 +37,20 @@ const TOOL_ALIASES: Record<string, string> = {
   run_command: 'project_run_command',
   runCommand: 'project_run_command',
   shell: 'project_run_command',
+  create_directory: 'project_create_directory',
+  createDirectory: 'project_create_directory',
+  make_directory: 'project_create_directory',
+  makeDirectory: 'project_create_directory',
+  create_folder: 'project_create_directory',
+  createFolder: 'project_create_directory',
+  mkdir: 'project_create_directory',
+  delete_directory: 'project_delete_path',
+  deleteDirectory: 'project_delete_path',
+  delete_folder: 'project_delete_path',
+  deleteFolder: 'project_delete_path',
+  remove_directory: 'project_delete_path',
+  remove_folder: 'project_delete_path',
+  rmdir: 'project_delete_path',
 };
 
 function parseInput(value: unknown): JsonRecord | undefined {
@@ -499,6 +513,13 @@ export function normalizeBuildToolCall({
     candidateArgs = { query: rawText };
   } else if (rawText && !args && target === 'project_list_paths') {
     candidateArgs = { path: rawText };
+  } else if (target === 'project_delete_path') {
+    /*
+     * Small models frequently omit `recursive` when deleting a directory they
+     * just created. A file delete is unaffected by the flag, so default it on
+     * instead of surfacing a tool error that burns a generation step.
+     */
+    candidateArgs = { ...record, recursive: record.recursive ?? true };
   } else {
     candidateArgs = record;
   }

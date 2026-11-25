@@ -221,6 +221,47 @@ describe('small-model tool call repair', () => {
     );
   });
 
+  it.each(['create_directory', 'mkdir', 'create_folder'])(
+    'maps a %s call to the supplied directory tool',
+    async (toolName) => {
+      const chunks = await streamToolCall(
+        toolName,
+        { path: 'src/components/ui' },
+        {
+          project_create_directory: projectToolDefinitions.project_create_directory,
+        },
+      );
+
+      expect(chunks.some((chunk) => chunk.type === 'tool-input-error')).toBe(false);
+      expect(chunks).toContainEqual(
+        expect.objectContaining({
+          type: 'tool-input-available',
+          toolName: 'project_create_directory',
+          input: { path: 'src/components/ui' },
+        }),
+      );
+    },
+  );
+
+  it('defaults recursive when a loose delete call targets a directory', async () => {
+    const chunks = await streamToolCall(
+      'delete_folder',
+      { path: 'src/lib' },
+      {
+        project_delete_path: projectToolDefinitions.project_delete_path,
+      },
+    );
+
+    expect(chunks.some((chunk) => chunk.type === 'tool-input-error')).toBe(false);
+    expect(chunks).toContainEqual(
+      expect.objectContaining({
+        type: 'tool-input-available',
+        toolName: 'project_delete_path',
+        input: { path: 'src/lib', recursive: true },
+      }),
+    );
+  });
+
   it('repairs a loose plan shape without changing the requested goal', async () => {
     const loop = createAgentLoopTools([{ role: 'user', content: 'Make a simple landing page.' }], true, true);
 
