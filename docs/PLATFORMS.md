@@ -47,8 +47,9 @@ The packaged app now includes both services:
 - `pnpm build:desktop:win` builds a Windows NSIS installer.
 - `pnpm build:image` builds one Docker image exposing bridge `:3001` and workbench `:5173`.
 
-On startup, Electron launches the bundled Next.js standalone bridge, waits for
-`/api/health`, and then opens the workbench. If no `NVIDIA_API_KEY` environment
+On startup, Electron launches the bundled Next.js standalone bridge on `:3001`,
+waits for `/api/health`, starts the bundled Vite workbench preview server on
+`:5173`, and then opens the workbench. If no `NVIDIA_API_KEY` environment
 variable is present, the app asks once for a free NVIDIA key, verifies it with
 NVIDIA, and stores it encrypted with Electron `safeStorage`. Users can also open
 **Settings → Apex API Keys** on the bridge dashboard to add NVIDIA or OpenRouter
@@ -66,5 +67,6 @@ Verified here:
 
 Smoke checks confirmed that both installers auto-start the bundled bridge and
 answer `/api/health`, the Docker image serves the bridge and workbench in one
-container, and the workbench returns HTTP 200 with the Apex title. Smoke tests
-use a dummy key only; no real NVIDIA key is baked into any artifact.
+container, and the workbench returns HTTP 200 with the Apex title. Local source
+runs use `pnpm dev:all` to start both services together. Smoke tests use a dummy
+key only; no real NVIDIA key is baked into any artifact.

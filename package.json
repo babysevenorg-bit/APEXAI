@@ -6,6 +6,7 @@
   "packageManager": "pnpm@12.6.0",
   "scripts": {
     "dev": "pnpm --filter @apex/web dev",
+    "dev:all": "node scripts/start-all.mjs",
     "build": "pnpm --filter @apex/web build",
     "start": "pnpm --filter @apex/web start",
     "typecheck": "tsc --noEmit -p tsconfig.json",

@@ -108,8 +108,10 @@ These are contracts or legal notices, not product identity.
 | `app/components/@settings/tabs/providers/local/LocalProvidersTab.tsx` | hides the `OpenAILike` bridge from Local Providers because it is the Apex cloud bridge, not a local model runtime |
 | `app/lib/modules/llm/providers/openai-like.ts` | uses the shared bridge URL; merges the model activated in Apex API Keys into the workbench model picker; bypasses provider model-list caching so a new activation appears without stale entries; preserves OpenRouter suffixes such as `:free` when parsing explicit model lists |
 | `electron/main/utils/apex-bridge.ts` | auto-starts the bundled standalone bridge, verifies/stores the NVIDIA key encrypted, exposes status IPC, and shuts the bridge down on quit; does not override `NVIDIA_CHAT_MODELS` with an empty string, which would disable the verified default allowlist |
-| `electron/main/index.ts` | waits for the bridge before creating the workbench window |
+| `electron/main/utils/apex-workbench.ts` | auto-starts the bundled Vite workbench preview server on `:5173`, exposes status/restart IPC, reuses an already healthy server, and shuts it down on quit |
+| `electron/main/index.ts` | waits for both the bridge and workbench servers before creating the workbench window |
 | `scripts/electron-dev.mjs` | starts the bridge automatically in Electron dev unless one is already healthy |
+| `scripts/start-all.mjs` | starts both bridge and workbench from the repo root with one command, reusing healthy services and cleaning up on exit |
 | `electron-builder.yml` | ships the standalone bridge as an extra resource outside ASAR |
 | `apps/web/next.config.ts` | emits standalone Next.js output for the packaged bridge |
 | `scripts/build-bridge-runtime.mjs` | copies the standalone bridge into the Electron app and rejects secret-like strings |

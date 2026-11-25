@@ -7,6 +7,7 @@ import path from 'node:path';
 import * as pkg from '../../package.json';
 import { setupAutoUpdater } from './utils/auto-update';
 import { startApexBridge } from './utils/apex-bridge';
+import { startApexWorkbench } from './utils/apex-workbench';
 import { isDev, DEFAULT_PORT } from './utils/constants';
 import { initViteServer, viteServer } from './utils/vite-server';
 import { setupMenu } from './ui/menu';
@@ -76,6 +77,9 @@ declare global {
 
   // Start the bundled Apex bridge before the workbench can issue model calls.
   await startApexBridge();
+
+  // Also start the workbench server on :5173 so both Apex services are live.
+  await startApexWorkbench();
 
   // Load any existing cookies from ElectronStore, set as cookie
   await initCookies();

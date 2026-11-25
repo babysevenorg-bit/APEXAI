@@ -30,7 +30,7 @@ See `THIRD_PARTY_NOTICES.md` for exact boundaries.
 - A verification stage checks generated files and records a build trace.
 - An Apex-branded workbench inside the Apex UI: file tree, editable code view, static preview, diff review, exact-match patching, and action timeline.
 - The **full Apex-branded frontend** runs locally at `http://localhost:5173` from `vendor/bolt/`, using Apex as an OpenAI-compatible NVIDIA bridge. See `docs/LOCAL_BOLT.md`.
-- Packaged desktop apps and the Docker image include a standalone Apex bridge that auto-starts on `:3001`. Desktop installs ask once for a free NVIDIA key and store it encrypted with Electron `safeStorage`.
+- Packaged desktop apps and the Docker image auto-start both Apex services: bridge/core on `:3001` and the full workbench on `:5173`. Desktop installs ask once for a free NVIDIA key and store it encrypted with Electron `safeStorage`.
 - Generation through the bridge was verified end to end with the free `poolside/laguna-xs-2.1` model: files were edited, install/lint/build ran in the WebContainer, and the preview rendered the generated landing page.
 - Apex core now exposes dyad-inspired snapshots/rollback and a chef-inspired view/edit/verify tool loop through `packages/hybrid`, `/api/hybrid`, and a Workbench **Hybrid** tab.
 
@@ -49,8 +49,10 @@ cp .env.example apps/web/.env.local
 # NVIDIA_API_KEY=nvapi-...
 
 pnpm install
-PORT=3001 pnpm dev
+pnpm dev:all
 ```
+
+`pnpm dev:all` starts both services automatically and reuses any that are already healthy. Use `PORT=3001 pnpm dev` if you only want the bridge/core dashboard.
 
 Windows PowerShell:
 
@@ -58,8 +60,10 @@ Windows PowerShell:
 copy .env.example apps/web/.env.local
 # Edit apps/web/.env.local: replace APP_KEY_SECRET and set NVIDIA_API_KEY
 pnpm install
-$env:PORT=3001; pnpm dev
+pnpm dev:all
 ```
+
+`pnpm dev:all` starts both services automatically and reuses any that are already healthy. Use `$env:PORT=3001; pnpm dev` if you only want the bridge/core dashboard.
 
 Open `http://localhost:3001` for the Apex bridge/core UI, and
 `http://localhost:5173` for the full Apex workbench.
@@ -69,11 +73,12 @@ If `NVIDIA_API_KEY` is set, users do not need to bring a key. If it is absent, o
 ## Commands
 
 ```bash
-pnpm dev         # Start the builder UI
+pnpm dev         # Start the Apex bridge/core UI on port 3001
+pnpm dev:all     # Start bridge/core (:3001) and full workbench (:5173) together
 pnpm build       # Production Next.js build
 pnpm typecheck   # Typecheck every workspace package
 
-cd vendor/bolt && pnpm dev   # Start the full Apex workbench (port 5173)
+cd vendor/bolt && pnpm dev   # Start only the full Apex workbench (port 5173)
 ```
 
 ## Build artifacts
