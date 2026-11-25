@@ -389,7 +389,6 @@ export async function startApexBridge(): Promise<void> {
     PORT: String(BRIDGE_PORT),
     HOSTNAME: '127.0.0.1',
     NVIDIA_BASE_URL: process.env.NVIDIA_BASE_URL ?? DEFAULT_NVIDIA_BASE_URL,
-    NVIDIA_CHAT_MODELS: process.env.NVIDIA_CHAT_MODELS ?? '',
     NVIDIA_API_KEY: key ?? '',
     APP_KEY_SECRET: resolvedAppSecret(),
     APEX_CREDENTIALS_FILE: path.join(app.getPath('userData'), 'credentials.json'),

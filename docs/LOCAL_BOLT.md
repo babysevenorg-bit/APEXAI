@@ -103,7 +103,7 @@ These are contracts or legal notices, not product identity.
 | `app/components/chat/BaseChat.tsx` | intro shortcuts for Apex Settings, API & Keys, Plugins, and local docs |
 | `app/components/sidebar/Menu.client.tsx` | Apex navigation grid (settings, keys, models, plugins, docs) |
 | `app/components/chat/ModelSelector.tsx` | Apex-specific fallback with an “Open Apex settings” button |
-| `electron/main/utils/apex-bridge.ts` | auto-starts the bundled standalone bridge, verifies/stores the NVIDIA key encrypted, exposes status IPC, and shuts the bridge down on quit |
+| `electron/main/utils/apex-bridge.ts` | auto-starts the bundled standalone bridge, verifies/stores the NVIDIA key encrypted, exposes status IPC, and shuts the bridge down on quit; does not override `NVIDIA_CHAT_MODELS` with an empty string, which would disable the verified default allowlist |
 | `electron/main/index.ts` | waits for the bridge before creating the workbench window |
 | `scripts/electron-dev.mjs` | starts the bridge automatically in Electron dev unless one is already healthy |
 | `electron-builder.yml` | ships the standalone bridge as an extra resource outside ASAR |
@@ -138,5 +138,7 @@ pnpm vitest run app/lib/.server/llm/project-tool-input.spec.ts \
 ```
 
 Then run `pnpm typecheck && pnpm lint && pnpm build` in `vendor/bolt` and `pnpm typecheck && pnpm build` at the repository root.
+
+An empty or whitespace-only `NVIDIA_CHAT_MODELS` is treated as unset (`apps/web/lib/server-config.ts`), so a packaged bridge can never silently disable the verified default allowlist.
 
 A full browser generation was also verified with `poolside/laguna-xs-2.1` in both **Full Access** and **Ask For All**: the scaffold was created, Laguna edited the generated app files, `npm install` / `npm run dev` / `npm run lint` succeeded in the WebContainer, and the preview rendered the generated landing page. Both final runs had zero occurrences of `NoSuchToolError`, `Server Error`, `An error occurred`, `Custom error`, `unavailable tool`, `Invalid build plan`, `Failed:`, and `Streaming provider error`.

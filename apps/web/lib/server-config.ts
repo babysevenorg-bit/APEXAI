@@ -9,11 +9,14 @@ import {
 export const defaultBaseUrl = process.env.NVIDIA_BASE_URL ?? DEFAULT_NVIDIA_BASE_URL;
 export const sharedApiKey = process.env.NVIDIA_API_KEY?.trim() || null;
 
-export const verifiedChatModelIds: string[] =
+const configuredChatModelIds =
   process.env.NVIDIA_CHAT_MODELS
     ?.split(",")
     .map((id) => id.trim())
-    .filter(Boolean) ?? [...KNOWN_NVIDIA_CHAT_MODELS];
+    .filter(Boolean) ?? [];
+
+export const verifiedChatModelIds: string[] =
+  configuredChatModelIds.length > 0 ? configuredChatModelIds : [...KNOWN_NVIDIA_CHAT_MODELS];
 
 export const vault = new CredentialVault(
   process.env.APEX_CREDENTIALS_FILE ?? ".data/credentials.json",
