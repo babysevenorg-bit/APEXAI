@@ -97,6 +97,7 @@ const inlineThemeCode = stripIndents`
       root.style.setProperty('--interface-accent-strength', String(typeof options.accentIntensity === 'number' ? options.accentIntensity : 50) + '%');
       root.dataset.cornerRadius = ['sharp', 'soft', 'round'].includes(options.cornerRadius) ? options.cornerRadius : 'soft';
       root.dataset.compactMode = String(Boolean(options.compactMode));
+      root.dataset.apexChrome = 'dense-premium';
       root.dataset.animatedTransitions = String(options.animatedTransitions !== false);
     } catch {}
     let colorTheme = localStorage.getItem('apex_theme');

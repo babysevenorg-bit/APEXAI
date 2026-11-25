@@ -57,8 +57,8 @@ Note: `reference/dyad/package.json` says MIT, but `reference/dyad/LICENSE` and `
 - Local copy: `reference/chef`
 - License: Apache License 2.0
 - Copyright: 2025 Convex, Inc.
-- Use in Apex: design reference only for backend-aware codegen, edit/view/deploy tool loops, and snapshot/export concepts.
-- Apex reimplementation: `packages/hybrid/src/tool-loop.ts` (generic view/edit/verify/install/docs/env/deploy tool descriptions, parser, and runner), `packages/hybrid/src/hybrid-controller.ts`, `packages/hybrid/src/apex-agent.ts` (backend-aware prompt, prompt budget, tool-error tracking, message compaction), `/api/hybrid`, the Workbench Hybrid tab, `evals/run.mjs`, and `scripts/chefshot.mjs`. Each was rewritten locally without Convex, auth, provisioning, or product prompts; no chef source was copied.
+- Use in Apex: design reference only for backend-aware codegen, edit/view/deploy tool loops, snapshot/export concepts, and dense dark interface chrome.
+- Apex reimplementation: `packages/hybrid/src/tool-loop.ts` (generic view/edit/verify/install/docs/env/deploy tool descriptions, parser, and runner), `packages/hybrid/src/hybrid-controller.ts`, `packages/hybrid/src/apex-agent.ts` (backend-aware prompt, prompt budget, tool-error tracking, message compaction), `/api/hybrid`, the Workbench Hybrid tab, `evals/run.mjs`, `scripts/chefshot.mjs`, `apps/web/app/globals.css`, `vendor/bolt/app/root.tsx`, and `vendor/bolt/app/styles/index.scss` (Apex-branded dense dark chrome). Each was rewritten locally without Convex, auth, provisioning, or product prompts; no chef source, assets, or components were copied.
 - **Excluded from Apex:** Convex control-plane auth, provisioning, API key storage, usage/quota code, deploy proxy, browser automation, product-specific Convex prompts, and generated Convex template.
 
 Note: `reference/chef/package.json` says MIT, but `reference/chef/LICENSE` is authoritative.

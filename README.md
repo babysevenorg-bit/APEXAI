@@ -34,6 +34,7 @@ See `THIRD_PARTY_NOTICES.md` for exact boundaries.
 - Generation through the bridge was verified end to end with the free `poolside/laguna-xs-2.1` model: files were edited, install/lint/build ran in the WebContainer, and the preview rendered the generated landing page.
 - Apex core now exposes dyad-inspired snapshots/rollback and an expanded chef-inspired agent loop through `packages/hybrid`, `/api/hybrid`, and a Workbench **Hybrid** tab. The port includes a backend-aware prompt, view/edit/verify tools, install/docs/env/deploy helpers, prompt budgets, and repeated-error tracking — with Convex control-plane code excluded.
 - Terminal tooling: `pnpm eval <project-dir> [task-id]` scores generated projects against `evals/tasks.json`, and `pnpm chefshot status|generate|eval|files` drives the bridge and harness locally.
+- Both surfaces now share a dark, dense, premium chrome: refined borders, layered gradients, subtle inset highlights, and tighter spacing across Apex core at `:3001` and the full workbench at `:5173`. Chef-style visual patterns are adapted into Apex branding; no Chef assets or components are copied.
 
 ## Setup
 

@@ -88,9 +88,10 @@ These are contracts or legal notices, not product identity.
 | `app/lib/.server/llm/agent-stream.ts` | preserve AI SDK v7's non-enumerable `provider` property through stream wrappers; recover printed JSON/XML tool calls, normalize legacy tool names, deduplicate calls, retry a step when a small model returns prose instead of a call, and emit a safe read-only inspection, minimal plan, or approved verified-process fallback call instead of surfacing a tool-choice violation |
 | `app/lib/.server/api/errors.ts` | translate transient upstream `502`/`503`/`504` failures into actionable retry-or-switch-model guidance instead of the generic provider-settings message |
 | `app/lib/.server/llm/stream-text.ts` | inject a compact chef-inspired backend contract into build-mode prompts: local stack, env vars, typed data layer, realtime/uploads guidance, realistic seed data, and verify-before-claiming |
+| `app/styles/index.scss` | Apex premium dark chrome: Apex-branded dark-dracula palette, layered background glow, subtle inset highlights, and denser spacing driven by `data-apex-chrome`; no Chef assets or components copied |
 | `app/lib/runtime/projectMcp.ts` | always replace existing scaffold files; ignore `overwrite` from models that omit or mis-set it |
 | `app/lib/runtime/projectMcp.shared.ts` | tell models that `overwrite` is ignored in Apex local builds |
-| `app/root.tsx` | Apex favicon, apple-touch icon, and one-time storage-key migration |
+| `app/root.tsx` | Apex favicon, apple-touch icon, one-time storage-key migration, and the `data-apex-chrome="dense-premium"` flag used by the Apex visual layer |
 | `app/components/header/Header.tsx` | Apex by Spyro Companies wordmarks |
 | `app/components/ui/DocumentationPanel.tsx` | bundled local Apex manual |
 | `app/components/header/ReportBugPanel.tsx` | bundled local bug-report guide |
