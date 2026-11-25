@@ -22,7 +22,7 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
-  let body: { provider?: unknown; model?: unknown; tested?: unknown };
+  let body: { provider?: unknown; model?: unknown; tested?: unknown; credentialSource?: unknown };
   try {
     body = (await request.json()) as typeof body;
   } catch {
@@ -66,10 +66,13 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  const credentialSource = body.credentialSource === "apex" ? "apex" : undefined;
+
   const active = activeProviderStore.set({
     provider,
     model,
     tested: body.tested === true,
+    ...(credentialSource ? { credentialSource } : {}),
     updatedAt: new Date().toISOString()
   });
   return NextResponse.json({ active });

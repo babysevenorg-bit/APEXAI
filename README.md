@@ -68,7 +68,7 @@ pnpm dev:all
 Open `http://localhost:3001` for the Apex bridge/core UI, and
 `http://localhost:5173` for the full Apex workbench.
 
-If `NVIDIA_API_KEY` is set, users do not need to bring a key. If it is absent, or if they prefer OpenRouter, open **Settings → Apex API Keys** on `http://localhost:3001`: add a key, press **Pull models**, **Test** a model, then **Activate** it. Activation is server-side and applies to the full workbench at `http://localhost:5173`.
+If `NVIDIA_API_KEY` is set, users do not need to bring a key. If it is absent, or if they prefer OpenRouter, open **Settings → Apex API Keys** on `http://localhost:3001` and paste a key. Apex pulls the model catalog and auto-picks the first model that replies; the user can then test and activate any other model from the full catalog. If a pasted key can list models but cannot answer chat requests, Apex falls back to the free shared key where available. Activation is server-side and applies to the full workbench at `http://localhost:5173`.
 
 ## Commands
 

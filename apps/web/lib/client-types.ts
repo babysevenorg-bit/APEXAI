@@ -55,6 +55,7 @@ export interface ActiveProviderView {
   provider: ProviderId;
   model: string;
   tested?: boolean;
+  credentialSource?: "user" | "apex";
   updatedAt: string;
 }
 

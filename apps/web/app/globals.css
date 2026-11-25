@@ -439,6 +439,14 @@ button.wide { width: 100%; }
 .provider-status-row code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .provider-status-row a { margin-left: auto; color: var(--accent); text-decoration: none; white-space: nowrap; }
 .provider-manager form label { margin-top: 12px; }
+.provider-manager form .auto-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.provider-manager form .auto-toggle input { accent-color: var(--primary); }
 .provider-manager form .row { margin-top: 14px; }
 .model-section { margin-top: 22px; }
 .model-list { display: grid; gap: 8px; max-height: 520px; overflow: auto; padding-right: 4px; }

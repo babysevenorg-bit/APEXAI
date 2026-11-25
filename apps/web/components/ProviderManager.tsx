@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import type { ClipboardEvent } from "react";
 import type {
   ActiveProviderView,
   ProviderId,
@@ -39,6 +40,8 @@ export default function ProviderManager({ providers, active, onChanged }: Provid
   const [activating, setActivating] = useState<string | null>(null);
   const [testState, setTestState] = useState<TestState | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [autoConnect, setAutoConnect] = useState(true);
+  const [autoRunning, setAutoRunning] = useState(false);
 
   const status = useMemo(
     () => providers.find((item) => item.id === selected) ?? null,
@@ -46,27 +49,70 @@ export default function ProviderManager({ providers, active, onChanged }: Provid
   );
 
   const loadModels = useCallback(
-    async (provider: ProviderId) => {
+    async (provider: ProviderId, options?: { silent?: boolean }) => {
       setModelsLoading(true);
-      setNotice(null);
+      if (!options?.silent) setNotice(null);
       try {
         const response = await fetch(`/api/providers/models?provider=${provider}`, { cache: "no-store" });
         if (!response.ok) {
           setModels([]);
           setModelsLoaded(false);
-          if (response.status !== 401) setNotice(await readError(response));
+          if (!options?.silent && response.status !== 401) setNotice(await readError(response));
           return;
         }
         const payload = (await response.json()) as { models: ProviderModelView[] };
         setModels(payload.models);
         setModelsLoaded(true);
       } catch (caught) {
-        setNotice(caught instanceof Error ? caught.message : String(caught));
+        if (!options?.silent) {
+          setNotice(caught instanceof Error ? caught.message : String(caught));
+        }
       } finally {
         setModelsLoading(false);
       }
     },
     []
+  );
+
+  const runAutoSetup = useCallback(
+    async (provider: ProviderId) => {
+      setAutoRunning(true);
+      setNotice(null);
+      try {
+        const response = await fetch("/api/providers/auto", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ provider })
+        });
+        const payload = (await response.json()) as {
+          ok?: boolean;
+          model?: string;
+          source?: "user" | "apex";
+          tried?: string[];
+          error?: string;
+        };
+        if (!response.ok || !payload.ok || !payload.model) {
+          throw new Error(payload.error ?? await readError(response));
+        }
+        await onChanged();
+        setTestState({
+          model: payload.model,
+          ok: true,
+          message: `OK · auto-detected after ${payload.tried?.length ?? 1} attempt(s)`
+        });
+        const keyNote = payload.source === "apex" ? " using the free Apex key" : " using your key";
+        setNotice(
+          `Auto-selected ${payload.model}${keyNote}. You can still test and activate any other model above.`
+        );
+        return true;
+      } catch (caught) {
+        setNotice(caught instanceof Error ? caught.message : String(caught));
+        return false;
+      } finally {
+        setAutoRunning(false);
+      }
+    },
+    [onChanged]
   );
 
   useEffect(() => {
@@ -76,7 +122,7 @@ export default function ProviderManager({ providers, active, onChanged }: Provid
     setModels([]);
     setModelsLoaded(false);
     setTestState(null);
-    if (providerStatus?.configured) void loadModels(selected);
+    if (providerStatus?.configured) void loadModels(selected, { silent: true });
   }, [selected, providers, loadModels]);
 
   const chooseProvider = (provider: ProviderId) => {
@@ -84,25 +130,46 @@ export default function ProviderManager({ providers, active, onChanged }: Provid
     setNotice(null);
   };
 
-  const saveKey = async () => {
+  const saveKey = async (keyOverride?: string) => {
+    const key = (keyOverride ?? apiKey).trim();
+
+    if (!key) {
+      return;
+    }
+
     setSaving(true);
     setNotice(null);
     try {
       const response = await fetch("/api/providers", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ provider: selected, apiKey, baseUrl })
+        body: JSON.stringify({ provider: selected, apiKey: key, baseUrl })
       });
       if (!response.ok) throw new Error(await readError(response));
       setApiKey("");
       await onChanged();
       setNotice("Key verified and saved on the Apex server. Pulling models...");
       await loadModels(selected);
+      if (autoConnect) {
+        await runAutoSetup(selected);
+      }
     } catch (caught) {
       setNotice(caught instanceof Error ? caught.message : String(caught));
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleKeyPaste = (event: ClipboardEvent<HTMLInputElement>) => {
+    const pasted = event.clipboardData.getData("text").trim();
+
+    if (!autoConnect || saving || autoRunning || !/^(nvapi-|sk-or-)/i.test(pasted)) {
+      return;
+    }
+
+    event.preventDefault();
+    setApiKey(pasted);
+    void saveKey(pasted);
   };
 
   const removeKey = async () => {
@@ -193,7 +260,9 @@ export default function ProviderManager({ providers, active, onChanged }: Provid
   };
 
   const activeLabel = active
-    ? `${providers.find((item) => item.id === active.provider)?.shortLabel ?? active.provider} · ${active.model}`
+    ? `${providers.find((item) => item.id === active.provider)?.shortLabel ?? active.provider} · ${active.model}${
+        active.credentialSource === "apex" ? " · free key" : ""
+      }`
     : "None";
 
   return (
@@ -207,8 +276,8 @@ export default function ProviderManager({ providers, active, onChanged }: Provid
       </div>
 
       <p className="muted">
-        Add a key, pull the models it can access, test one, then activate it. Keys stay encrypted on the Apex server;
-        only masked previews come back to this dashboard.
+        Paste a key and Apex will pull the catalog and auto-pick the first model that answers. You stay free to test
+        and activate any model in the list. Keys stay encrypted on the Apex server; only masked previews come back here.
       </p>
 
       <div className="active-provider">
@@ -229,6 +298,7 @@ export default function ProviderManager({ providers, active, onChanged }: Provid
             role="tab"
             aria-selected={selected === item.id}
             className={`provider-tab${selected === item.id ? " active" : ""}`}
+            disabled={autoRunning || saving}
             onClick={() => chooseProvider(item.id)}
           >
             <strong>{item.shortLabel}</strong>
@@ -262,6 +332,7 @@ export default function ProviderManager({ providers, active, onChanged }: Provid
               placeholder={selected === "nvidia" ? "nvapi-..." : "sk-or-..."}
               value={apiKey}
               onChange={(event) => setApiKey(event.target.value)}
+              onPaste={handleKeyPaste}
             />
 
             <label htmlFor={`provider-url-${selected}`}>Base URL</label>
@@ -271,6 +342,16 @@ export default function ProviderManager({ providers, active, onChanged }: Provid
               value={baseUrl}
               onChange={(event) => setBaseUrl(event.target.value)}
             />
+
+            <label className="auto-toggle">
+              <input
+                type="checkbox"
+                checked={autoConnect}
+                disabled={autoRunning || saving}
+                onChange={(event) => setAutoConnect(event.target.checked)}
+              />
+              <span>Auto-connect on paste and pick a working model</span>
+            </label>
 
             <div className="row">
               <button className="primary" type="submit" disabled={saving || !apiKey.trim()}>
@@ -284,6 +365,14 @@ export default function ProviderManager({ providers, active, onChanged }: Provid
               >
                 {modelsLoading ? "Pulling..." : "Pull models"}
               </button>
+              <button
+                className="ghost"
+                type="button"
+                disabled={autoRunning || saving || !status.configured}
+                onClick={() => void runAutoSetup(selected)}
+              >
+                {autoRunning ? "Detecting..." : "Auto-pick working model"}
+              </button>
               {status.userConfigured ? (
                 <button className="ghost" type="button" onClick={() => void removeKey()} disabled={saving}>
                   Remove key
@@ -294,7 +383,11 @@ export default function ProviderManager({ providers, active, onChanged }: Provid
         </>
       ) : null}
 
-      {notice ? <div className={notice.startsWith("Key") ? "notice" : "notice warn"}>{notice}</div> : null}
+      {notice ? (
+        <div className={notice.startsWith("Key") || notice.startsWith("Auto-") ? "notice" : "notice warn"}>
+          {notice}
+        </div>
+      ) : null}
 
       <div className="model-section">
         <div className="hybrid-heading">

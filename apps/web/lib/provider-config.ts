@@ -36,6 +36,8 @@ export interface ActiveProviderConfig {
   provider: ProviderId;
   model: string;
   tested?: boolean;
+  /** Set when auto-setup fell back to the shared Apex key. */
+  credentialSource?: "user" | "apex";
   updatedAt: string;
 }
 
@@ -138,19 +140,24 @@ export function deleteProviderCredential(provider: ProviderId): void {
   }
 }
 
+export function resolveSharedCredential(): (ProviderCredentialView & { source: "apex" }) | null {
+  if (!sharedApiKey) return null;
+  return {
+    apiKey: sharedApiKey,
+    baseUrl: defaultBaseUrl || PROVIDER_DEFINITIONS.nvidia.defaultBaseUrl,
+    maskedApiKey: maskApiKey(sharedApiKey),
+    source: "apex"
+  };
+}
+
 export function resolveProviderCredential(
   provider: ProviderId
 ): (ProviderCredentialView & { source: "user" | "apex" }) | null {
   const userRecord = getProviderCredential(provider);
   if (userRecord) return { ...userRecord, source: "user" };
 
-  if (provider === "nvidia" && sharedApiKey) {
-    return {
-      apiKey: sharedApiKey,
-      baseUrl: defaultBaseUrl || PROVIDER_DEFINITIONS.nvidia.defaultBaseUrl,
-      maskedApiKey: maskApiKey(sharedApiKey),
-      source: "apex"
-    };
+  if (provider === "nvidia") {
+    return resolveSharedCredential();
   }
 
   return null;
@@ -188,7 +195,11 @@ export function resolveActiveRuntime(): ActiveRuntime {
   const active = activeProviderView();
   if (!active) return { status: "none" };
 
-  const credential = resolveProviderCredential(active.provider);
+  const credential =
+    active.credentialSource === "apex" && active.provider === "nvidia"
+      ? resolveSharedCredential()
+      : resolveProviderCredential(active.provider);
+
   if (!credential) return { status: "invalid", provider: active.provider };
 
   return {

@@ -125,6 +125,8 @@ export class OpenAiCompatibleClient {
       response = await fetch(url, {
         ...init,
         headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
           ...(init.headers ?? {}),
           ...this.extraHeaders,
           Authorization: `Bearer ${this.apiKey}`
