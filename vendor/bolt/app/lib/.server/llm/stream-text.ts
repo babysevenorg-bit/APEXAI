@@ -243,6 +243,26 @@ export async function streamText(props: {
 </agent_mode_workflow>`;
   }
 
+  /*
+   * APEX LOCAL PATCH (chef-inspired): teach the model a concrete, local
+   * full-stack contract so smaller models build more complete apps. This is
+   * adapted from chef's backend-aware prompt pattern (Apache-2.0); no Convex
+   * control-plane or product prompts are used.
+   */
+  if (chatMode === 'build') {
+    systemPrompt = `${systemPrompt}
+
+<apex_backend_contract>
+  - Use the project's existing stack. Do not assume a hosted backend or database exists.
+  - If the app needs persistence, add a small typed server module or framework API route with validation in one place.
+  - Read configuration from environment variables and document required names in .env.example. Never hardcode secrets.
+  - For realtime, use polling or WebSockets available in the chosen stack; show connection state and reconnect with backoff.
+  - For uploads, validate type/size, store under a local uploads directory in development, and return relative URLs.
+  - Seed realistic deterministic example data so the UI is useful on first run.
+  - Install only packages you import, then verify with the smallest relevant checks.
+</apex_backend_contract>`;
+  }
+
   if (chatMode === 'build' && contextFiles && contextOptimization) {
     const codeContext = createFilesContext(contextFiles, true);
 

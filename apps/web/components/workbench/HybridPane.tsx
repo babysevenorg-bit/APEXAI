@@ -144,6 +144,30 @@ export default function HybridPane({ result, onFilesChange }: HybridPaneProps) {
             ))}
           </div>
         ) : null}
+        <div className="hybrid-quick-actions">
+          <button type="button" className="ghost" disabled={busy} onClick={() => setToolCall('<tool name="view_project">{}</tool>')}>
+            View files
+          </button>
+          <button type="button" className="ghost" disabled={busy} onClick={() => setToolCall('<tool name="verify_project">{}</tool>')}>
+            Verify
+          </button>
+          <button
+            type="button"
+            className="ghost"
+            disabled={busy}
+            onClick={() => setToolCall('<tool name="lookup_docs">{"topic":"backend"}</tool>')}
+          >
+            Backend docs
+          </button>
+          <button
+            type="button"
+            className="ghost"
+            disabled={busy}
+            onClick={() => setToolCall('<tool name="deploy_prep">{"target":"node"}</tool>')}
+          >
+            Deploy prep
+          </button>
+        </div>
         <label htmlFor="hybrid-tool-call">Tool call</label>
         <textarea
           id="hybrid-tool-call"

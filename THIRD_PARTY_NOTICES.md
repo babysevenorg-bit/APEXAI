@@ -58,8 +58,8 @@ Note: `reference/dyad/package.json` says MIT, but `reference/dyad/LICENSE` and `
 - License: Apache License 2.0
 - Copyright: 2025 Convex, Inc.
 - Use in Apex: design reference only for backend-aware codegen, edit/view/deploy tool loops, and snapshot/export concepts.
-- Apex reimplementation: `packages/hybrid/src/tool-loop.ts` (generic view/edit/verify tool descriptions, parser, and runner), `packages/hybrid/src/hybrid-controller.ts`, `/api/hybrid`, and the Workbench Hybrid tab. The loop was rewritten without Convex, auth, provisioning, or product prompts; no chef source was copied.
-- **Excluded from Apex:** Convex control-plane auth, provisioning, API key storage, usage/quota code, deploy proxy, Chefshot, product-specific prompts, and generated Convex template.
+- Apex reimplementation: `packages/hybrid/src/tool-loop.ts` (generic view/edit/verify/install/docs/env/deploy tool descriptions, parser, and runner), `packages/hybrid/src/hybrid-controller.ts`, `packages/hybrid/src/apex-agent.ts` (backend-aware prompt, prompt budget, tool-error tracking, message compaction), `/api/hybrid`, the Workbench Hybrid tab, `evals/run.mjs`, and `scripts/chefshot.mjs`. Each was rewritten locally without Convex, auth, provisioning, or product prompts; no chef source was copied.
+- **Excluded from Apex:** Convex control-plane auth, provisioning, API key storage, usage/quota code, deploy proxy, browser automation, product-specific Convex prompts, and generated Convex template.
 
 Note: `reference/chef/package.json` says MIT, but `reference/chef/LICENSE` is authoritative.
 

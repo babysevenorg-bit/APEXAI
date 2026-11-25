@@ -32,7 +32,8 @@ See `THIRD_PARTY_NOTICES.md` for exact boundaries.
 - The **full Apex-branded frontend** runs locally at `http://localhost:5173` from `vendor/bolt/`, using Apex as an OpenAI-compatible NVIDIA bridge. See `docs/LOCAL_BOLT.md`.
 - Packaged desktop apps and the Docker image auto-start both Apex services: bridge/core on `:3001` and the full workbench on `:5173`. Desktop installs ask once for a free NVIDIA key and store it encrypted with Electron `safeStorage`.
 - Generation through the bridge was verified end to end with the free `poolside/laguna-xs-2.1` model: files were edited, install/lint/build ran in the WebContainer, and the preview rendered the generated landing page.
-- Apex core now exposes dyad-inspired snapshots/rollback and a chef-inspired view/edit/verify tool loop through `packages/hybrid`, `/api/hybrid`, and a Workbench **Hybrid** tab.
+- Apex core now exposes dyad-inspired snapshots/rollback and an expanded chef-inspired agent loop through `packages/hybrid`, `/api/hybrid`, and a Workbench **Hybrid** tab. The port includes a backend-aware prompt, view/edit/verify tools, install/docs/env/deploy helpers, prompt budgets, and repeated-error tracking — with Convex control-plane code excluded.
+- Terminal tooling: `pnpm eval <project-dir> [task-id]` scores generated projects against `evals/tasks.json`, and `pnpm chefshot status|generate|eval|files` drives the bridge and harness locally.
 
 ## Setup
 

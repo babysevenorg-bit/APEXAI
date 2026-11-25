@@ -10,6 +10,9 @@
     "build": "pnpm --filter @apex/web build",
     "start": "pnpm --filter @apex/web start",
     "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "eval": "node evals/run.mjs",
+    "chefshot": "node scripts/chefshot.mjs",
     "bridge:copy": "node scripts/build-bridge-runtime.mjs",
     "build:bridge": "pnpm build && pnpm bridge:copy",
     "build:desktop:linux": "pnpm build:bridge && pnpm --dir vendor/bolt electron:build:linux",
@@ -22,6 +25,7 @@
     "@types/node": "^22.10.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
-    "typescript": "^5.7.0"
+    "typescript": "^5.7.0",
+    "vitest": "^3.2.7"
   }
 }

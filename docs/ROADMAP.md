@@ -3,7 +3,7 @@
 ## Phase 1 — Foundation (current)
 
 - Monorepo, UI shell, NVIDIA BYO key, model discovery, adaptive router, spec generation, three blueprints, static verification.
-- Full Apex-branded frontend running locally through the Apex NVIDIA bridge, with dyad-inspired snapshots and chef-inspired view/edit/verify helpers wired into the Workbench.
+- Full Apex-branded frontend running locally through the Apex NVIDIA bridge, with dyad-inspired snapshots and an expanded chef-inspired agent loop (backend-aware prompt, view/edit/verify/install/docs/env/deploy tools, prompt budgets, repeated-error tracking, evals, and the Apex Chefshot CLI) wired into the Workbench and bridge.
 
 ## Phase 2 — Real execution
 

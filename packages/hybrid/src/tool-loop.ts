@@ -4,6 +4,10 @@
  * Pattern inspired by chef's view / edit / verify agent loop (Apache-2.0).
  * The Convex-coupled control plane, auth, provisioning, and product prompts
  * are deliberately excluded — only the generic loop shape is kept.
+ *
+ * Apex additions: line-ranged views, exact-match edit guards, npm install,
+ * docs lookup, environment variable setup, deployment preparation, and a
+ * parser that accepts both <tool> XML and fenced JSON calls.
  */
 export interface HybridTool {
   name: string;
@@ -18,26 +22,61 @@ export interface ParsedToolCall {
 }
 
 const TOOL_PATTERN = /<tool\s+name="([^"]+)"[^>]*>([\s\S]*?)<\/tool>/g;
+const JSON_TOOL_PATTERN = /\{\s*"tool"\s*:\s*"([^"]+)"\s*,\s*"input"\s*:\s*(\{[\s\S]*?\})\s*\}/g;
 
 export const apexHybridTools: HybridTool[] = [
   {
     name: "view_project",
-    description: "Inspect the current file list before changing anything.",
-    input: { path: "optional file path; omit to list all files" }
+    description: "List project files, or read one file with optional 1-indexed line range.",
+    input: {
+      path: "optional relative file path; omit to list all files",
+      startLine: "optional inclusive 1-indexed start line (files only)",
+      endLine: "optional inclusive end line, -1 means to end of file"
+    }
   },
   {
     name: "edit_file",
-    description: "Apply an exact-match patch to one project file.",
+    description: "Replace text that appears exactly once in a file. View the file first.",
     input: {
-      path: "file path",
-      search: "exact text to find",
-      replace: "replacement text"
+      path: "relative file path",
+      search: "exact text to replace (max 1024 chars)",
+      replace: "replacement text (max 1024 chars)"
     }
   },
   {
     name: "verify_project",
     description: "Run the Apex verification checks and report failures.",
     input: {}
+  },
+  {
+    name: "npm_install",
+    description: "Add runtime or dev dependencies to package.json.",
+    input: {
+      packages: "space-separated package names, optionally with @version",
+      dev: "'true' to add to devDependencies"
+    }
+  },
+  {
+    name: "lookup_docs",
+    description: "Load a short Apex guidance note for a feature before implementing it.",
+    input: {
+      topic: "one of: backend, auth, data, realtime, storage, env, deploy, testing"
+    }
+  },
+  {
+    name: "set_env_var",
+    description: "Document a required environment variable in .env.example without a real value.",
+    input: {
+      name: "environment variable name (UPPER_SNAKE_CASE)",
+      description: "what the variable is for"
+    }
+  },
+  {
+    name: "deploy_prep",
+    description: "Produce a deployment checklist and minimal config for the current project.",
+    input: {
+      target: "optional target: static, node, or container"
+    }
   }
 ];
 
@@ -63,28 +102,53 @@ export function buildToolSystemPrompt(tools: HybridTool[], base: string): string
     "You may use these tools in sequence:",
     describeTools(tools),
     "",
-    "Call one tool at a time as <tool name=\"...\">{\"key\":\"value\"}</tool>.",
+    'Call one tool at a time as <tool name="...">{"key":"value"}</tool>.',
     "Inspect before editing, then verify after editing."
   ].join("\n");
 }
 
+/** Parse a tool call from XML, fenced JSON, or a plain JSON object. */
 export function parseToolCall(text: string): ParsedToolCall | null {
   TOOL_PATTERN.lastIndex = 0;
-  const match = TOOL_PATTERN.exec(text);
+  const xmlMatch = TOOL_PATTERN.exec(text);
 
-  if (!match) {
-    return null;
+  if (xmlMatch) {
+    return parseToolInput(xmlMatch[1], xmlMatch[2]);
   }
 
-  try {
-    const parsed = JSON.parse(match[2].trim()) as unknown;
+  JSON_TOOL_PATTERN.lastIndex = 0;
+  const jsonMatch = JSON_TOOL_PATTERN.exec(text);
+  if (jsonMatch) {
+    return parseToolInput(jsonMatch[1], jsonMatch[2]);
+  }
 
+  const trimmed = text.trim();
+  if (trimmed.startsWith("{")) {
+    try {
+      const parsed = JSON.parse(trimmed) as Record<string, unknown>;
+      if (typeof parsed.tool === "string" && parsed.input && typeof parsed.input === "object") {
+        return {
+          name: parsed.tool,
+          input: parsed.input as Record<string, unknown>
+        };
+      }
+    } catch {
+      return null;
+    }
+  }
+
+  return null;
+}
+
+function parseToolInput(name: string, rawInput: string): ParsedToolCall {
+  try {
+    const parsed = JSON.parse(rawInput.trim()) as unknown;
     return {
-      name: match[1],
+      name,
       input: parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : {}
     };
   } catch {
-    return { name: match[1], input: {} };
+    return { name, input: {} };
   }
 }
 

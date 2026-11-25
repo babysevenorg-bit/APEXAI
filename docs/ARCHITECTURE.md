@@ -39,13 +39,24 @@ Credentials are stored in an encrypted JSON vault keyed by an HTTP-only session 
    restorable copy of every generated project. `BuildEngine` registers the
    snapshot during a build; `/api/hybrid` lists and restores it. No Electron,
    SQLite, or `dyad/src/pro/**` code is used.
-2. **Tool loop (chef-inspired)** — `apexHybridTools` describes a generic
-   `view_project` → `edit_file` → `verify_project` loop. `HybridController`
-   parses tool calls and applies them to in-memory project files. Convex auth,
+2. **Tool loop (chef-inspired)** — `apexHybridTools` describes an expanded
+   `view_project` → `edit_file` → `verify_project` loop plus `npm_install`,
+   `lookup_docs`, `set_env_var`, and `deploy_prep`. `HybridController` parses
+   `<tool>` XML or JSON tool calls, enforces view-before-edit with exact-match
+   guards, and applies changes to in-memory project files. Convex auth,
    provisioning, and control-plane code are excluded.
 
+3. **Chef-inspired agent prompt** — `packages/hybrid/src/apex-agent.ts` builds a
+   deterministic, backend-aware system prompt with solution constraints,
+   environment/secret rules, prompt budgets, repeated-error tool disabling,
+   and message compaction. A compact version is injected into the bolt
+   workbench build prompt, teaching smaller models to build complete local
+   apps without assuming a hosted backend.
+
 The Workbench **Hybrid** tab exposes both helpers and applies restored or edited
-files to the current code/diff/preview views.
+files to the current code/diff/preview views. Apex Chefshot (`scripts/chefshot.mjs`)
+drives the bridge and eval harness from the terminal, and `evals/run.mjs` scores
+generated projects against `evals/tasks.json`.
 
 ## Verification
 
