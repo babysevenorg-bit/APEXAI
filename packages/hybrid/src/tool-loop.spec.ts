@@ -37,4 +37,22 @@ describe("tool definitions", () => {
     const output = await runTool(apexHybridTools, { name: "unknown", input: {} });
     expect(output).toContain("not executable");
   });
+
+  it("enforces the agent mode before running a tool", async () => {
+    let ran = false;
+    const tool = {
+      name: "edit_file",
+      description: "test",
+      input: {},
+      run: () => {
+        ran = true;
+        return "edited";
+      }
+    };
+
+    const output = await runTool([tool], { name: "edit_file", input: { path: "src/App.tsx" } }, "plan");
+
+    expect(ran).toBe(false);
+    expect(output).toContain("blocked in Plan mode");
+  });
 });

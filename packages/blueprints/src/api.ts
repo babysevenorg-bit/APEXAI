@@ -1,5 +1,5 @@
 import type { AppSpec, GeneratedProject } from "@apex/core";
-import { file, jsonFile, project, readme, slugify } from "./shared";
+import { agentInstructions, file, jsonFile, project, readme, slugify } from "./shared";
 
 export function generateApi(spec: AppSpec): GeneratedProject {
   const config = {
@@ -136,7 +136,8 @@ export function generateApi(spec: AppSpec): GeneratedProject {
         ].join("\n"),
         "python"
       ),
-      readme(spec.name, "Python + FastAPI", commands.map((command) => command.command))
+      readme(spec.name, "Python + FastAPI", commands.map((command) => command.command)),
+      agentInstructions(spec.name, "Python + FastAPI", commands.map((command) => command.command))
     ],
     commands,
     ["Generic CRUD endpoints are generated from the entity schema in app/config.json."]

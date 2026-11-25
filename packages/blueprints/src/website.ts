@@ -1,5 +1,5 @@
 import type { AppSpec, GeneratedProject, ProjectFile } from "@apex/core";
-import { file, jsonFile, project, readme, slugify } from "./shared";
+import { agentInstructions, file, jsonFile, project, readme, slugify } from "./shared";
 
 function defaultFeatures(spec: AppSpec) {
   if (spec.features.length > 0) {
@@ -275,7 +275,8 @@ export function generateWebsite(spec: AppSpec): GeneratedProject {
       pageFile(),
       sectionComponent(),
       cssFile(spec),
-      readme(spec.name, "Next.js + React + TypeScript", commands.map((command) => command.command))
+      readme(spec.name, "Next.js + React + TypeScript", commands.map((command) => command.command)),
+      agentInstructions(spec.name, "Next.js + React + TypeScript", commands.map((command) => command.command))
     ],
     commands,
     [

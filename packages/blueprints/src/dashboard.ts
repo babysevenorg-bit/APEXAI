@@ -1,5 +1,5 @@
 import type { AppSpec, GeneratedProject } from "@apex/core";
-import { file, jsonFile, project, readme, slugify } from "./shared";
+import { agentInstructions, file, jsonFile, project, readme, slugify } from "./shared";
 
 function dashboardConfig(spec: AppSpec) {
   return {
@@ -110,7 +110,8 @@ export function generateDashboard(spec: AppSpec): GeneratedProject {
         ].join("\n"),
         "css"
       ),
-      readme(spec.name, "Next.js dashboard", commands.map((command) => command.command))
+      readme(spec.name, "Next.js dashboard", commands.map((command) => command.command)),
+      agentInstructions(spec.name, "Next.js dashboard", commands.map((command) => command.command))
     ],
     commands,
     ["Entities and widgets are generated from the typed spec, so data models stay consistent."]

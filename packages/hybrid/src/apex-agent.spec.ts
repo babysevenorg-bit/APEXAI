@@ -5,6 +5,7 @@ import {
   ToolErrorTracker,
   buildApexSystemPrompt,
   compactMessages,
+  summarizeContext,
 } from "./apex-agent";
 
 describe("apex agent prompt", () => {
@@ -23,6 +24,25 @@ describe("apex agent prompt", () => {
   it("marks frontend-only requests", () => {
     const prompt = buildApexSystemPrompt({ backend: false });
     expect(prompt).toContain("This request is frontend-only");
+  });
+
+  it("includes agent mode, command catalog, and loaded skills", () => {
+    const prompt = buildApexSystemPrompt({
+      mode: "review",
+      loadedSkills: [
+        {
+          id: "apex-review",
+          name: "Apex review",
+          description: "Read-only review",
+          body: "Do not edit files while reviewing."
+        }
+      ]
+    });
+
+    expect(prompt).toContain('<agent_mode id="review">');
+    expect(prompt).toContain("/review:");
+    expect(prompt).toContain('<skill id="apex-review">');
+    expect(prompt).toContain("Do not edit files while reviewing.");
   });
 });
 
@@ -73,5 +93,21 @@ describe("compactMessages", () => {
     expect(compacted[1].content).toContain("[compact view_project:");
     expect(compacted[1].content.length).toBeLessThan(200);
     expect(compacted[9].content).toBe(messages[9].content);
+  });
+});
+
+describe("summarizeContext", () => {
+  it("builds a structured handoff summary", () => {
+    const summary = summarizeContext([
+      { role: "user", content: "Build a dashboard for deliveries" },
+      { role: "assistant", content: "Inspecting files" },
+      { role: "tool", toolName: "view_project", content: "package.json\nsrc/App.tsx" },
+      { role: "user", content: "Then verify it" }
+    ]);
+
+    expect(summary).toContain("## Objective");
+    expect(summary).toContain("Build a dashboard for deliveries");
+    expect(summary).toContain("Tools used: view_project.");
+    expect(summary).toContain("## Next Move");
   });
 });

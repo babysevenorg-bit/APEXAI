@@ -14,6 +14,8 @@ The upstream repos are kept read-only under `reference/`:
 | `dyad` | Versioning/revert, model fallback, deploy taxonomy — design reference only | Apache-2.0 outside `src/pro`; `src/pro` is FSL and excluded |
 | `chef` | Backend-aware codegen and snapshot ideas — design reference only | Apache-2.0; Convex control-plane code excluded |
 
+OpenCode V2 documentation was also consulted for generic runtime patterns: explicit agent modes, ordered permission rules, on-demand skills, slash commands, and structured context summaries. No OpenCode source, configuration, runtime, or branding is vendored into Apex.
+
 See `THIRD_PARTY_NOTICES.md` for exact boundaries.
 
 ## What works now
@@ -33,6 +35,7 @@ See `THIRD_PARTY_NOTICES.md` for exact boundaries.
 - Packaged desktop apps and the Docker image auto-start both Apex services: bridge/core on `:3001` and the full workbench on `:5173`. Desktop installs ask once for a free NVIDIA key and store it encrypted with Electron `safeStorage`.
 - Generation through the bridge was verified end to end with the free `poolside/laguna-xs-2.1` model: files were edited, install/lint/build ran in the WebContainer, and the preview rendered the generated landing page.
 - Apex core now exposes dyad-inspired snapshots/rollback and an expanded chef-inspired agent loop through `packages/hybrid`, `/api/hybrid`, and a Workbench **Hybrid** tab. The port includes a backend-aware prompt, view/edit/verify tools, install/docs/env/deploy helpers, prompt budgets, and repeated-error tracking — with Convex control-plane code excluded.
+- The Hybrid tab also has OpenCode-inspired capability modes (`build`, `plan`, `review`), server-enforced tool permissions, reusable `@skills`, slash commands (`/plan`, `/review`, `/verify`, `/fix`, `/compact`), and structured context summaries. Generated apps receive their own `AGENTS.md` working rules. Modes are scoped to a project/session and cannot be relaxed by browser-supplied tool text.
 - Terminal tooling: `pnpm eval <project-dir> [task-id]` scores generated projects against `evals/tasks.json`, and `pnpm chefshot status|generate|eval|files` drives the bridge and harness locally.
 - Both surfaces now share a dark, dense, premium chrome: refined borders, layered gradients, subtle inset highlights, and tighter spacing across Apex core at `:3001` and the full workbench at `:5173`. Chef-style visual patterns are adapted into Apex branding; no Chef assets or components are copied.
 
@@ -109,7 +112,7 @@ apps/web/
   app/api/models        Discover and classify NVIDIA NIM models
   app/api/providers     Save NVIDIA/OpenRouter keys, pull models, test, activate
   app/api/build         Run the adaptive generation pipeline
-  app/api/hybrid        List/restore snapshots and run view/edit/verify tools
+  app/api/hybrid        List/restore snapshots, select modes, prepare prompts, and run tools
   app/api/nvidia/v1     OpenAI-compatible bridge used by the vendored workbench
   components            UI panels
   lib                   Session, server config, credential resolution
@@ -119,7 +122,7 @@ packages/models         NVIDIA/OpenRouter clients, catalog, router, adaptive JSO
 packages/blueprints     Deterministic website/dashboard/API generators
 packages/orchestrator   Prompting and build engine
 packages/sandbox        Verification provider interface
-packages/hybrid         Dyad-inspired snapshots and chef-inspired tool-loop helpers
+packages/hybrid         Snapshots, enforced agent modes, skills/commands, and tool-loop helpers
 
 vendor/bolt/            Editable, Apex-branded full frontend bridged to Apex
 reference/              Read-only upstream repos (bolt.diy, dyad, chef)

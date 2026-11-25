@@ -52,9 +52,19 @@ Credentials are stored in an encrypted JSON vault keyed by an HTTP-only session 
    and message compaction. A compact version is injected into the bolt
    workbench build prompt, teaching smaller models to build complete local
    apps without assuming a hosted backend.
+4. **OpenCode-inspired capabilities** — `agent-capabilities.ts` defines
+   `build`/`plan`/`review` modes with ordered permission rules and
+   last-match-wins authorization. `runTool()` and `HybridController` enforce
+   those rules server-side before any tool executes. `agent-skills.ts` and
+   `agent-commands.ts` expose short on-demand instruction packets and safe
+   slash-command expansion, while `summarizeContext()` produces a structured
+   handoff summary. Modes are scoped per project/session, so one browser
+   session cannot change another session's permissions.
 
-The Workbench **Hybrid** tab exposes both helpers and applies restored or edited
-files to the current code/diff/preview views. Apex Chefshot (`scripts/chefshot.mjs`)
+The Workbench **Hybrid** tab exposes all four helpers and applies restored or
+edited files to the current code/diff/preview views. Generated projects also
+receive an `AGENTS.md` with inspect-edit-verify and secret-handling rules.
+Apex Chefshot (`scripts/chefshot.mjs`)
 drives the bridge and eval harness from the terminal, and `evals/run.mjs` scores
 generated projects against `evals/tasks.json`.
 

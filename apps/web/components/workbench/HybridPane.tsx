@@ -1,15 +1,19 @@
 /**
  * Hybrid helper UI: dyad-inspired snapshots and a chef-inspired
- * view / edit / verify tool loop. Apex core implements both locally;
- * no upstream control plane or pro code is used.
+ * view / edit / verify tool loop. OpenCode-inspired capability modes,
+ * skills, and commands are adapted here with Apex branding. Apex core
+ * implements all of this locally; no upstream control plane or pro code is used.
  */
 
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
 import type {
+  ApexAgentModeView,
   BuildResultView,
+  HybridCapabilitiesView,
   HybridInfoView,
+  HybridPrepareView,
   HybridRunView,
   SnapshotView
 } from "@/lib/client-types";
@@ -27,7 +31,11 @@ async function readError(response: Response): Promise<string> {
 export default function HybridPane({ result, onFilesChange }: HybridPaneProps) {
   const projectId = result.projectId;
   const [info, setInfo] = useState<HybridInfoView | null>(null);
+  const [mode, setMode] = useState<ApexAgentModeView>("build");
+  const [capabilities, setCapabilities] = useState<HybridCapabilitiesView | null>(null);
   const [toolCall, setToolCall] = useState('<tool name="view_project">{}</tool>');
+  const [prompt, setPrompt] = useState("/plan ");
+  const [prepared, setPrepared] = useState<HybridPrepareView | null>(null);
   const [output, setOutput] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -38,17 +46,63 @@ export default function HybridPane({ result, onFilesChange }: HybridPaneProps) {
       cache: "no-store"
     });
     if (!response.ok) throw new Error(await readError(response));
-    setInfo((await response.json()) as HybridInfoView);
+    const payload = (await response.json()) as HybridInfoView;
+    setInfo(payload);
+    setMode(payload.mode);
+    setCapabilities(payload.capabilities);
   }, [projectId]);
 
   useEffect(() => {
     setInfo(null);
+    setCapabilities(null);
+    setPrepared(null);
     setOutput("");
     setError(null);
     void loadInfo().catch((caught: unknown) => {
       setError(caught instanceof Error ? caught.message : String(caught));
     });
   }, [loadInfo, projectId]);
+
+  const changeMode = async (next: ApexAgentModeView) => {
+    if (!projectId || next === mode) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const response = await fetch("/api/hybrid", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ projectId, action: "mode", mode: next })
+      });
+      if (!response.ok) throw new Error(await readError(response));
+      const payload = (await response.json()) as { mode: ApexAgentModeView; capabilities: HybridCapabilitiesView };
+      setMode(payload.mode);
+      setCapabilities(payload.capabilities);
+      setPrepared(null);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const preparePrompt = async () => {
+    if (!projectId || !prompt.trim()) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const response = await fetch("/api/hybrid", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ projectId, action: "prepare", prompt, mode })
+      });
+      if (!response.ok) throw new Error(await readError(response));
+      setPrepared((await response.json()) as HybridPrepareView);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const runToolCall = async () => {
     if (!projectId) return;
@@ -58,7 +112,7 @@ export default function HybridPane({ result, onFilesChange }: HybridPaneProps) {
       const response = await fetch("/api/hybrid", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ projectId, toolCall })
+        body: JSON.stringify({ projectId, toolCall, mode })
       });
       if (!response.ok) throw new Error(await readError(response));
       const payload = (await response.json()) as HybridRunView;
@@ -98,6 +152,8 @@ export default function HybridPane({ result, onFilesChange }: HybridPaneProps) {
     return <div className="empty">Run a build to register its local snapshots and hybrid tools.</div>;
   }
 
+  const activeProfile = capabilities?.profiles.find((profile) => profile.id === mode);
+
   return (
     <div className="hybrid-pane">
       <section>
@@ -127,6 +183,59 @@ export default function HybridPane({ result, onFilesChange }: HybridPaneProps) {
             ))}
           </div>
         )}
+      </section>
+
+      <section>
+        <div className="hybrid-heading">
+          <h3>Agent capabilities</h3>
+          <span>opencode-inspired modes, skills, and commands</span>
+        </div>
+        <div className="hybrid-modes">
+          {(capabilities?.profiles ?? []).map((profile) => (
+            <button
+              key={profile.id}
+              type="button"
+              className={`ghost ${mode === profile.id ? "active" : ""}`}
+              disabled={busy}
+              aria-pressed={mode === profile.id}
+              onClick={() => void changeMode(profile.id)}
+            >
+              {profile.label}
+            </button>
+          ))}
+        </div>
+        {activeProfile ? <p className="muted">{activeProfile.description}</p> : null}
+        {capabilities?.commands.length ? (
+          <div className="hybrid-tools">
+            {capabilities.commands.map((command) => (
+              <div className="hybrid-tool" key={command.name}>
+                <code>/{command.name}</code>
+                <span>{command.description}</span>
+              </div>
+            ))}
+          </div>
+        ) : null}
+        <label htmlFor="hybrid-prompt">Command or skill</label>
+        <textarea
+          id="hybrid-prompt"
+          rows={3}
+          value={prompt}
+          spellCheck={false}
+          placeholder="/review src/App.tsx @apex-review"
+          onChange={(event) => setPrompt(event.target.value)}
+        />
+        <button type="button" className="ghost" disabled={busy || !prompt.trim()} onClick={() => void preparePrompt()}>
+          {busy ? "Preparing..." : "Prepare prompt"}
+        </button>
+        {prepared ? (
+          <div className="hybrid-output">
+            <strong>Mode: {prepared.mode}</strong>
+            {prepared.command ? <p>Command: /{prepared.command.name}</p> : null}
+            {prepared.skills.length ? <p>Skills: {prepared.skills.map((skill) => skill.id).join(", ")}</p> : null}
+            <pre>{prepared.prompt}</pre>
+            <pre>{prepared.systemPrompt}</pre>
+          </div>
+        ) : null}
       </section>
 
       <section>

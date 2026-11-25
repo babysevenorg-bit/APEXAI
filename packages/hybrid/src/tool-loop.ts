@@ -9,6 +9,13 @@
  * docs lookup, environment variable setup, deployment preparation, and a
  * parser that accepts both <tool> XML and fenced JSON calls.
  */
+import {
+  getApexAgentProfile,
+  resolveCapability,
+  type ApexAgentMode,
+  type ApexAgentProfile
+} from "./agent-capabilities";
+
 export interface HybridTool {
   name: string;
   description: string;
@@ -152,7 +159,21 @@ function parseToolInput(name: string, rawInput: string): ParsedToolCall {
   }
 }
 
-export async function runTool(tools: HybridTool[], call: ParsedToolCall): Promise<string> {
+export async function runTool(
+  tools: HybridTool[],
+  call: ParsedToolCall,
+  profile?: ApexAgentMode | ApexAgentProfile,
+): Promise<string> {
+  const activeProfile = typeof profile === "string" ? getApexAgentProfile(profile) : profile;
+
+  if (activeProfile) {
+    const resource = typeof call.input.path === "string" ? call.input.path : "*";
+    const decision = resolveCapability(activeProfile, call.name, resource);
+    if (!decision.allowed) {
+      return `Tool '${call.name}' blocked in ${activeProfile.label} mode: ${decision.reason}`;
+    }
+  }
+
   const tool = tools.find((entry) => entry.name === call.name);
 
   if (!tool?.run) {

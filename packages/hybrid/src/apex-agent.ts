@@ -6,6 +6,10 @@
  * control-plane, auth, provisioning, or product prompts are used.
  */
 
+import { getApexAgentProfile, type ApexAgentMode } from "./agent-capabilities";
+import { describeApexCommands } from "./agent-commands";
+import { apexSkillsPrompt, type ApexSkill } from "./agent-skills";
+
 export interface ApexAgentPromptOptions {
   /** Project template name, e.g. "vite-react" or "next". */
   template?: string;
@@ -15,6 +19,10 @@ export interface ApexAgentPromptOptions {
   toolNames?: string[];
   /** Extra project-specific notes injected into the prompt. */
   notes?: string[];
+  /** OpenCode-inspired agent mode; controls which tools the runtime allows. */
+  mode?: ApexAgentMode;
+  /** On-demand skills loaded by an @skill mention or a slash command. */
+  loadedSkills?: ApexSkill[];
 }
 
 export const APEX_AGENT_ROLE = [
@@ -88,11 +96,44 @@ function toolInstructions(toolNames?: string[]): string {
   ].join('\n');
 }
 
+function agentModeSection(mode: ApexAgentMode): string {
+  const profile = getApexAgentProfile(mode);
+  return [
+    `<agent_mode id="${profile.id}">`,
+    `Mode: ${profile.label}. ${profile.description}`,
+    ...profile.guidance.map((line) => `- ${line}`),
+    'The runtime enforces these permissions; do not attempt blocked tools.',
+    '</agent_mode>'
+  ].join('\n');
+}
+
+function commandsSection(): string {
+  return [
+    '<commands>',
+    ...describeApexCommands().map((command) => `- /${command.name}: ${command.description}`),
+    'Slash commands expand before the build prompt is sent. They do not execute shell commands.',
+    '</commands>'
+  ].join('\n');
+}
+
+function loadedSkillsSection(skills: ApexSkill[] = []): string {
+  if (!skills.length) return '';
+  return [
+    '<loaded_skills>',
+    ...skills.map((skill) => `<skill id="${skill.id}">\n${skill.body}\n</skill>`),
+    '</loaded_skills>'
+  ].join('\n');
+}
+
 /** Build a cached-friendly, deterministic system prompt for Apex agent builds. */
 export function buildApexSystemPrompt(options: ApexAgentPromptOptions = {}): string {
   const parts: string[] = [
     APEX_AGENT_ROLE,
+    agentModeSection(options.mode ?? 'build'),
     toolInstructions(options.toolNames),
+    apexSkillsPrompt(),
+    commandsSection(),
+    loadedSkillsSection(options.loadedSkills),
     SOLUTION_CONSTRAINTS,
     BACKEND_GUIDELINES,
     EXAMPLE_DATA_GUIDELINES,
@@ -212,4 +253,43 @@ export function compactMessages(
   }
 
   return compacted.concat(messages.slice(boundary).map((message) => ({ ...message })));
+}
+
+/**
+ * Build a handoff summary in the same shape OpenCode uses for compaction.
+ * This is a pure helper; Apex never sends raw keys or tool payloads into it.
+ */
+export function summarizeContext(
+  messages: CompactableMessage[],
+  options: { maxChars?: number } = {},
+): string {
+  const maxChars = options.maxChars ?? 900;
+  const firstUser = messages.find((message) => message.role === 'user')?.content ?? 'Continue the Apex build.';
+  const lastUser = [...messages].reverse().find((message) => message.role === 'user')?.content ?? firstUser;
+  const toolNames = [...new Set(messages.filter((message) => message.toolName).map((message) => message.toolName!))];
+  const assistantCount = messages.filter((message) => message.role === 'assistant').length;
+  const cut = (value: string, length = 240) => value.replace(/\s+/g, ' ').trim().slice(0, length);
+
+  return [
+    '## Objective',
+    cut(firstUser),
+    '',
+    '## Completed',
+    `${assistantCount} assistant response(s) recorded.`,
+    toolNames.length ? `Tools used: ${toolNames.join(', ')}.` : 'No tools used yet.',
+    '',
+    '## Active',
+    cut(lastUser),
+    '',
+    '## Blockers',
+    'Review tool failures and verification output before continuing.',
+    '',
+    '## Next Move',
+    'Inspect the latest files, address remaining failures, then verify again.',
+    '',
+    '## Relevant Files',
+    'Use view_project to list the current project files.'
+  ]
+    .join('\n')
+    .slice(0, maxChars);
 }

@@ -1,8 +1,17 @@
 import type { ProjectFile, VerificationCheck, VerificationResult } from "@apex/core";
+import {
+  describeApexProfiles,
+  getApexAgentProfile,
+  isApexAgentMode,
+  toolsAllowedInProfile,
+  type ApexAgentMode
+} from "./agent-capabilities";
+import { describeApexCommands, resolveApexPromptContext } from "./agent-commands";
+import { buildApexSystemPrompt } from "./apex-agent";
+import { describeApexSkills } from "./agent-skills";
 import { SnapshotStore, type ProjectSnapshot } from "./snapshots";
 import {
   apexHybridTools,
-  buildToolSystemPrompt,
   describeTools,
   parseToolCall,
   runTool,
@@ -157,6 +166,7 @@ const DOCS_NOTES: Record<string, string> = {
 export class HybridController {
   private readonly snapshots = new SnapshotStore();
   private readonly projects = new Map<string, ProjectState>();
+  private readonly projectModes = new Map<string, ApexAgentMode>();
 
   /** Register generated files as the starting point for both helper loops. */
   register(projectId: string, files: ProjectFile[], label = "manual"): ProjectSnapshot {
@@ -195,6 +205,48 @@ export class HybridController {
     return cloneFiles(files);
   }
 
+  /** Mode is keyed by project so one session cannot change another's policy. */
+  private modeFor(projectId?: string): ApexAgentMode {
+    return (projectId ? this.projectModes.get(projectId) : undefined) ?? "build";
+  }
+
+  setMode(value: unknown, projectId?: string): ApexAgentMode {
+    if (isApexAgentMode(value) && projectId) this.projectModes.set(projectId, value);
+    return this.modeFor(projectId);
+  }
+
+  getMode(projectId?: string): ApexAgentMode {
+    return this.modeFor(projectId);
+  }
+
+  describeCapabilities(projectId?: string) {
+    return {
+      mode: this.modeFor(projectId),
+      profiles: describeApexProfiles(),
+      skills: describeApexSkills(),
+      commands: describeApexCommands()
+    };
+  }
+
+  preparePrompt(prompt: string, modeOverride?: ApexAgentMode, projectId?: string) {
+    const context = resolveApexPromptContext(prompt);
+    const mode = context.mode ?? modeOverride ?? this.modeFor(projectId);
+    const profile = getApexAgentProfile(mode);
+    const toolNames = toolsAllowedInProfile(apexHybridTools, profile).map((tool) => tool.name);
+
+    return {
+      prompt: context.prompt,
+      mode,
+      command: context.command ? { name: context.command.name, description: context.command.description } : null,
+      skills: context.skills.map((skill) => ({ id: skill.id, name: skill.name, description: skill.description })),
+      systemPrompt: buildApexSystemPrompt({
+        mode,
+        toolNames,
+        loadedSkills: context.skills
+      })
+    };
+  }
+
   describeTools(): HybridToolDescription[] {
     return apexHybridTools.map((tool) => ({
       name: tool.name,
@@ -203,15 +255,27 @@ export class HybridController {
     }));
   }
 
+  describeToolsForMode(mode: ApexAgentMode = "build"): HybridToolDescription[] {
+    const allowed = new Set(toolsAllowedInProfile(apexHybridTools, getApexAgentProfile(mode)).map((tool) => tool.name));
+    return this.describeTools().filter((tool) => allowed.has(tool.name));
+  }
+
   describeToolsText(): string {
     return describeTools(apexHybridTools);
   }
 
-  systemPrompt(base = "You are an Apex coding assistant."): string {
-    return buildToolSystemPrompt(apexHybridTools, base);
+  systemPrompt(base = "You are an Apex coding assistant.", projectId?: string): string {
+    const mode = this.modeFor(projectId);
+    const profile = getApexAgentProfile(mode);
+    const toolNames = toolsAllowedInProfile(apexHybridTools, profile).map((tool) => tool.name);
+    return buildApexSystemPrompt({ mode, toolNames, notes: [base] });
   }
 
-  async runToolCall(projectId: string, call: ParsedToolCall | string): Promise<HybridToolResult> {
+  async runToolCall(
+    projectId: string,
+    call: ParsedToolCall | string,
+    options: { mode?: ApexAgentMode } = {},
+  ): Promise<HybridToolResult> {
     const parsed = typeof call === "string" ? parseToolCall(call) : call;
     if (!parsed) {
       return { name: "unknown", output: "No <tool name=\"...\">JSON</tool> call was found." };
@@ -227,7 +291,8 @@ export class HybridController {
       run: async (input) => this.executeTool(tool.name, input, state)
     }));
 
-    const output = await runTool(tools, parsed);
+    const mode = options.mode ?? this.modeFor(projectId);
+    const output = await runTool(tools, parsed, getApexAgentProfile(mode));
     return {
       name: parsed.name,
       output,

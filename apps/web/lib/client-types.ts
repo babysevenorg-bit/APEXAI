@@ -121,10 +121,48 @@ export interface HybridToolView {
   input: Record<string, string>;
 }
 
+export type ApexAgentModeView = "build" | "plan" | "review";
+
+export interface ApexCapabilityView {
+  id: string;
+  label: string;
+  description: string;
+}
+
+export interface ApexProfileView {
+  id: ApexAgentModeView;
+  label: string;
+  description: string;
+  guidance: string[];
+}
+
+export interface ApexCommandView {
+  name: string;
+  description: string;
+  mode: ApexAgentModeView | null;
+}
+
+export interface HybridCapabilitiesView {
+  mode: ApexAgentModeView;
+  profiles: ApexProfileView[];
+  skills: ApexCapabilityView[];
+  commands: ApexCommandView[];
+}
+
+export interface HybridPrepareView {
+  prompt: string;
+  mode: ApexAgentModeView;
+  command: { name: string; description: string } | null;
+  skills: ApexCapabilityView[];
+  systemPrompt: string;
+}
+
 export interface HybridInfoView {
   projectId: string;
   snapshots: SnapshotView[];
   tools: HybridToolView[];
+  mode: ApexAgentModeView;
+  capabilities: HybridCapabilitiesView;
 }
 
 export interface HybridRunView {

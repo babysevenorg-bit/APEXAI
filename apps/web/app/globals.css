@@ -618,6 +618,9 @@ button.wide { width: 100%; }
 .hybrid-tool code { color: var(--accent); font-size: 11px; white-space: nowrap; }
 .hybrid-tool span { color: var(--muted); font-size: 11px; }
 .hybrid-quick-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.hybrid-modes { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.hybrid-modes button.active { border-color: var(--primary); color: var(--text); background: rgba(124, 108, 246, 0.16); box-shadow: inset 0 0 0 1px rgba(124, 108, 246, 0.22); }
+.hybrid-output pre { margin: 8px 0 0; white-space: pre-wrap; word-break: break-word; }
 .hybrid-pane textarea { margin: 8px 0 10px; font: 11px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; }
 .hybrid-pane button { justify-self: start; }
 .hybrid-output { max-height: 260px; overflow: auto; margin: 12px 0 0; padding: 12px; border: 1px solid var(--border); border-radius: 10px; background: #020617; color: #cbd5e1; font: 11px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; }

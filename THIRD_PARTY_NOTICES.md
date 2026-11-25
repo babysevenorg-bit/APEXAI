@@ -63,6 +63,14 @@ Note: `reference/dyad/package.json` says MIT, but `reference/dyad/LICENSE` and `
 
 Note: `reference/chef/package.json` says MIT, but `reference/chef/LICENSE` is authoritative.
 
+### OpenCode
+
+- Documentation: <https://opencode.ai/docs/>
+- Use in Apex: design reference only for generic runtime patterns — explicit agent modes, ordered permission rules (`allow`/`ask`/`deny`, last match wins), on-demand skills, slash command templates, structured context summaries, and persistent project instructions.
+- Apex reimplementation: `packages/hybrid/src/agent-capabilities.ts`, `agent-skills.ts`, `agent-commands.ts`, the capability checks in `tool-loop.ts` and `hybrid-controller.ts`, the mode/command/skill UI in `HybridPane.tsx`, `summarizeContext()` in `apex-agent.ts`, and the generated `AGENTS.md` file from `packages/blueprints`. These are new Apex-written modules with Apex branding.
+- **Excluded from Apex:** OpenCode source code, configuration files, agents/commands/skills from the OpenCode product, branding, provider/model internals, MCP client code, and any OpenCode runtime dependency.
+- No OpenCode repository is vendored or modified. Only the documented patterns were adapted.
+
 ## Apex code policy
 
 Apex keeps its own core architecture:
@@ -79,6 +87,7 @@ Allowed:
 - Reimplement or copy with attribution from MIT-licensed `bolt.diy` source.
 - Reimplement Apache-2.0 ideas from `dyad` outside `src/pro`, with attribution.
 - Reimplement Apache-2.0 ideas from `chef`, with attribution.
+- Reimplement generic, product-neutral patterns documented by OpenCode, with attribution and without copying source, config, or branding.
 
 Not allowed in free Apex:
 

@@ -94,4 +94,51 @@ describe("HybridController chef-inspired tools", () => {
     expect(result.output).toContain("PASS package-scripts");
     expect(result.output).toContain("PASS json-syntax");
   });
+
+  it("enforces read-only modes before mutating a project", async () => {
+    const controller = new HybridController();
+    controller.register("project-6", files());
+
+    const blocked = await controller.runToolCall(
+      "project-6",
+      { name: "set_env_var", input: { name: "SHOULD_NOT_APPEAR", description: "blocked" } },
+      { mode: "plan" },
+    );
+
+    expect(blocked.output).toContain("blocked in Plan mode");
+    expect(blocked.files?.some((file) => file.path === ".env.example")).toBe(false);
+  });
+
+  it("scopes stored modes by project", async () => {
+    const controller = new HybridController();
+    controller.register("project-readonly", files());
+    controller.register("project-writable", files());
+    controller.setMode("review", "project-readonly");
+    controller.setMode("build", "project-writable");
+
+    const envCall = { name: "set_env_var", input: { name: "API_NAME", description: "service name" } };
+    const blocked = await controller.runToolCall("project-readonly", envCall);
+    const allowed = await controller.runToolCall("project-writable", envCall);
+
+    expect(controller.getMode("project-readonly")).toBe("review");
+    expect(controller.getMode("project-writable")).toBe("build");
+    expect(blocked.output).toContain("blocked in Review mode");
+    expect(allowed.output).toContain("API_NAME");
+    expect(allowed.files?.some((file) => file.path === ".env.example")).toBe(true);
+  });
+
+  it("prepares prompts with commands, skills, and mode-aware tools", () => {
+    const controller = new HybridController();
+    const prepared = controller.preparePrompt("/plan the tool loop @apex-repair");
+
+    expect(prepared.mode).toBe("plan");
+    expect(prepared.skills.map((skill) => skill.id)).toEqual(["apex-app-patterns", "apex-repair"]);
+    expect(prepared.systemPrompt).toContain('<agent_mode id="plan">');
+    expect(prepared.systemPrompt).toContain("view_project");
+    expect(prepared.systemPrompt).not.toContain("npm_install");
+
+    const capabilities = controller.describeCapabilities();
+    expect(capabilities.profiles.map((profile) => profile.id)).toEqual(["build", "plan", "review"]);
+    expect(capabilities.commands.map((command) => command.name)).toContain("verify");
+  });
 });
