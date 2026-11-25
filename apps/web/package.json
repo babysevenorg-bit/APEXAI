@@ -12,6 +12,7 @@
   "dependencies": {
     "@apex/blueprints": "workspace:*",
     "@apex/core": "workspace:*",
+    "@apex/hybrid": "workspace:*",
     "@apex/models": "workspace:*",
     "@apex/orchestrator": "workspace:*",
     "@apex/sandbox": "workspace:*",

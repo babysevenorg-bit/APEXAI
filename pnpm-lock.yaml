@@ -190,6 +190,9 @@ importers:
       '@apex/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@apex/hybrid':
+        specifier: workspace:*
+        version: link:../../packages/hybrid
       '@apex/models':
         specifier: workspace:*
         version: link:../../packages/models
