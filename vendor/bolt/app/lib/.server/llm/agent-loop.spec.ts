@@ -62,6 +62,11 @@ describe('agent plan and completion tools', () => {
     });
   });
 
+  it('exposes the running preview process for a verified missing-call fallback', () => {
+    const loop = createAgentLoopTools(verified, true, true);
+    expect(loop.getProgress()).toMatchObject({ runningProcessId: 'server' });
+  });
+
   it.each([
     {
       description: 'assigns stable IDs to plain-text criteria',
@@ -154,7 +159,7 @@ describe('agent plan and completion tools', () => {
     ]);
   });
 
-  it('enables edits and commands only after the plan is recorded, even after browser inspection', async () => {
+  it('keeps edits and commands available before a plan, but withholds completion', async () => {
     const loop = createAgentLoopTools(
       [
         user,
@@ -173,7 +178,14 @@ describe('agent plan and completion tools', () => {
 
     const inspection = loop.prepareStep({ steps: [], initialInstructions: 'Base project instructions.' });
     expect(inspection.toolChoice).toBe('required');
-    expect(inspection.activeTools).toEqual(['project_list_paths', 'project_read_file', 'agent_plan']);
+    expect(inspection.activeTools).toEqual([
+      'project_list_paths',
+      'project_read_file',
+      'project_write_file',
+      'project_run_command',
+      'agent_plan',
+    ]);
+    expect(inspection.activeTools).not.toContain('agent_complete');
     expect(inspection.instructions).toContain('completion criteria grounded in the existing project');
 
     const output = await loop.tools.agent_plan.execute!(plan, executeOptions);

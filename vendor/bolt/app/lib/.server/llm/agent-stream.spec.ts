@@ -1,7 +1,12 @@
 import { isStepCount, jsonSchema, streamText, tool, toUIMessageStream, type ToolSet, type TextStreamPart } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createAgentStreamRecovery, withAgentStreamDeadlines, withAgentToolCallRecovery } from './agent-stream';
+import {
+  createAgentStreamRecovery,
+  recoverToolCallsFromText,
+  withAgentStreamDeadlines,
+  withAgentToolCallRecovery,
+} from './agent-stream';
 import { toSafeStreamErrorMessage } from '~/lib/.server/api/errors';
 
 const usage = {
@@ -74,6 +79,56 @@ describe('agent provider recovery', () => {
     expect(execute).toHaveBeenCalledOnce();
     expect(execute).toHaveBeenCalledWith(
       { path: 'src/index.css' },
+      expect.objectContaining({ toolCallId: expect.any(String) }),
+    );
+    expect(chunks.some((chunk) => chunk.type === 'error')).toBe(false);
+    expect(chunks.some((chunk) => chunk.type === 'text-delta')).toBe(false);
+  });
+
+  it('uses a verified fallback call when the model only prints a final summary', async () => {
+    const execute = vi.fn(async () => ({ status: 'running', previewReady: true }));
+
+    const model = new MockLanguageModelV4({
+      doStream: async () => ({
+        stream: new ReadableStream({
+          start(controller) {
+            controller.enqueue({ type: 'stream-start', warnings: [] });
+            controller.enqueue({ type: 'text-start', id: 'summary' });
+            controller.enqueue({ type: 'text-delta', id: 'summary', delta: 'The landing page is complete.' });
+            controller.enqueue({ type: 'text-end', id: 'summary' });
+            finish(controller);
+          },
+        }),
+      }),
+    });
+
+    const onRetry = vi.fn();
+
+    const result = await streamText({
+      model: withAgentToolCallRecovery(withAgentStreamDeadlines(model), onRetry, () => ({
+        name: 'project_get_process_output',
+        input: { processId: 'p-web-1' },
+      })),
+      prompt: 'Verify the preview.',
+      toolChoice: 'required',
+      tools: {
+        project_get_process_output: tool({
+          inputSchema: jsonSchema({
+            type: 'object',
+            properties: { processId: { type: 'string' } },
+            required: ['processId'],
+            additionalProperties: false,
+          }),
+          execute,
+        }),
+      },
+      streamRetries: 0,
+    });
+
+    const chunks = await collect(result);
+    expect(onRetry).toHaveBeenCalledOnce();
+    expect(execute).toHaveBeenCalledWith(
+      { processId: 'p-web-1' },
       expect.objectContaining({ toolCallId: expect.any(String) }),
     );
     expect(chunks.some((chunk) => chunk.type === 'error')).toBe(false);
@@ -487,5 +542,62 @@ describe('agent provider recovery', () => {
     expect(onRetry).not.toHaveBeenCalled();
     expect(execute).toHaveBeenCalledTimes(1);
     expect(chunks.some((chunk) => chunk.type === 'error')).toBe(false);
+  });
+});
+
+describe('printed tool call recovery', () => {
+  const printedTools = [
+    { type: 'function', name: 'agent_plan', description: '', inputSchema: { type: 'object' } },
+    { type: 'function', name: 'project_write_file', description: '', inputSchema: { type: 'object' } },
+    { type: 'function', name: 'project_read_file', description: '', inputSchema: { type: 'object' } },
+  ] as never;
+
+  it('recovers a JSON plan with common small-model field shortcuts', () => {
+    const calls = recoverToolCallsFromText(
+      `Here is the plan:\n{"name":"agent_plan","arguments":{"goal":"Make a simple landing page","steps":["Inspect starter","Implement page","Run checks"],"criteria":["Hero is visible"]}}`,
+      printedTools,
+      { type: 'tool', toolName: 'agent_plan' },
+    );
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({
+      name: 'agent_plan',
+      input: {
+        goal: 'Make a simple landing page',
+        steps: ['Inspect starter', 'Implement page', 'Run checks'],
+        criteria: [{ id: 'criterion-1', description: 'Hero is visible' }],
+        requiresPreview: true,
+      },
+    });
+  });
+
+  it('recovers native-style XML calls and legacy file actions', () => {
+    const calls = recoverToolCallsFromText(
+      [
+        '<tool_call>{"name":"project_read_file","arguments":{"path":"src/App.tsx"}}</tool_call>',
+        '<tool_call>project_write_file<arg_key>path</arg_key><arg_value>src/Landing.tsx</arg_value><arg_key>content</arg_key><arg_value>export default function Landing() { return null; }</arg_value></tool_call>',
+        '<boltAction type="file" filePath="src/Hero.tsx">export default function Hero() { return null; }</boltAction>',
+      ].join('\n'),
+      printedTools,
+      { type: 'required' },
+    );
+
+    expect(calls.map((call) => call.name)).toEqual(['project_read_file', 'project_write_file', 'project_write_file']);
+    expect(calls[1].input).toEqual({
+      path: 'src/Landing.tsx',
+      content: 'export default function Landing() { return null; }',
+    });
+    expect(calls[2].input).toEqual({
+      path: 'src/Hero.tsx',
+      content: 'export default function Hero() { return null; }',
+    });
+  });
+
+  it('ignores calls that are not declared for the current step', () => {
+    const calls = recoverToolCallsFromText('{"name":"delete_everything","parameters":{}}', printedTools, {
+      type: 'required',
+    });
+
+    expect(calls).toEqual([]);
   });
 });

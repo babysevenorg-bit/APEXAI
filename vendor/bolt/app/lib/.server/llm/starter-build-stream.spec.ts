@@ -72,6 +72,7 @@ describe('starter response stream', () => {
       'agent_plan',
       'project_list_paths',
       'project_read_file',
+      'project_write_file',
     ]);
 
     if (listFiles) {

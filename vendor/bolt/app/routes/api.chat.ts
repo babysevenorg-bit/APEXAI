@@ -359,7 +359,27 @@ async function chatAction({ context, request }: ActionFunctionArgs) {
           stopWhen: isStepCount(agentLoopEnabled ? Math.min(maxLLMSteps ?? 12, 12) : (maxLLMSteps ?? 1)),
           timeout: recoveringAgent ? { stepMs: 660_000, totalMs: 900_000 } : { chunkMs: 45_000 },
           ...(recoveringAgent
-            ? { streamRetries: 0, onError: recovery.onError, onToolCallRetry: () => notifyRetry('tool-call') }
+            ? {
+                streamRetries: 0,
+                onError: recovery.onError,
+                onToolCallRetry: () => notifyRetry('tool-call'),
+
+                /*
+                 * If the model writes a summary instead of checking a still-running
+                 * preview, finish that verification with the real process ID. The
+                 * normal agent gating still decides when the task may complete.
+                 */
+                missingToolCallFallback: (choice: { type: 'required' } | { type: 'tool'; toolName: string }) => {
+                  const progress = agentLoop.getProgress();
+                  const processId = progress.runningProcessId;
+
+                  if (!processId || (choice.type === 'tool' && choice.toolName !== 'project_get_process_output')) {
+                    return undefined;
+                  }
+
+                  return { name: 'project_get_process_output', input: { processId } };
+                },
+              }
             : {}),
 
           abortSignal: request.signal,

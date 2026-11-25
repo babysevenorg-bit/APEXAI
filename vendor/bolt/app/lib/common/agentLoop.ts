@@ -76,6 +76,7 @@ export function getAgentLoopProgress(messages: AnyMessage[], enabled: boolean) {
 
   let retryCreatePath: string | undefined;
   let installingProcessId: string | undefined;
+  let runningProcessId: string | undefined;
 
   let pendingProjectCalls = false;
 
@@ -134,12 +135,26 @@ export function getAgentLoopProgress(messages: AnyMessage[], enabled: boolean) {
         }
       }
 
+      if (commandResult && purpose === 'run' && processId) {
+        if (output.status === 'running') {
+          runningProcessId = processId;
+        } else if (processId === runningProcessId && output.status === 'exited') {
+          runningProcessId = undefined;
+        }
+      }
+
       if (commandResult && output.status === 'waiting-for-install' && typeof output.installProcessId === 'string') {
         installingProcessId = output.installProcessId;
       }
 
-      if (name === 'project_stop_process' && output.stopped === true && processId === installingProcessId) {
-        installingProcessId = undefined;
+      if (name === 'project_stop_process' && output.stopped === true) {
+        if (processId === installingProcessId) {
+          installingProcessId = undefined;
+        }
+
+        if (processId === runningProcessId) {
+          runningProcessId = undefined;
+        }
       }
 
       if (name === 'project_write_file' && failed && typeof output.retryCreatePath === 'string') {
@@ -262,6 +277,7 @@ export function getAgentLoopProgress(messages: AnyMessage[], enabled: boolean) {
     needsCommandRepair: lastCommandFailure > Math.max(lastEdit, lastPassingTest),
     retryCreatePath,
     installingProcessId,
+    runningProcessId,
     ran,
     previewReady,
     tested,
@@ -321,7 +337,7 @@ export function getAgentLoopInstructions(progress: ReturnType<typeof getAgentLoo
   }
 
   if (!progress.plan) {
-    return 'Use the available project tools to list files and read relevant files if you need context for the latest request. Once you have enough context, call agent_plan with a concise plan and observable completion criteria grounded in the existing project. Record the plan before making edits or running commands.';
+    return 'Use the available project tools to list files and read relevant files if you need context for the latest request. Call agent_plan as soon as you have enough context, ideally before edits, with a concise plan and observable completion criteria grounded in the existing project. Completion requires a recorded plan.';
   }
 
   const nextAction = progress.installingProcessId

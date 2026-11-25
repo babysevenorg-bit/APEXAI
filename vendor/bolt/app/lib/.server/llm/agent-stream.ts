@@ -5,13 +5,18 @@ import {
   type LanguageModel,
   type StreamTextOnErrorRetryCallback,
 } from 'ai';
+import { decodeXmlEntities, normalizeBuildToolCall } from './project-tool-input';
 
 const DEFAULT_ATTEMPT_LIMITS = { firstMs: 120_000, idleMs: 120_000, attemptMs: 300_000 };
 const MAX_RECOVERY_ATTEMPTS = 2;
 const MAX_RECOVERED_CALLS = 8;
 
 /** Recover complete JSON calls to available tools or retry once. Effects still use normal validation and approvals. */
-export function withAgentToolCallRecovery(model: LanguageModel, onRetry: () => void) {
+export function withAgentToolCallRecovery(
+  model: LanguageModel,
+  onRetry: () => void,
+  missingToolCallFallback?: (choice: ToolChoice) => RecoveredCall | undefined,
+) {
   if (typeof model === 'string') {
     return model;
   }
@@ -59,7 +64,7 @@ export function withAgentToolCallRecovery(model: LanguageModel, onRetry: () => v
                   ? 'Your previous response reached the output limit before completing a tool call. Make one call with concise arguments and omit any preamble. For a large edit, make the first small, valid change in this call and finish the rest in later calls. Aim for about 10 lines of code in this call.'
                   : 'Your previous response did not call a required tool.';
 
-                const correction = `${retryGuidance} ${requiredTool} Use the native tools interface and follow its input schema exactly. If native tool calling is unavailable, return only a complete JSON object of the form {"name":"<tool name>","parameters":{...}} with no surrounding explanation. Apex can validate and recover that call.`;
+                const correction = `${retryGuidance} ${requiredTool} Use the native tools interface and follow its input schema exactly. If native tool calling is unavailable, return only one complete JSON object of the form {"name":"<tool name>","parameters":{...}} or one <tool_call>...</tool_call> block with no surrounding explanation. Apex can validate and recover that call.`;
 
                 const retryPrompt =
                   params.prompt[0]?.role === 'system'
@@ -131,7 +136,7 @@ export function withAgentToolCallRecovery(model: LanguageModel, onRetry: () => v
                     .map((part) => part.delta)
                     .join('');
 
-                  const calls = recoverJsonToolCalls(text, params.tools, choice);
+                  const calls = recoverToolCallsFromText(text, params.tools, choice);
                   const finish = buffered.find((part) => part.type === 'finish');
 
                   if (calls.length && finish?.type === 'finish') {
@@ -165,6 +170,53 @@ export function withAgentToolCallRecovery(model: LanguageModel, onRetry: () => v
                   continue;
                 }
 
+                /*
+                 * A small model may write a final summary while a preview process
+                 * is still unverified. Rather than surfacing a tool-choice error,
+                 * complete the missing verification with the real process ID.
+                 */
+                if (finished && !satisfied && !failed && missingToolCallFallback) {
+                  const fallback = missingToolCallFallback(choice);
+
+                  const available = (params.tools ?? [])
+                    .filter((tool) => tool.type === 'function')
+                    .map((tool) => tool.name);
+                  const usable =
+                    fallback &&
+                    Object.keys(fallback.input).length > 0 &&
+                    available.includes(fallback.name) &&
+                    (choice.type === 'required' || fallback.name === choice.toolName);
+
+                  if (fallback && usable) {
+                    for (const part of buffered.filter(
+                      (part) => !part.type.startsWith('text-') && part.type !== 'finish',
+                    )) {
+                      controller.enqueue(part);
+                    }
+
+                    controller.enqueue({
+                      type: 'tool-call',
+                      toolCallId: generateId(),
+                      toolName: fallback.name,
+                      input: JSON.stringify(fallback.input),
+                      providerMetadata: { bolt: { recoveredFromFallback: true } },
+                    });
+
+                    const finish = buffered.find((part) => part.type === 'finish');
+
+                    if (finish?.type === 'finish') {
+                      controller.enqueue({
+                        ...finish,
+                        finishReason: { unified: 'tool-calls', raw: 'fallback-tool-call' },
+                      });
+                    }
+
+                    controller.close();
+
+                    return;
+                  }
+                }
+
                 for (const part of buffered) {
                   controller.enqueue(part);
                 }
@@ -192,72 +244,340 @@ export function withAgentToolCallRecovery(model: LanguageModel, onRetry: () => v
   };
 }
 
+type RecoveredCall = { name: string; input: Record<string, unknown> };
+type ModelTools = Parameters<Exclude<LanguageModel, string>['doStream']>[0]['tools'];
+type ToolChoice = { type: 'required' } | { type: 'tool'; toolName: string };
+
+const RECOVERABLE_ARGUMENT_KEYS = new Set([
+  'path',
+  'filePath',
+  'filename',
+  'file',
+  'content',
+  'code',
+  'source',
+  'text',
+  'newText',
+  'value',
+  'fileContents',
+  'file_content',
+  'sourceCode',
+  'goal',
+  'steps',
+  'criteria',
+  'requiresPreview',
+  'outcome',
+  'summary',
+  'evidence',
+  'id',
+  'description',
+  'command',
+  'query',
+  'pattern',
+  'replacement',
+  'replacementReason',
+  'startLine',
+  'endLine',
+  'patch',
+]);
+
+/** Text that merely illustrates a call must never be executed as one. */
+function hasExampleCue(text: string): boolean {
+  const firstCall = text.search(/[[{<]/);
+  const prefix = (firstCall >= 0 ? text.slice(0, firstCall) : text).trim();
+
+  return /^(?:example|examples|for example|e\.g\.|sample|illustration|demo only|just a demo)\b/i.test(prefix);
+}
+
+const ARGUMENT_REQUIRED_TOOLS = new Set([
+  'project_read_file',
+  'project_write_file',
+  'project_patch_file',
+  'project_replace_lines',
+  'project_delete_file',
+  'project_list_paths',
+  'project_search_content',
+  'project_run_command',
+]);
+
+/** Require an explicit argument so repair cannot invent a path from the tool name. */
+function hasMeaningfulInput(
+  toolName: string,
+  input: Record<string, unknown>,
+  schema: Record<string, unknown> | undefined,
+): boolean {
+  const keys = Object.keys(input);
+
+  if (keys.length === 0) {
+    const required = Array.isArray(schema?.required) ? schema.required : [];
+    return required.length === 0 && !ARGUMENT_REQUIRED_TOOLS.has(toolName);
+  }
+
+  const properties = toRecord(schema?.properties);
+
+  if (properties && Object.keys(properties).length > 0) {
+    return keys.some((key) => key in properties || RECOVERABLE_ARGUMENT_KEYS.has(key));
+  }
+
+  return keys.some((key) => RECOVERABLE_ARGUMENT_KEYS.has(key));
+}
+
 /**
- * Attempts to recover tool calls from JSON text when the AI prints JSON instead of calling tools.
- *
- * @param text - The text response from the AI that may contain JSON tool calls
- * @param tools - Available tool definitions to validate against
- * @param choice - The tool choice constraint (required or specific tool)
- * @returns Array of recovered tool calls with name and input, or empty array if recovery fails
- *
- * @example
- * // Input text: '[{"name": "project_read_file", "parameters": {"path": "src/App.tsx"}}]'
- * // Returns: [{ name: "project_read_file", input: { path: "src/App.tsx" } }]
+ * Recover tool calls that a small OpenAI-compatible model printed as JSON or XML.
+ * Only tools declared for the current step can be recovered, and each candidate is
+ * normalized with the same repair rules used for native tool calls.
  */
-function recoverJsonToolCalls(
-  text: string,
-  tools: Parameters<Exclude<LanguageModel, string>['doStream']>[0]['tools'],
-  choice: { type: 'required' } | { type: 'tool'; toolName: string },
-): Array<{ name: string; input: Record<string, unknown> }> {
-  try {
-    const trimmed = text.trim().replace(/^```(?:json)?\s*\n([\s\S]*)\n```$/, '$1');
-
-    let parsed: unknown = JSON.parse(trimmed);
-
-    for (
-      let depth = 0;
-      depth < 2 && Array.isArray(parsed) && parsed.length === 1 && Array.isArray(parsed[0]);
-      depth++
-    ) {
-      parsed = parsed[0];
-    }
-
-    const candidates = Array.isArray(parsed) ? parsed : [parsed];
-    const available = new Set(tools?.filter((tool) => tool.type === 'function').map((tool) => tool.name));
-
-    if (!candidates.length || candidates.length > MAX_RECOVERED_CALLS) {
-      return [];
-    }
-
-    const calls: Array<{ name: string; input: Record<string, unknown> }> = [];
-
-    for (const candidate of candidates) {
-      if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) {
-        return [];
-      }
-
-      const entry = candidate as Record<string, unknown>;
-      const name = entry.name;
-      const input = entry.parameters;
-
-      if (
-        typeof name !== 'string' ||
-        !available.has(name) ||
-        !input ||
-        typeof input !== 'object' ||
-        Array.isArray(input) ||
-        Object.keys(entry).some((key) => key !== 'name' && key !== 'parameters')
-      ) {
-        return [];
-      }
-
-      calls.push({ name, input: input as Record<string, unknown> });
-    }
-
-    return choice.type === 'required' || calls.some((call) => call.name === choice.toolName) ? calls : [];
-  } catch {
+export function recoverToolCallsFromText(text: string, tools: ModelTools, choice: ToolChoice): RecoveredCall[] {
+  if (hasExampleCue(text)) {
     return [];
   }
+
+  const available = (tools?.filter((tool) => tool.type === 'function').map((tool) => tool.name) ?? []).filter(
+    (name): name is string => typeof name === 'string',
+  );
+
+  const schemas = new Map<string, Record<string, unknown> | undefined>();
+
+  for (const tool of tools ?? []) {
+    if (
+      tool.type === 'function' &&
+      typeof tool.name === 'string' &&
+      tool.inputSchema &&
+      typeof tool.inputSchema === 'object'
+    ) {
+      schemas.set(tool.name, tool.inputSchema as Record<string, unknown>);
+    }
+  }
+
+  const accepts = (calls: RecoveredCall[]) =>
+    calls.length > 0 &&
+    calls.length <= MAX_RECOVERED_CALLS &&
+    (choice.type === 'required' || calls.some((call) => call.name === choice.toolName))
+      ? calls
+      : [];
+
+  const normalize = (calls: RecoveredCall[]) => {
+    const normalized: RecoveredCall[] = [];
+
+    for (const call of calls) {
+      if (!hasMeaningfulInput(call.name, call.input, schemas.get(call.name))) {
+        continue;
+      }
+
+      const repaired = normalizeBuildToolCall({
+        toolName: call.name,
+        input: call.input,
+        availableToolNames: available,
+      });
+
+      if (repaired) {
+        normalized.push({ name: repaired.toolName, input: repaired.input });
+      }
+    }
+
+    return normalized;
+  };
+
+  const seen = new Set<string>();
+
+  const unique = normalize([...recoverJsonCalls(text), ...recoverXmlCalls(text)]).filter((call) => {
+    const key = `${call.name}:${JSON.stringify(call.input)}`;
+
+    if (seen.has(key)) {
+      return false;
+    }
+
+    seen.add(key);
+
+    return true;
+  });
+
+  return accepts(unique);
+}
+
+function jsonTextCandidates(text: string): string[] {
+  const candidates = new Set<string>([text.trim()]);
+
+  for (const match of text.matchAll(/```(?:json)?\s*([\s\S]*?)```/gi)) {
+    candidates.add(match[1].trim());
+  }
+
+  for (const candidate of [...candidates]) {
+    const start = candidate.search(/[[{]/);
+
+    if (start < 0) {
+      continue;
+    }
+
+    let depth = 0;
+    let quote = false;
+    let escaped = false;
+
+    for (let index = start; index < candidate.length; index++) {
+      const character = candidate[index];
+
+      if (quote) {
+        if (escaped) {
+          escaped = false;
+        } else if (character === '\\') {
+          escaped = true;
+        } else if (character === '"') {
+          quote = false;
+        }
+
+        continue;
+      }
+
+      if (character === '"') {
+        quote = true;
+      } else if (character === '{' || character === '[') {
+        depth++;
+      } else if (character === '}' || character === ']') {
+        depth--;
+
+        if (depth === 0) {
+          candidates.add(candidate.slice(start, index + 1));
+          break;
+        }
+      }
+    }
+  }
+
+  return [...candidates].filter(Boolean);
+}
+
+function candidateCallsFromJson(parsed: unknown, depth = 0): RecoveredCall[] {
+  if (depth > 2 || !parsed || typeof parsed !== 'object') {
+    return [];
+  }
+
+  if (Array.isArray(parsed)) {
+    return parsed.flatMap((item) => candidateCallsFromJson(item, depth + 1));
+  }
+
+  const entry = parsed as Record<string, unknown>;
+  const nested = entry.tool_calls ?? entry.toolCalls ?? entry.calls;
+
+  if (Array.isArray(nested)) {
+    return nested.flatMap((item) => candidateCallsFromJson(item, depth + 1));
+  }
+
+  const functionArgs = toRecord(entry.function);
+  const name = entry.name ?? entry.tool ?? entry.toolName ?? functionArgs?.name;
+  const rawInput = entry.parameters ?? entry.arguments ?? entry.input ?? functionArgs?.arguments;
+  const input = typeof rawInput === 'string' ? parseJsonRecord(rawInput) : toRecord(rawInput);
+
+  return typeof name === 'string' && input ? [{ name, input }] : [];
+}
+
+function recoverJsonCalls(text: string): RecoveredCall[] {
+  const calls: RecoveredCall[] = [];
+
+  for (const candidate of jsonTextCandidates(text)) {
+    const parsed = parseAnyJson(candidate);
+
+    if (parsed !== undefined) {
+      calls.push(...candidateCallsFromJson(parsed));
+    }
+  }
+
+  return calls;
+}
+
+function parseAnyJson(value: string): unknown {
+  try {
+    return JSON.parse(value);
+  } catch {
+    return undefined;
+  }
+}
+
+function parseJsonRecord(value: string): Record<string, unknown> | undefined {
+  const parsed = parseAnyJson(value);
+  return toRecord(parsed);
+}
+
+function toRecord(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
+}
+
+function parseXmlArgumentValue(value: string): unknown {
+  const decoded = decodeXmlEntities(value.trim());
+
+  try {
+    return JSON.parse(decoded);
+  } catch {
+    return decoded;
+  }
+}
+
+function recoverXmlCalls(text: string): RecoveredCall[] {
+  const calls: RecoveredCall[] = [];
+
+  for (const match of text.matchAll(
+    /<(?:tool_call|toolCall|invoke)\b([^>]*)>([\s\S]*?)<\/(?:tool_call|toolCall|invoke)>/gi,
+  )) {
+    const attributes = match[1];
+    const body = match[2];
+    const nestedJson = candidateCallsFromJson(parseAnyJson(body.trim()));
+
+    if (nestedJson.length > 0) {
+      calls.push(...nestedJson);
+      continue;
+    }
+
+    const attributeName = /\bname\s*=\s*["']([^"']+)["']/i.exec(attributes)?.[1];
+
+    const leadingName =
+      attributeName ??
+      body
+        .split(/<arg_key>|<parameter\b/i, 1)[0]
+        .replace(/:$/, '')
+        .trim();
+
+    const input: Record<string, unknown> = {};
+
+    for (const argument of body.matchAll(/<arg_key>([\s\S]*?)<\/arg_key>\s*<arg_value>([\s\S]*?)<\/arg_value>/gi)) {
+      const key = decodeXmlEntities(argument[1]).trim();
+
+      if (key) {
+        input[key] = parseXmlArgumentValue(argument[2]);
+      }
+    }
+
+    for (const parameter of body.matchAll(
+      /<parameter\b[^>]*\bname\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/parameter>/gi,
+    )) {
+      const key = decodeXmlEntities(parameter[1]).trim();
+
+      if (key) {
+        input[key] = parseXmlArgumentValue(parameter[2]);
+      }
+    }
+
+    if (leadingName) {
+      calls.push({ name: decodeXmlEntities(leadingName).trim(), input });
+    }
+  }
+
+  for (const match of text.matchAll(/<boltAction\b([^>]*)>([\s\S]*?)<\/boltAction>/gi)) {
+    const type = /\btype\s*=\s*["']([^"']+)["']/i.exec(match[1])?.[1];
+
+    if (type && type.toLowerCase() !== 'file') {
+      continue;
+    }
+
+    const path = /\b(?:filePath|path|name)\s*=\s*["']([^"']+)["']/i.exec(match[1])?.[1];
+
+    if (path) {
+      calls.push({
+        name: 'project_write_file',
+        input: { path: decodeXmlEntities(path), content: decodeXmlEntities(match[2]) },
+      });
+    }
+  }
+
+  return calls;
 }
 
 /** Each model attempt has its own deadline, so a timeout can be retried with a fresh signal. */

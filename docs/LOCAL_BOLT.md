@@ -85,7 +85,7 @@ These are contracts or legal notices, not product identity.
 | `app/utils/constants.ts` | honor `VITE_APEX_DEFAULT_MODEL` |
 | `app/lib/modules/llm/providers/openai-like.ts` | prefer the Apex bridge and explicit verified model list |
 | `app/utils/selectStarterTemplate.ts` | fail-soft local scaffold when GitHub template fetch is blocked |
-| `app/lib/.server/llm/agent-stream.ts` | preserve AI SDK v7's non-enumerable `provider` property through stream wrappers |
+| `app/lib/.server/llm/agent-stream.ts` | preserve AI SDK v7's non-enumerable `provider` property through stream wrappers; recover printed JSON/XML tool calls, normalize legacy tool names, deduplicate calls, retry a step when a small model returns prose instead of a call, and emit an approved verified-process fallback call instead of surfacing a tool-choice violation |
 | `app/lib/runtime/projectMcp.ts` | always replace existing scaffold files; ignore `overwrite` from models that omit or mis-set it |
 | `app/lib/runtime/projectMcp.shared.ts` | tell models that `overwrite` is ignored in Apex local builds |
 | `app/root.tsx` | Apex favicon, apple-touch icon, and one-time storage-key migration |
@@ -109,6 +109,12 @@ These are contracts or legal notices, not product identity.
 | `electron-builder.yml` | ships the standalone bridge as an extra resource outside ASAR |
 | `apps/web/next.config.ts` | emits standalone Next.js output for the packaged bridge |
 | `scripts/build-bridge-runtime.mjs` | copies the standalone bridge into the Electron app and rejects secret-like strings |
+| `app/lib/.server/llm/project-tool-input.ts` | repair `NoSuchToolError` / `InvalidToolInputError` by mapping legacy tool names, `<boltArtifact>` / `<boltAction>` XML, filename-style calls, and raw source text onto only the tools supplied for the current step; normalize loose plans and completion arguments; drop undeclared keys such as a model-authored `description`; return safe schema hints without echoing model input |
+| `app/lib/.server/llm/agent-loop.ts` | export the completion schema for repair; keep all task tools available before a plan is recorded so small models do not trigger `NoSuchToolError`, while still withholding `agent_complete` until a plan exists |
+| `app/lib/common/agentLoop.ts` | tell the model that completion requires a plan, without forbidding an early edit that a small model makes before recording one; track the running preview process ID for verified fallback calls |
+| `app/lib/common/prompts/project-tools.ts` | explicitly require supplied tool names and warn against filename/legacy artifact tool names |
+| `app/lib/.server/llm/stream-text.ts` / `app/routes/api.chat.ts` | pass the verified missing-call fallback into the recovery wrapper; only a live preview process can supply its process ID, and normal completion gating remains authoritative |
+| `app/lib/.server/llm/*.spec.ts`, `app/lib/common/prompts/project-tools.spec.ts` | regression coverage for repair, JSON/XML recovery, plan normalization, pre-plan tool availability, verified missing-call fallback, and undeclared-field removal |
 
 ## Verification
 
@@ -119,4 +125,18 @@ curl -X POST http://localhost:3001/api/nvidia/v1/chat/completions \
   -d '{"model":"poolside/laguna-xs-2.1","messages":[{"role":"user","content":"Say OK"}]}'
 ```
 
-Expected: 8 models and a 200 chat completion. A full browser generation was also verified: the scaffold was created, Laguna edited `src/App.tsx` and `tailwind.config.js`, `npm install` / `npm run dev` / `npm run lint` succeeded in the WebContainer, and the preview rendered the generated landing page.
+Expected: 8 models and a 200 chat completion. Focused repair coverage:
+
+```bash
+cd vendor/bolt
+pnpm vitest run app/lib/.server/llm/project-tool-input.spec.ts \
+  app/lib/.server/llm/agent-stream.spec.ts \
+  app/lib/.server/llm/agent-loop.spec.ts \
+  app/lib/.server/llm/starter-build-stream.spec.ts \
+  app/lib/common/agentLoop.spec.ts \
+  app/lib/common/prompts/project-tools.spec.ts
+```
+
+Then run `pnpm typecheck && pnpm lint && pnpm build` in `vendor/bolt` and `pnpm typecheck && pnpm build` at the repository root.
+
+A full browser generation was also verified with `poolside/laguna-xs-2.1` in both **Full Access** and **Ask For All**: the scaffold was created, Laguna edited the generated app files, `npm install` / `npm run dev` / `npm run lint` succeeded in the WebContainer, and the preview rendered the generated landing page. Both final runs had zero occurrences of `NoSuchToolError`, `Server Error`, `An error occurred`, `Custom error`, `unavailable tool`, `Invalid build plan`, `Failed:`, and `Streaming provider error`.

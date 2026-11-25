@@ -18,6 +18,19 @@ export const agentPlanSchema = z
     'Criterion IDs must be unique.',
   );
 
+export const agentCompleteSchema = z.object({
+  outcome: z.enum(['complete', 'blocked']),
+  summary: z.string().min(1).max(1000),
+  criteria: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(40),
+        evidence: z.array(z.string().min(1).max(256)).max(20).optional(),
+      }),
+    )
+    .max(8),
+});
+
 /** Plan and completion tools execute on the server; project effects remain in the browser. */
 export function createAgentLoopTools<TaskToolName extends string = never>(
   messages: AnyMessage[],
@@ -40,18 +53,7 @@ export function createAgentLoopTools<TaskToolName extends string = never>(
     agent_complete: tool({
       description:
         'Finish the current task only after running it and passing relevant checks after the latest edit. Report every planned criterion by its exact ID. The server attaches evidence from successful project tool calls automatically; do not provide process IDs, command names, or guessed evidence IDs. Use outcome blocked with a concrete reason if completion is impossible.',
-      inputSchema: z.object({
-        outcome: z.enum(['complete', 'blocked']),
-        summary: z.string().min(1).max(1000),
-        criteria: z
-          .array(
-            z.object({
-              id: z.string().min(1).max(40),
-              evidence: z.array(z.string().min(1).max(256)).max(20).optional(),
-            }),
-          )
-          .max(8),
-      }),
+      inputSchema: agentCompleteSchema,
       execute: async (input) => {
         if (input.outcome === 'blocked') {
           return { completed: false, blocked: true, reason: input.summary };
@@ -105,6 +107,7 @@ export function createAgentLoopTools<TaskToolName extends string = never>(
 
   return {
     tools,
+    getProgress: () => getAgentLoopProgress(currentMessages, enabled),
     prepareStep: ({
       steps,
       initialInstructions,
@@ -144,7 +147,7 @@ export function createAgentLoopTools<TaskToolName extends string = never>(
       const guidance = [
         getAgentLoopInstructions(progress),
         progress.status === 'pending'
-          ? 'Use the supplied tools interface to make actual tool calls. Never print tool-call JSON or a promise to act in place of calling a tool. Follow each tool input schema exactly.'
+          ? 'Use the supplied tools interface to make actual tool calls. Never print tool-call JSON or a promise to act in place of calling a tool. Follow each tool input schema exactly. agent_plan needs goal (string), steps (array of strings), criteria (array of objects with unique id and description strings), and requiresPreview (boolean).'
           : '',
       ]
         .filter(Boolean)
@@ -171,11 +174,16 @@ export function createAgentLoopTools<TaskToolName extends string = never>(
         return { ...instructions, toolChoice: 'auto' as const };
       }
 
+      /*
+       * A plan is required before completion, but small models often write before
+       * recording one. Keep every task tool available here so a valid edit is not
+       * rejected as an unavailable tool; only agent_complete stays gated on a plan.
+       */
       if (!progress.plan) {
         return {
           ...instructions,
           toolChoice: inspectionTools.length > 0 ? 'required' : { type: 'tool', toolName: 'agent_plan' },
-          activeTools: [...inspectionTools, 'agent_plan'],
+          activeTools: [...(taskToolNames ?? inspectionTools), 'agent_plan' as const],
         };
       }
 

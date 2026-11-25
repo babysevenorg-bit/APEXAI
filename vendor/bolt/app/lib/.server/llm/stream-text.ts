@@ -35,6 +35,9 @@ export interface StreamingOptions extends DerivedStreamOptions {
   messages: ModelMessage[];
   system?: string;
   onToolCallRetry?: () => void;
+  missingToolCallFallback?: (
+    choice: { type: 'required' } | { type: 'tool'; toolName: string },
+  ) => { name: string; input: Record<string, unknown> } | undefined;
   supabaseConnection?: {
     isConnected: boolean;
     hasSelectedProject: boolean;
@@ -343,6 +346,7 @@ export async function streamText(props: {
     messages: _messages,
     system: additionalSystemInstructions,
     onToolCallRetry,
+    missingToolCallFallback,
     ...forwardedOptions
   } = filteredOptions as StreamingOptions & Record<string, unknown>;
 
@@ -356,7 +360,9 @@ export async function streamText(props: {
   const boundedModel =
     forwardedOptions.streamRetries !== undefined ? withAgentStreamDeadlines(selectedModel) : selectedModel;
   const streamParams = {
-    model: onToolCallRetry ? withAgentToolCallRecovery(boundedModel, onToolCallRetry) : boundedModel,
+    model: onToolCallRetry
+      ? withAgentToolCallRecovery(boundedModel, onToolCallRetry, missingToolCallFallback)
+      : boundedModel,
     system: [chatMode === 'build' ? systemPrompt : discussPrompt(), additionalSystemInstructions]
       .filter((instruction): instruction is string => typeof instruction === 'string' && instruction.length > 0)
       .join('\n\n'),

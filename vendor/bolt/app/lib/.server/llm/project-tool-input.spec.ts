@@ -1,6 +1,7 @@
-import { simulateReadableStream, streamText, toUIMessageStream } from 'ai';
+import { isStepCount, simulateReadableStream, streamText, toUIMessageStream, type ToolSet } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import { describe, expect, it } from 'vitest';
+import { createAgentLoopTools } from './agent-loop';
 import { repairBuildToolCall } from './project-tool-input';
 import { toSafeStreamErrorMessage } from '~/lib/.server/api/errors';
 import { projectToolDefinitions } from '~/lib/runtime/projectMcp.shared';
@@ -50,6 +51,37 @@ async function streamPatch(input: Record<string, unknown>) {
   return chunks;
 }
 
+async function streamToolCall(toolName: string, input: Record<string, unknown>, tools: ToolSet) {
+  const model = new MockLanguageModelV4({
+    doStream: async () => ({
+      stream: simulateReadableStream({
+        chunks: [
+          { type: 'tool-call' as const, toolCallId: 'repair', toolName, input: JSON.stringify(input) },
+          {
+            type: 'finish' as const,
+            finishReason: { unified: 'tool-calls' as const, raw: 'tool_calls' },
+            usage: {
+              inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 },
+              outputTokens: { total: 1, text: 1, reasoning: 0 },
+            },
+          },
+        ],
+      }),
+    }),
+  });
+
+  const result = await streamText({
+    model,
+    prompt: 'Make a simple landing page.',
+    tools,
+    toolChoice: 'required',
+    repairToolCall: repairBuildToolCall,
+    stopWhen: isStepCount(1),
+  });
+
+  return Array.fromAsync(toUIMessageStream({ stream: result.stream, onError: toSafeStreamErrorMessage }));
+}
+
 describe('project patch call repair', () => {
   it('repairs the captured stringified range without changing its revision or replacement text', async () => {
     const chunks = await streamPatch({ ...patch, lineRange: '{start: 1, end: 11}' });
@@ -84,5 +116,152 @@ describe('project patch call repair', () => {
     expect(chunks.some((chunk) => chunk.type === 'tool-input-available')).toBe(false);
     expect(invalid?.errorText).toContain(hint);
     expect(invalid?.errorText).not.toMatch(/sensitive-value|unexpectedField/);
+  });
+});
+
+describe('small-model tool call repair', () => {
+  it('maps a filename-style call to a supplied read tool', async () => {
+    const chunks = await streamToolCall(
+      'tailwind.config.js',
+      {},
+      { project_read_file: projectToolDefinitions.project_read_file },
+    );
+
+    expect(chunks).toContainEqual(
+      expect.objectContaining({
+        type: 'tool-input-available',
+        toolName: 'project_read_file',
+        input: { path: 'tailwind.config.js' },
+      }),
+    );
+  });
+
+  it('drops a model-supplied description field from strict project tool input', async () => {
+    const chunks = await streamToolCall(
+      'project_run_command',
+      { command: 'npm run dev', purpose: 'run', description: 'Start the development server' },
+      { project_run_command: projectToolDefinitions.project_run_command },
+    );
+
+    expect(chunks.some((chunk) => chunk.type === 'tool-input-error')).toBe(false);
+    expect(chunks).toContainEqual(
+      expect.objectContaining({
+        type: 'tool-input-available',
+        input: { command: 'npm run dev', purpose: 'run' },
+      }),
+    );
+  });
+
+  it('maps raw source text in a filename-style call to a supplied write tool', async () => {
+    const chunks = await streamText({
+      model: new MockLanguageModelV4({
+        doStream: async () => ({
+          stream: simulateReadableStream({
+            chunks: [
+              {
+                type: 'tool-call' as const,
+                toolCallId: 'raw-write',
+                toolName: 'src/App.tsx',
+                input: 'export default function App() { return null; }',
+              },
+              {
+                type: 'finish' as const,
+                finishReason: { unified: 'tool-calls' as const, raw: 'tool_calls' },
+                usage: {
+                  inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 },
+                  outputTokens: { total: 1, text: 1, reasoning: 0 },
+                },
+              },
+            ],
+          }),
+        }),
+      }),
+      prompt: 'Make a simple landing page.',
+      tools: { project_write_file: projectToolDefinitions.project_write_file },
+      toolChoice: 'required',
+      repairToolCall: repairBuildToolCall,
+      stopWhen: isStepCount(1),
+    });
+
+    const chunksOut = await Array.fromAsync(
+      toUIMessageStream({ stream: chunks.stream, onError: toSafeStreamErrorMessage }),
+    );
+
+    expect(chunksOut).toContainEqual(
+      expect.objectContaining({
+        type: 'tool-input-available',
+        toolName: 'project_write_file',
+        input: {
+          path: 'src/App.tsx',
+          content: 'export default function App() { return null; }',
+        },
+      }),
+    );
+  });
+
+  it('maps a legacy file artifact to a supplied write tool', async () => {
+    const chunks = await streamToolCall(
+      'boltArtifact',
+      {
+        content:
+          '<boltAction type="file" filePath="src/App.tsx">export default function App() { return null; }</boltAction>',
+      },
+      { project_write_file: projectToolDefinitions.project_write_file },
+    );
+
+    expect(chunks).toContainEqual(
+      expect.objectContaining({
+        type: 'tool-input-available',
+        toolName: 'project_write_file',
+        input: {
+          path: 'src/App.tsx',
+          content: 'export default function App() { return null; }',
+        },
+      }),
+    );
+  });
+
+  it('repairs a loose plan shape without changing the requested goal', async () => {
+    const loop = createAgentLoopTools([{ role: 'user', content: 'Make a simple landing page.' }], true, true);
+
+    const chunks = await streamToolCall(
+      'agent_plan',
+      {
+        goal: 'Make a simple landing page',
+        steps: 'Inspect starter\nImplement landing page\nRun checks',
+        criteria: ['Hero is visible', 'Checks pass'],
+      },
+      loop.tools,
+    );
+
+    expect(chunks.some((chunk) => chunk.type === 'tool-input-error')).toBe(false);
+    expect(chunks).toContainEqual(
+      expect.objectContaining({
+        type: 'tool-output-available',
+        toolCallId: 'repair',
+        output: {
+          plan: {
+            goal: 'Make a simple landing page',
+            steps: ['Inspect starter', 'Implement landing page', 'Run checks'],
+            criteria: [
+              { id: 'criterion-1', description: 'Hero is visible' },
+              { id: 'criterion-2', description: 'Checks pass' },
+            ],
+            requiresPreview: true,
+          },
+        },
+      }),
+    );
+  });
+
+  it('does not invent a capability for an undeclared tool', async () => {
+    const chunks = await streamToolCall(
+      'delete_everything',
+      {},
+      { project_read_file: projectToolDefinitions.project_read_file },
+    );
+
+    expect(chunks.some((chunk) => chunk.type === 'tool-input-available')).toBe(false);
+    expect(chunks.some((chunk) => chunk.type === 'tool-input-error')).toBe(true);
   });
 });
