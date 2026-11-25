@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#090b10" />
+    <title>Apex Light — Apex by Spyro Companies</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" role="img"><path d="M16 2 3 26l4 2 4-8h10l4 8 4-2L16 2Zm0 8 3.6 7h-7.2L16 10Z" /></svg>
+        </span>
+        <span class="brand-copy">
+          <strong>Apex</strong>
+          <small>by Spyro Companies</small>
+        </span>
+      </div>
+      <div class="topbar-center">
+        <span class="edition-pill">Light edition</span>
+        <span class="runtime-pill">One Node process</span>
+      </div>
+      <div class="topbar-actions">
+        <span id="health" class="health"><i></i> Connecting</span>
+        <button id="open-settings" class="ghost-button" type="button">Settings</button>
+      </div>
+    </header>
+
+    <section id="system-banner" class="system-banner" aria-live="polite">
+      <div class="system-icon" aria-hidden="true">◈</div>
+      <div class="system-copy">
+        <strong id="system-headline">Scanning this PC…</strong>
+        <span id="system-summary">Apex checks RAM, CPU, storage, and free memory before recommending a mode.</span>
+        <details id="system-details" hidden>
+          <summary>Why this recommendation?</summary>
+          <ul id="system-reasons"></ul>
+        </details>
+      </div>
+      <div class="system-meta" id="system-meta"></div>
+    </section>
+
+    <main class="shell">
+      <aside class="sidebar">
+        <nav aria-label="Apex sections">
+          <button class="nav-item active" data-view="build" type="button">
+            <span class="nav-icon">✦</span>
+            <span>Build</span>
+          </button>
+          <button class="nav-item" data-view="hybrid" type="button">
+            <span class="nav-icon">⌁</span>
+            <span>Hybrid tools</span>
+          </button>
+          <button class="nav-item" data-view="settings" type="button">
+            <span class="nav-icon">◉</span>
+            <span>Providers</span>
+          </button>
+        </nav>
+        <div class="sidebar-card">
+          <span class="sidebar-label">Light profile</span>
+          <strong>No Electron. No WebContainers.</strong>
+          <p>Your browser is the interface. Apex keeps the model key on this machine.</p>
+        </div>
+        <div class="sidebar-footer">
+          <span>Node runtime</span>
+          <code>http://127.0.0.1:4173</code>
+        </div>
+      </aside>
+
+      <section class="workspace">
+        <div id="view-build" class="view active">
+          <div class="view-heading">
+            <div>
+              <span class="eyebrow">Apex build</span>
+              <h1>Describe what you want to create</h1>
+              <p>Apex Light uses the same model packages and encrypted vault as the full workbench.</p>
+            </div>
+            <div class="mode-switch" role="group" aria-label="Agent mode">
+              <button class="mode-button active" data-mode="build" type="button">Build</button>
+              <button class="mode-button" data-mode="plan" type="button">Plan</button>
+              <button class="mode-button" data-mode="review" type="button">Review</button>
+            </div>
+          </div>
+
+          <div class="composer-card">
+            <label for="prompt">Project prompt</label>
+            <textarea id="prompt" rows="5" placeholder="Example: A landing page for an AI coding school with pricing, testimonials, FAQ, and contact"></textarea>
+            <div class="composer-actions">
+              <div class="hint" id="permission-hint">Build mode allows file edits and verification.</div>
+              <div class="button-row">
+                <button id="prepare-prompt" class="secondary-button" type="button">Prepare prompt</button>
+                <button id="run-build" class="primary-button" type="button">Generate app</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="prepared-panel" class="prepared-panel" hidden>
+            <div class="panel-heading">
+              <h2>Prepared prompt</h2>
+              <button class="text-button" id="close-prepared" type="button">Close</button>
+            </div>
+            <pre id="prepared-output"></pre>
+          </div>
+
+          <div class="output-grid">
+            <section class="panel">
+              <div class="panel-heading">
+                <h2>Run trace</h2>
+                <span id="build-status" class="status-chip">Idle</span>
+              </div>
+              <div id="trace" class="trace-list">
+                <div class="empty-state">Generate an app to see the agent trace.</div>
+              </div>
+            </section>
+            <section class="panel">
+              <div class="panel-heading">
+                <h2>Generated files</h2>
+                <span id="file-count" class="counter">0</span>
+              </div>
+              <div id="files" class="file-list">
+                <div class="empty-state">No files yet.</div>
+              </div>
+            </section>
+          </div>
+          <section class="panel notes-panel">
+            <div class="panel-heading"><h2>Notes & verification</h2></div>
+            <pre id="notes">Nothing to report.</pre>
+          </section>
+        </div>
+
+        <div id="view-hybrid" class="view">
+          <div class="view-heading">
+            <div>
+              <span class="eyebrow">Hybrid loop</span>
+              <h1>Inspect, edit, verify</h1>
+              <p>Run Apex tools against the current generated project. Permissions follow the selected mode.</p>
+            </div>
+            <div class="mode-switch" role="group" aria-label="Tool mode">
+              <button class="mode-button active" data-tool-mode="build" type="button">Build</button>
+              <button class="mode-button" data-tool-mode="plan" type="button">Plan</button>
+              <button class="mode-button" data-tool-mode="review" type="button">Review</button>
+            </div>
+          </div>
+
+          <div class="composer-card">
+            <label for="tool-call">Tool call</label>
+            <textarea id="tool-call" rows="4" spellcheck="false">&lt;tool name="view_project"&gt;{}&lt;/tool&gt;</textarea>
+            <div class="composer-actions">
+              <div id="tool-list" class="hint">Loading allowed tools…</div>
+              <button id="run-tool" class="primary-button" type="button">Run tool</button>
+            </div>
+          </div>
+          <section class="panel">
+            <div class="panel-heading"><h2>Tool result</h2></div>
+            <pre id="tool-output">No tool has run yet.</pre>
+          </section>
+        </div>
+
+        <div id="view-settings" class="view">
+          <div class="view-heading">
+            <div>
+              <span class="eyebrow">Provider settings</span>
+              <h1>Connect NVIDIA or OpenRouter</h1>
+              <p>Keys are encrypted on this PC. Apex only sends masked previews to the browser.</p>
+            </div>
+            <button id="refresh-providers" class="secondary-button" type="button">Refresh</button>
+          </div>
+          <div id="provider-cards" class="provider-grid">
+            <div class="empty-state">Loading providers…</div>
+          </div>
+          <section class="panel">
+            <div class="panel-heading"><h2>Active model</h2></div>
+            <div class="model-actions">
+              <select id="provider-select" aria-label="Provider"></select>
+              <select id="model-select" aria-label="Available models"></select>
+              <button id="activate-model" class="primary-button" type="button">Activate</button>
+            </div>
+            <p id="active-model-note" class="hint">Choose a provider key first.</p>
+          </section>
+        </div>
+      </section>
+    </main>
+
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+    <noscript>Apex Light needs JavaScript enabled in your browser.</noscript>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

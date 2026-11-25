@@ -7,6 +7,10 @@
   "scripts": {
     "dev": "pnpm --filter @apex/web dev",
     "dev:all": "node scripts/start-all.mjs",
+    "start:apex": "node scripts/start-apex.mjs",
+    "lite": "node --disable-warning=ExperimentalWarning --experimental-transform-types --experimental-loader ./apps/lite/ts-loader.mjs apps/lite/server.mjs",
+    "lite:scan": "node apps/lite/system-profile.mjs",
+    "test:lite": "node --test apps/lite/*.spec.mjs",
     "build": "pnpm --filter @apex/web build",
     "start": "pnpm --filter @apex/web start",
     "typecheck": "tsc --noEmit -p tsconfig.json",

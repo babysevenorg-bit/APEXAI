@@ -32,6 +32,7 @@ See `THIRD_PARTY_NOTICES.md` for exact boundaries.
 - A verification stage checks generated files and records a build trace.
 - An Apex-branded workbench inside the Apex UI: file tree, editable code view, static preview, diff review, exact-match patching, and action timeline.
 - The **full Apex-branded frontend** runs locally at `http://localhost:5173` from `vendor/bolt/`, using Apex as an OpenAI-compatible NVIDIA bridge. See `docs/LOCAL_BOLT.md`.
+- A separate **Apex Light** GUI runs in one Node process at `http://127.0.0.1:4173` for 4 GB RAM HDD/SSD PCs. It keeps the Apex look and build engine without Electron, Next.js, React, or WebContainers. `pnpm start:apex` scans the PC and recommends Light or Max before launching. See `docs/LIGHT_MODE.md`.
 - Packaged desktop apps and the Docker image auto-start both Apex services: bridge/core on `:3001` and the full workbench on `:5173`. Desktop installs ask once for a free NVIDIA key and store it encrypted with Electron `safeStorage`.
 - Generation through the bridge was verified end to end with the free `poolside/laguna-xs-2.1` model: files were edited, install/lint/build ran in the WebContainer, and the preview rendered the generated landing page.
 - Apex core now exposes dyad-inspired snapshots/rollback and an expanded chef-inspired agent loop through `packages/hybrid`, `/api/hybrid`, and a Workbench **Hybrid** tab. The port includes a backend-aware prompt, view/edit/verify tools, install/docs/env/deploy helpers, prompt budgets, and repeated-error tracking — with Convex control-plane code excluded.
@@ -70,6 +71,16 @@ pnpm dev:all
 
 `pnpm dev:all` starts both services automatically and reuses any that are already healthy. Use `$env:PORT=3001; pnpm dev` if you only want the bridge/core dashboard.
 
+For low-end hardware, use the launcher instead:
+
+```bash
+pnpm start:apex
+```
+
+It scans RAM, CPU, and storage, explains whether **Apex Light** or **Apex Max**
+fits the machine, then starts that edition. Light opens at
+`http://127.0.0.1:4173`; Max starts the existing `:3001` and `:5173` services.
+
 Open `http://localhost:3001` for the Apex bridge/core UI, and
 `http://localhost:5173` for the full Apex workbench.
 
@@ -80,6 +91,10 @@ If `NVIDIA_API_KEY` is set, users do not need to bring a key. If it is absent, o
 ```bash
 pnpm dev         # Start the Apex bridge/core UI on port 3001
 pnpm dev:all     # Start bridge/core (:3001) and full workbench (:5173) together
+pnpm start:apex  # Scan this PC, recommend Light or Max, then launch it
+pnpm lite        # Start only Apex Light on port 4173
+pnpm lite:scan   # Print the JSON hardware scan
+pnpm test:lite   # Test the hardware recommender
 pnpm build       # Production Next.js build
 pnpm typecheck   # Typecheck every workspace package
 
@@ -107,6 +122,10 @@ Never bake a real NVIDIA key into an image or installer. The desktop app collect
 ## Repository structure
 
 ```text
+apps/lite               Lightweight browser GUI and hardware mode scanner
+  public                Dependency-free Apex-branded static UI
+  server.mjs            One-process node:http server reusing Apex packages
+
 apps/web/
   app/api/credentials   Legacy NVIDIA-only key panel; report shared-key status
   app/api/models        Discover and classify NVIDIA NIM models
