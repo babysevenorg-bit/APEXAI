@@ -36,7 +36,7 @@ export default function LocalProvidersTab() {
   // Memoized filtered providers to prevent unnecessary re-renders
   const filteredProviders = useMemo(() => {
     return Object.entries(providers || {})
-      .filter(([key]) => [...LOCAL_PROVIDERS, 'OpenAILike'].includes(key))
+      .filter(([key]) => LOCAL_PROVIDERS.filter((name) => name !== 'OpenAILike').includes(key))
       .map(([key, value]) => {
         const provider = value as IProviderConfig;
         const envKey = providerBaseUrlEnvKeys[key]?.baseUrlKey;
@@ -67,8 +67,8 @@ export default function LocalProvidersTab() {
         } as IProviderConfig;
       })
       .sort((a, b) => {
-        // Custom sort: Ollama first, then LMStudio, then OpenAILike
-        const order = { Ollama: 0, LMStudio: 1, OpenAILike: 2 };
+        // Custom sort: Ollama first, then LMStudio. Apex's bridge is shown in Cloud Providers.
+        const order = { Ollama: 0, LMStudio: 1 };
         return (order[a.name as keyof typeof order] || 3) - (order[b.name as keyof typeof order] || 3);
       });
   }, [providers]);

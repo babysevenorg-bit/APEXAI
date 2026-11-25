@@ -1,5 +1,6 @@
 import { useEffect, useState, useRef, useMemo, useCallback } from 'react';
 import type { KeyboardEvent } from 'react';
+import { APEX_BRIDGE_PROVIDER, getProviderDisplayName } from '~/lib/apex-dashboard';
 import { openApexSettings } from '~/lib/apex-navigation';
 import type { ModelInfo } from '~/lib/modules/llm/types';
 import { LOCAL_PROVIDERS } from '~/lib/stores/settings';
@@ -143,13 +144,16 @@ export const ModelSelector = ({
 
   const [localProviderStatus, setLocalProviderStatus] = useState<Record<string, ConnectionStatus>>({});
 
+  const isLocalProvider = (name?: string): boolean =>
+    Boolean(name && name !== APEX_BRIDGE_PROVIDER && LOCAL_PROVIDERS.includes(name));
+
   // Check connectivity of local providers when provider list changes
   useEffect(() => {
     const checkLocalProviders = async () => {
       const statuses: Record<string, 'connected' | 'disconnected'> = {};
 
       for (const p of providerList) {
-        if (!LOCAL_PROVIDERS.includes(p.name)) {
+        if (p.name === APEX_BRIDGE_PROVIDER || !LOCAL_PROVIDERS.includes(p.name)) {
           continue;
         }
 
@@ -245,7 +249,7 @@ export const ModelSelector = ({
 
     return providerList
       .map((provider) => {
-        const match = fuzzyMatch(debouncedProviderSearchQuery, provider.name);
+        const match = fuzzyMatch(debouncedProviderSearchQuery, getProviderDisplayName(provider.name));
         return {
           ...provider,
           searchScore: match.score,
@@ -481,7 +485,7 @@ export const ModelSelector = ({
         >
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2 truncate">
-              {provider?.name && LOCAL_PROVIDERS.includes(provider.name) && (
+              {provider && isLocalProvider(provider.name) && (
                 <span
                   className={classNames(
                     'inline-block w-2 h-2 rounded-full flex-shrink-0',
@@ -500,7 +504,7 @@ export const ModelSelector = ({
                   }
                 />
               )}
-              {provider?.name || 'Select provider'}
+              {getProviderDisplayName(provider?.name) || 'Select provider'}
             </div>
             <div
               className={classNames(
@@ -623,7 +627,7 @@ export const ModelSelector = ({
                     tabIndex={focusedProviderIndex === index ? 0 : -1}
                   >
                     <div className="flex items-center gap-2">
-                      {LOCAL_PROVIDERS.includes(providerOption.name) && (
+                      {isLocalProvider(providerOption.name) && (
                         <span
                           className={classNames(
                             'inline-block w-2 h-2 rounded-full flex-shrink-0',
@@ -635,7 +639,9 @@ export const ModelSelector = ({
                           )}
                         />
                       )}
-                      <span>{highlightText(providerOption.name, debouncedProviderSearchQuery)}</span>
+                      <span>
+                        {highlightText(getProviderDisplayName(providerOption.name), debouncedProviderSearchQuery)}
+                      </span>
                     </div>
                   </div>
                 ))
@@ -791,11 +797,13 @@ export const ModelSelector = ({
                       ? `No models match "${debouncedModelSearchQuery}"${showFreeModelsOnly ? ' (free only)' : ''}`
                       : showFreeModelsOnly
                         ? 'No free models available'
-                        : provider?.name && LOCAL_PROVIDERS.includes(provider.name)
-                          ? `No models found — is ${provider.name} running?`
-                          : 'No models available'}
+                        : provider?.name === APEX_BRIDGE_PROVIDER
+                          ? 'No models available — open Apex API Keys to activate one.'
+                          : provider && isLocalProvider(provider.name)
+                            ? `No models found — is ${provider.name} running?`
+                            : 'No models available'}
                   </div>
-                  {!debouncedModelSearchQuery && provider?.name && LOCAL_PROVIDERS.includes(provider.name) && (
+                  {!debouncedModelSearchQuery && provider && isLocalProvider(provider.name) && (
                     <div className="text-xs text-bolt-elements-textTertiary mt-1">
                       Make sure {provider.name} is running and has at least one model loaded.
                       {provider.name === 'Ollama' && ' Try: ollama pull llama3.2'}

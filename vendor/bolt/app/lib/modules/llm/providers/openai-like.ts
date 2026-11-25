@@ -1,4 +1,5 @@
 import type { LanguageModel } from 'ai';
+import { APEX_BRIDGE_BASE_URL } from '~/lib/apex-dashboard';
 import { BaseProvider, getOpenAILikeModel } from '~/lib/modules/llm/base-provider';
 import type { ModelInfo } from '~/lib/modules/llm/types';
 import type { IProviderSetting } from '~/types/model';
@@ -13,11 +14,6 @@ import { logger } from '~/utils/logger';
  * this repo, the browser, or this process — Apex injects them server-side.
  */
 const apexEnv = import.meta.env as Record<string, string | undefined>;
-
-const APEX_BRIDGE_BASE_URL = (apexEnv.OPENAI_LIKE_API_BASE_URL || 'http://localhost:3001/api/nvidia/v1').replace(
-  /\/+$/,
-  '',
-);
 
 const APEX_BRIDGE_KEY = apexEnv.OPENAI_LIKE_API_KEY || 'apex-local-bridge';
 

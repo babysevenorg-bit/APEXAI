@@ -8,6 +8,7 @@ import { SiGoogle, SiGithub, SiHuggingface, SiPerplexity } from 'react-icons/si'
 import { TbBrain, TbCloudComputing } from 'react-icons/tb';
 import { toast } from 'react-toastify';
 import { Switch } from '~/components/ui/Switch';
+import { APEX_DASHBOARD_URL } from '~/lib/apex-dashboard';
 import { useSettings } from '~/lib/hooks/useSettings';
 import { logStore } from '~/lib/stores/logs';
 import { URL_CONFIGURABLE_PROVIDERS } from '~/lib/stores/settings';
@@ -154,7 +155,9 @@ const CloudProvidersTab = () => {
             </div>
             <div>
               <h4 className="text-md font-medium text-bolt-elements-textPrimary">Cloud Providers</h4>
-              <p className="text-sm text-bolt-elements-textSecondary">Connect to cloud-based AI models and services</p>
+              <p className="text-sm text-bolt-elements-textSecondary">
+                Apex is built in. Connect additional cloud AI models and services below.
+              </p>
             </div>
           </div>
 
@@ -165,6 +168,50 @@ const CloudProvidersTab = () => {
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <motion.div
+            key="Apex"
+            className={classNames(
+              'md:col-span-2 rounded-xl border border-purple-500/40 bg-bolt-elements-background-depth-2 text-bolt-elements-textPrimary',
+              'relative overflow-hidden flex flex-col sm:flex-row sm:items-center gap-4 p-4',
+            )}
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.3 }}
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-12 h-12 flex items-center justify-center rounded-xl bg-purple-500/10 text-purple-500">
+                <TbCloudComputing className="w-6 h-6" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h4 className="text-sm font-medium text-bolt-elements-textPrimary">Apex</h4>
+                  <span className="px-2 py-0.5 text-xs rounded-full bg-green-500/10 text-green-500 font-medium">
+                    Main provider
+                  </span>
+                  <span className="px-2 py-0.5 text-xs rounded-full bg-purple-500/10 text-purple-500 font-medium">
+                    Secure by default
+                  </span>
+                </div>
+                <p className="text-xs text-bolt-elements-textSecondary mt-0.5">
+                  Free NVIDIA NIM models through the Apex bridge. Keys stay encrypted on the Apex server; choose the
+                  active model in Apex API Keys.
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              className={classNames(
+                'shrink-0 sm:ml-auto flex items-center justify-center gap-1.5 rounded-lg border border-purple-500/40',
+                'px-3 py-2 text-xs font-medium text-purple-500 hover:bg-purple-500/10 transition-colors',
+              )}
+              onClick={() => window.open(APEX_DASHBOARD_URL, '_blank', 'noopener,noreferrer')}
+            >
+              <span className="i-ph:key text-sm" aria-hidden="true" />
+              Open Apex API Keys
+            </button>
+          </motion.div>
+
           {filteredProviders.map((provider, index) => (
             <motion.div
               key={provider.name}

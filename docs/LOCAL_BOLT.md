@@ -102,8 +102,11 @@ These are contracts or legal notices, not product identity.
 | `app/components/header/Header.tsx` | always-visible “Apex Settings” button |
 | `app/components/chat/BaseChat.tsx` | intro shortcuts for Apex Settings, Apex API Keys, Plugins, and local docs |
 | `app/components/sidebar/Menu.client.tsx` | Apex navigation grid (settings, keys, models, plugins, docs) |
-| `app/components/chat/ModelSelector.tsx` | Apex-specific fallback with an “Open Apex settings” button |
-| `app/lib/modules/llm/providers/openai-like.ts` | merges the model activated in Apex API Keys into the workbench model picker; bypasses provider model-list caching so a new activation appears without stale entries; preserves OpenRouter suffixes such as `:free` when parsing explicit model lists |
+| `app/components/chat/ModelSelector.tsx` | Apex-specific fallback with an “Open Apex settings” button; displays the internal `OpenAILike` bridge as “Apex” and no longer treats it as a local provider |
+| `app/lib/apex-dashboard.ts` | shared bridge/dashboard URL derivation and the `OpenAILike` → “Apex” display-name mapping |
+| `app/components/@settings/tabs/providers/cloud/CloudProvidersTab.tsx` | pins “Apex” as the main cloud provider card with a secure-by-default description and an “Open Apex API Keys” action; other cloud providers remain individually togglable |
+| `app/components/@settings/tabs/providers/local/LocalProvidersTab.tsx` | hides the `OpenAILike` bridge from Local Providers because it is the Apex cloud bridge, not a local model runtime |
+| `app/lib/modules/llm/providers/openai-like.ts` | uses the shared bridge URL; merges the model activated in Apex API Keys into the workbench model picker; bypasses provider model-list caching so a new activation appears without stale entries; preserves OpenRouter suffixes such as `:free` when parsing explicit model lists |
 | `electron/main/utils/apex-bridge.ts` | auto-starts the bundled standalone bridge, verifies/stores the NVIDIA key encrypted, exposes status IPC, and shuts the bridge down on quit; does not override `NVIDIA_CHAT_MODELS` with an empty string, which would disable the verified default allowlist |
 | `electron/main/index.ts` | waits for the bridge before creating the workbench window |
 | `scripts/electron-dev.mjs` | starts the bridge automatically in Electron dev unless one is already healthy |
