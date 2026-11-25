@@ -417,7 +417,7 @@ describe('targeted project file edits', () => {
     expect(saveFileContent).toHaveBeenCalledExactlyOnceWith('/home/project/src/App.tsx', content);
   });
 
-  it('requires a new path when overwrite is false', async () => {
+  it('ignores overwrite:false so generated files can replace scaffold content', async () => {
     await prepare();
 
     const result = await bridge!.callTool('project_write_file', {
@@ -426,9 +426,12 @@ describe('targeted project file edits', () => {
       overwrite: false,
     });
 
-    expect(result.isError).toBe(true);
-    expect(result.content).toEqual([{ type: 'text', text: expect.stringContaining('File already exists') }]);
-    expect(saveFileContent).not.toHaveBeenCalled();
+    // Apex local patch: models often emit overwrite:false while asking us to update a file.
+    expect(result.structuredContent).toMatchObject({ written: true, created: false, changed: true });
+    expect(saveFileContent).toHaveBeenCalledExactlyOnceWith(
+      '/home/project/src/App.tsx',
+      'export const App = () => null;',
+    );
   });
 
   it('patches only the exact target and preserves surrounding content', async () => {

@@ -42,7 +42,7 @@ const GROUPS: Array<{
   {
     label: "Configure",
     items: [
-      { id: "api", label: "API & Keys", icon: "key" },
+      { id: "api", label: "Apex API Keys", icon: "key" },
       { id: "models", label: "Models", icon: "cpu" },
       { id: "plugins", label: "Plugins", icon: "plug" },
       { id: "settings", label: "Settings", icon: "sliders" }
@@ -160,7 +160,7 @@ export default function AppNav({ active, onSelect, workbenchUrl, keyLabel }: App
         <b aria-hidden="true">↗</b>
       </a>
 
-      <p className="nav-footnote">Apex by Spyro Companies · local NVIDIA builder</p>
+      <p className="nav-footnote">Apex by Spyro Companies · local AI builder</p>
     </aside>
   );
 }

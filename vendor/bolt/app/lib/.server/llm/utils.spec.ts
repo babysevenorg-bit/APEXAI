@@ -17,11 +17,12 @@ describe('extractPropertiesFromMessage', () => {
     expect(result).toEqual({ model: 'gpt-4o', provider: 'OpenRouter', content: 'build me a thing' });
   });
 
-  it('falls back to defaults when no markers are present', () => {
+  it('falls back to Apex defaults when no markers are present', () => {
     const result = extractPropertiesFromMessage(userMessage('just do the thing'));
 
-    expect(result.model).toBe('claude-3-5-sonnet-latest');
-    expect(result.provider).toBe('OpenRouter');
+    // Apex local builds boot on the verified free Laguna model (docs/LOCAL_BOLT.md).
+    expect(result.model).toBe('poolside/laguna-xs-2.1');
+    expect(result.provider).toBe('OpenAILike');
     expect(result.content).toBe('just do the thing');
   });
 
@@ -98,7 +99,7 @@ describe('extractPropertiesFromMessage', () => {
   it('does not treat a mid-message model mention as metadata', () => {
     const result = extractPropertiesFromMessage(userMessage('compare this to [Model: gpt-4o] behaviour'));
 
-    expect(result.model).toBe('claude-3-5-sonnet-latest');
+    expect(result.model).toBe('poolside/laguna-xs-2.1');
     expect(result.content).toBe('compare this to [Model: gpt-4o] behaviour');
   });
 

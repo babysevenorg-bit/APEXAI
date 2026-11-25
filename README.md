@@ -19,12 +19,12 @@ See `THIRD_PARTY_NOTICES.md` for exact boundaries.
 ## What works now
 
 - Apex runs free by default using a server-side `NVIDIA_API_KEY`.
-- Users can optionally add their own NVIDIA key to override the shared key.
-- Keys are verified against `/v1/models` and remain server-side.
-- User keys are encrypted at rest with AES-256-GCM.
-- A browser session is linked with an HTTP-only cookie.
-- Available models are discovered dynamically from NVIDIA's catalog.
-- Models are filtered by capability and routed to roles: classifier, planner, coder, repair, summarizer, vision.
+- Apex settings has an **Apex API Keys** page where users add NVIDIA or OpenRouter keys, pull models, test one, and activate it.
+- Keys are verified against the provider's `/v1/models` endpoint and remain server-side.
+- User keys are encrypted at rest with AES-256-GCM; only masked previews reach the browser.
+- The activated provider/model is used by the workbench through the local Apex bridge.
+- Available models are discovered dynamically from NVIDIA or OpenRouter catalogs.
+- NVIDIA models are filtered by capability and routed to roles: classifier, planner, coder, repair, summarizer, vision.
 - A prompt becomes a typed `AppSpec` via schema-constrained JSON generation with repair retries.
 - The spec is rendered by deterministic blueprints: website, dashboard, or Python API.
 - A verification stage checks generated files and records a build trace.
@@ -64,7 +64,7 @@ $env:PORT=3001; pnpm dev
 Open `http://localhost:3001` for the Apex bridge/core UI, and
 `http://localhost:5173` for the full Apex workbench.
 
-If `NVIDIA_API_KEY` is set, users do not need to bring a key. If it is absent, the UI asks for one.
+If `NVIDIA_API_KEY` is set, users do not need to bring a key. If it is absent, or if they prefer OpenRouter, open **Settings → Apex API Keys** on `http://localhost:3001`: add a key, press **Pull models**, **Test** a model, then **Activate** it. Activation is server-side and applies to the full workbench at `http://localhost:5173`.
 
 ## Commands
 
@@ -98,16 +98,17 @@ Never bake a real NVIDIA key into an image or installer. The desktop app collect
 
 ```text
 apps/web/
-  app/api/credentials   Save, inspect, remove user key; report shared-key status
+  app/api/credentials   Legacy NVIDIA-only key panel; report shared-key status
   app/api/models        Discover and classify NVIDIA NIM models
+  app/api/providers     Save NVIDIA/OpenRouter keys, pull models, test, activate
   app/api/build         Run the adaptive generation pipeline
   app/api/hybrid        List/restore snapshots and run view/edit/verify tools
-  app/api/nvidia/v1     OpenAI-compatible NVIDIA bridge used by the vendored workbench
+  app/api/nvidia/v1     OpenAI-compatible bridge used by the vendored workbench
   components            UI panels
   lib                   Session, server config, credential resolution
 
 packages/core           Shared schemas and domain types
-packages/models         NVIDIA client, catalog, router, adaptive JSON, credential vault
+packages/models         NVIDIA/OpenRouter clients, catalog, router, adaptive JSON, credential vault
 packages/blueprints     Deterministic website/dashboard/API generators
 packages/orchestrator   Prompting and build engine
 packages/sandbox        Verification provider interface
@@ -123,9 +124,9 @@ infra/                  Optional local services
 ## Security model
 
 - The shared NVIDIA key lives only in server-side environment configuration.
-- User-submitted keys are encrypted with AES-256-GCM using `APP_KEY_SECRET`.
-- Browser receives only a masked key and status.
-- Model requests happen only in server-side API routes.
+- User-submitted NVIDIA and OpenRouter keys are encrypted with AES-256-GCM using `APP_KEY_SECRET`.
+- Browser receives only a masked key, provider status, and model metadata — never a raw key.
+- Key verification, model pulls, tests, activation, and generation all happen in server-side API routes.
 - No upstream browser-cookie key storage pattern is used.
 - Generated code is not executed in this foundation release.
 

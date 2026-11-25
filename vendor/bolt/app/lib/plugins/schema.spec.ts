@@ -33,9 +33,9 @@ describe('plugin marketplace schemas', () => {
   it('rejects catalog paths that can escape the marketplace repository', () => {
     const version = {
       version: '1.0.0',
-      manifestPath: 'plugins/boltdiy/text-utilities/1.0.0/manifest.json',
+      manifestPath: 'plugins/apex/text-utilities/1.0.0/manifest.json',
       manifestSha256: 'a'.repeat(64),
-      packagePath: 'plugins/boltdiy/text-utilities/1.0.0/package.zip',
+      packagePath: 'plugins/apex/text-utilities/1.0.0/package.zip',
       packageSha256: 'b'.repeat(64),
     };
     const catalog = {
@@ -49,7 +49,7 @@ describe('plugin marketplace schemas', () => {
       pluginCatalogSchema.safeParse({
         ...catalog,
         plugins: [
-          { id: manifest.id, versions: [{ ...version, manifestPath: 'plugins/boltdiy/text-utilities/../evil.json' }] },
+          { id: manifest.id, versions: [{ ...version, manifestPath: 'plugins/apex/text-utilities/../evil.json' }] },
         ],
       }).success,
     ).toBe(false);
@@ -59,7 +59,7 @@ describe('plugin marketplace schemas', () => {
         plugins: [
           {
             id: manifest.id,
-            versions: [{ ...version, manifestPath: 'plugins/boltdiy/text-utilities/1.0.0//manifest.json' }],
+            versions: [{ ...version, manifestPath: 'plugins/apex/text-utilities/1.0.0//manifest.json' }],
           },
         ],
       }).success,

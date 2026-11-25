@@ -7,11 +7,17 @@ import DocsPanel from "@/components/DocsPanel";
 import KeyPanel from "@/components/KeyPanel";
 import ModelPanel from "@/components/ModelPanel";
 import PluginsPanel from "@/components/PluginsPanel";
+import ProviderManager from "@/components/ProviderManager";
 import SettingsPanel, { type DensityChoice, type ThemeChoice } from "@/components/SettingsPanel";
 import Workbench from "@/components/workbench/Workbench";
-import type { BuildResultView, CredentialStatus, ModelsResponse } from "@/lib/client-types";
+import type {
+  ActiveProviderView,
+  BuildResultView,
+  ModelsResponse,
+  ProviderStatusView,
+  ProvidersResponse
+} from "@/lib/client-types";
 
-const DEFAULT_BASE_URL = "https://integrate.api.nvidia.com/v1";
 const WORKBENCH_URL = process.env.NEXT_PUBLIC_WORKBENCH_URL ?? "http://localhost:5173";
 
 const VIEW_META: Record<ViewId, { kicker: string; title: string; description: string }> = {
@@ -19,7 +25,7 @@ const VIEW_META: Record<ViewId, { kicker: string; title: string; description: st
     kicker: "Foundation release",
     title: "Turn a phrase into a real application.",
     description:
-      "Apex by Spyro Companies discovers the models your key can access, assigns each pipeline stage to the right model, and builds a deterministic project — locally on Windows, macOS, or Linux."
+      "Apex by Spyro Companies discovers the models your keys can access, assigns each pipeline stage to the right model, and builds a deterministic project — locally on Windows, macOS, or Linux."
   },
   build: {
     kicker: "Workspace",
@@ -33,13 +39,13 @@ const VIEW_META: Record<ViewId, { kicker: string; title: string; description: st
   },
   api: {
     kicker: "Configure",
-    title: "API & Keys",
-    description: "Use the shared free NVIDIA key or add your own. Keys stay on the Apex server and are never sent back."
+    title: "Apex API Keys",
+    description: "Add NVIDIA or OpenRouter keys, pull their models, test one, then activate it for the workbench."
   },
   models: {
     kicker: "Configure",
-    title: "NVIDIA models",
-    description: "Review the verified chat model catalog available to the current Apex server configuration."
+    title: "NVIDIA model routing",
+    description: "Review the verified NVIDIA chat catalog and the role assignments used by the shared free key."
   },
   plugins: {
     kicker: "Configure",
@@ -49,7 +55,7 @@ const VIEW_META: Record<ViewId, { kicker: string; title: string; description: st
   settings: {
     kicker: "Configure",
     title: "Apex settings",
-    description: "Manage local dashboard preferences, review API settings, and inspect this Apex build."
+    description: "Open Apex API Keys, manage local dashboard preferences, and inspect this Apex build."
   },
   docs: {
     kicker: "Resources",
@@ -74,13 +80,11 @@ async function readError(response: Response): Promise<string> {
 
 export default function Home() {
   const [view, setView] = useState<ViewId>("overview");
-  const [apiKey, setApiKey] = useState("");
-  const [baseUrl, setBaseUrl] = useState(DEFAULT_BASE_URL);
-  const [status, setStatus] = useState<CredentialStatus | null>(null);
+  const [providers, setProviders] = useState<ProviderStatusView[]>([]);
+  const [active, setActive] = useState<ActiveProviderView | null>(null);
   const [models, setModels] = useState<ModelsResponse | null>(null);
   const [prompt, setPrompt] = useState("");
   const [result, setResult] = useState<BuildResultView | null>(null);
-  const [keyBusy, setKeyBusy] = useState(false);
   const [modelsLoading, setModelsLoading] = useState(false);
   const [buildBusy, setBuildBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -121,6 +125,21 @@ export default function Home() {
     } catch {}
   }, [density]);
 
+  const loadProviders = useCallback(async () => {
+    try {
+      const response = await fetch("/api/providers", { cache: "no-store" });
+      if (!response.ok) {
+        setError(await readError(response));
+        return;
+      }
+      const payload = (await response.json()) as ProvidersResponse;
+      setProviders(payload.providers);
+      setActive(payload.active);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught));
+    }
+  }, []);
+
   const loadModels = useCallback(async () => {
     setModelsLoading(true);
     try {
@@ -137,60 +156,10 @@ export default function Home() {
     }
   }, []);
 
-  const loadStatus = useCallback(async () => {
-    try {
-      const response = await fetch("/api/credentials", { cache: "no-store" });
-      if (!response.ok) return;
-      const payload = (await response.json()) as CredentialStatus;
-      setStatus(payload);
-      setBaseUrl(payload.baseUrl ?? DEFAULT_BASE_URL);
-      if (payload.configured) {
-        await loadModels();
-      } else {
-        setModels(null);
-      }
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught));
-    }
-  }, [loadModels]);
-
   useEffect(() => {
-    void loadStatus();
-  }, [loadStatus]);
-
-  const saveKey = async () => {
-    setKeyBusy(true);
-    setError(null);
-    try {
-      const response = await fetch("/api/credentials", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ apiKey, baseUrl })
-      });
-      if (!response.ok) throw new Error(await readError(response));
-      setApiKey("");
-      await loadStatus();
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught));
-    } finally {
-      setKeyBusy(false);
-    }
-  };
-
-  const removeKey = async () => {
-    setKeyBusy(true);
-    setError(null);
-    try {
-      const response = await fetch("/api/credentials", { method: "DELETE" });
-      if (!response.ok) throw new Error(await readError(response));
-      setResult(null);
-      await loadStatus();
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught));
-    } finally {
-      setKeyBusy(false);
-    }
-  };
+    void loadProviders();
+    void loadModels();
+  }, [loadProviders, loadModels]);
 
   const build = async () => {
     setBuildBusy(true);
@@ -220,12 +189,12 @@ export default function Home() {
     setDensity("comfortable");
   };
 
-  const keyLabel =
-    status?.source === "apex" && !status.userConfigured
-      ? "Free key"
-      : status?.configured
-        ? "BYO key"
-        : "No key";
+  const activeProviderLabel = providers.find((item) => item.id === active?.provider)?.shortLabel;
+  const keyLabel = active
+    ? `${activeProviderLabel ?? active.provider} active`
+    : providers.some((item) => item.configured)
+      ? "Keys ready"
+      : "No key";
 
   const meta = VIEW_META[view];
   const heading = (
@@ -260,7 +229,7 @@ export default function Home() {
                 <span>02</span><strong>Open workbench</strong><small>Review code, diffs, previews, and patches.</small>
               </button>
               <button type="button" className="quick-card" onClick={() => navigate("api")}>
-                <span>03</span><strong>Manage API key</strong><small>Use the free key or add your own NVIDIA key.</small>
+                <span>03</span><strong>Manage Apex API keys</strong><small>NVIDIA, OpenRouter, pull, test, activate.</small>
               </button>
               <button type="button" className="quick-card" onClick={() => navigate("docs")}>
                 <span>04</span><strong>Read the docs</strong><small>Offline guides bundled with Apex.</small>
@@ -268,16 +237,7 @@ export default function Home() {
             </div>
 
             <div className="grid">
-              <KeyPanel
-                apiKey={apiKey}
-                baseUrl={baseUrl}
-                status={status}
-                busy={keyBusy}
-                onApiKeyChange={setApiKey}
-                onBaseUrlChange={setBaseUrl}
-                onSave={() => void saveKey()}
-                onRemove={() => void removeKey()}
-              />
+              <KeyPanel providers={providers} active={active} onOpen={() => navigate("api")} />
               <ModelPanel models={models} loading={modelsLoading} />
             </div>
           </>
@@ -287,31 +247,21 @@ export default function Home() {
         return (
           <>
             {heading}
-            <div className="settings-stack">
-              <KeyPanel
-                apiKey={apiKey}
-                baseUrl={baseUrl}
-                status={status}
-                busy={keyBusy}
-                onApiKeyChange={setApiKey}
-                onBaseUrlChange={setBaseUrl}
-                onSave={() => void saveKey()}
-                onRemove={() => void removeKey()}
-              />
-              <section className="panel">
-                <div className="panel-heading">
-                  <div><span className="step">NOTE</span><h2>How Apex handles keys</h2></div>
-                  <span className="pill">Server-side only</span>
-                </div>
-                <p className="muted">
-                  The shared Apex key is enabled by default and never appears in the browser. If you add your own key,
-                  it is encrypted on this machine and only a masked preview is returned to the dashboard.
-                </p>
-                <button type="button" className="ghost setting-action" onClick={() => navigate("models")}>
-                  View available models
-                </button>
-              </section>
-            </div>
+            <ProviderManager providers={providers} active={active} onChanged={loadProviders} />
+            <section className="panel">
+              <div className="panel-heading">
+                <div><span className="step">NOTE</span><h2>How Apex handles keys</h2></div>
+                <span className="pill">Server-side only</span>
+              </div>
+              <p className="muted">
+                The shared Apex NVIDIA key is enabled by default and never appears in the browser. Keys you add are
+                encrypted with AES-256-GCM on this device, and only masked previews are returned here. A tested and
+                activated model is used by the workbench through the local Apex bridge.
+              </p>
+              <button type="button" className="ghost setting-action" onClick={() => navigate("models")}>
+                View NVIDIA routing
+              </button>
+            </section>
           </>
         );
 
@@ -374,8 +324,8 @@ export default function Home() {
             <SettingsPanel
               theme={theme}
               density={density}
-              baseUrl={baseUrl}
-              status={status}
+              providers={providers}
+              active={active}
               onThemeChange={setTheme}
               onDensityChange={setDensity}
               onOpenApi={() => navigate("api")}
@@ -406,7 +356,7 @@ export default function Home() {
         </div>
         <nav>
           <span className="nav-dot" />
-          <span>Windows · macOS · Linux · NVIDIA NIM · BYO API key</span>
+          <span>Windows · macOS · Linux · NVIDIA NIM · OpenRouter · BYO API keys</span>
           <a className="topbar-link" href={WORKBENCH_URL} target="_blank" rel="noreferrer">Workbench ↗</a>
         </nav>
       </header>

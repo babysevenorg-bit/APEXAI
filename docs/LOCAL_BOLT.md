@@ -100,9 +100,10 @@ These are contracts or legal notices, not product identity.
 | `app/lib/stores/settings.ts` | one-time bootstrap enables the Apex NVIDIA provider so the workbench is never left with zero providers |
 | `app/components/onboarding/FirstRunOnboarding.tsx` | Apex-only setup: profile, “Apex community key connected” (no other provider/model choice), MCP, appearance; skipping still leaves Apex enabled |
 | `app/components/header/Header.tsx` | always-visible “Apex Settings” button |
-| `app/components/chat/BaseChat.tsx` | intro shortcuts for Apex Settings, API & Keys, Plugins, and local docs |
+| `app/components/chat/BaseChat.tsx` | intro shortcuts for Apex Settings, Apex API Keys, Plugins, and local docs |
 | `app/components/sidebar/Menu.client.tsx` | Apex navigation grid (settings, keys, models, plugins, docs) |
 | `app/components/chat/ModelSelector.tsx` | Apex-specific fallback with an “Open Apex settings” button |
+| `app/lib/modules/llm/providers/openai-like.ts` | merges the model activated in Apex API Keys into the workbench model picker; bypasses provider model-list caching so a new activation appears without stale entries; preserves OpenRouter suffixes such as `:free` when parsing explicit model lists |
 | `electron/main/utils/apex-bridge.ts` | auto-starts the bundled standalone bridge, verifies/stores the NVIDIA key encrypted, exposes status IPC, and shuts the bridge down on quit; does not override `NVIDIA_CHAT_MODELS` with an empty string, which would disable the verified default allowlist |
 | `electron/main/index.ts` | waits for the bridge before creating the workbench window |
 | `scripts/electron-dev.mjs` | starts the bridge automatically in Electron dev unless one is already healthy |
@@ -140,5 +141,23 @@ pnpm vitest run app/lib/.server/llm/project-tool-input.spec.ts \
 Then run `pnpm typecheck && pnpm lint && pnpm build` in `vendor/bolt` and `pnpm typecheck && pnpm build` at the repository root.
 
 An empty or whitespace-only `NVIDIA_CHAT_MODELS` is treated as unset (`apps/web/lib/server-config.ts`), so a packaged bridge can never silently disable the verified default allowlist.
+
+The foundation dashboard now owns provider activation. `Settings → Apex API Keys` posts NVIDIA or OpenRouter credentials to `/api/providers`, pulls `/api/providers/models`, tests with `/api/providers/test`, and activates with `/api/providers/active`. The raw key never leaves the server. `/api/nvidia/v1/chat/completions` treats the activated model as authoritative, so the workbench's baked-in Laguna default is rewritten to the activated provider/model before the upstream request. `/api/nvidia/v1/active` is a secret-free endpoint the workbench uses to show that model in its picker.
+
+A provider flow can be smoke-tested against a local OpenAI-compatible mock. Replace the dummy values below with a key you own when testing real services:
+
+```bash
+curl -X POST http://localhost:3001/api/providers \
+  -H 'Content-Type: application/json' \
+  -d '{"provider":"nvidia","apiKey":"dummy-key","baseUrl":"http://127.0.0.1:4101/v1"}'
+curl 'http://localhost:3001/api/providers/models?provider=nvidia'
+curl -X POST http://localhost:3001/api/providers/test \
+  -H 'Content-Type: application/json' \
+  -d '{"provider":"nvidia","model":"mock/model-one:free"}'
+curl -X POST http://localhost:3001/api/providers/active \
+  -H 'Content-Type: application/json' \
+  -d '{"provider":"nvidia","model":"mock/model-one:free","tested":true}'
+curl http://localhost:3001/api/nvidia/v1/active
+```
 
 A full browser generation was also verified with `poolside/laguna-xs-2.1` in both **Full Access** and **Ask For All**: the scaffold was created, Laguna edited the generated app files, `npm install` / `npm run dev` / `npm run lint` succeeded in the WebContainer, and the preview rendered the generated landing page. Both final runs had zero occurrences of `NoSuchToolError`, `Server Error`, `An error occurred`, `Custom error`, `unavailable tool`, `Invalid build plan`, `Failed:`, and `Streaming provider error`.

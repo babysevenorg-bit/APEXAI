@@ -1,0 +1,367 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type {
+  ActiveProviderView,
+  ProviderId,
+  ProviderModelView,
+  ProviderStatusView,
+  ProviderTestResult
+} from "@/lib/client-types";
+
+interface ProviderManagerProps {
+  providers: ProviderStatusView[];
+  active: ActiveProviderView | null;
+  onChanged: () => void | Promise<void>;
+}
+
+interface TestState {
+  model: string;
+  ok: boolean;
+  message: string;
+}
+
+async function readError(response: Response): Promise<string> {
+  const payload = (await response.json().catch(() => null)) as { error?: string } | null;
+  return payload?.error ?? `Request failed (${response.status}).`;
+}
+
+export default function ProviderManager({ providers, active, onChanged }: ProviderManagerProps) {
+  const initialProvider: ProviderId = active?.provider ?? providers.find((item) => item.configured)?.id ?? "nvidia";
+  const [selected, setSelected] = useState<ProviderId>(initialProvider);
+  const [apiKey, setApiKey] = useState("");
+  const [baseUrl, setBaseUrl] = useState(() => providers.find((item) => item.id === initialProvider)?.baseUrl ?? "");
+  const [models, setModels] = useState<ProviderModelView[]>([]);
+  const [modelsLoaded, setModelsLoaded] = useState(false);
+  const [modelsLoading, setModelsLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [testing, setTesting] = useState<string | null>(null);
+  const [activating, setActivating] = useState<string | null>(null);
+  const [testState, setTestState] = useState<TestState | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const status = useMemo(
+    () => providers.find((item) => item.id === selected) ?? null,
+    [providers, selected]
+  );
+
+  const loadModels = useCallback(
+    async (provider: ProviderId) => {
+      setModelsLoading(true);
+      setNotice(null);
+      try {
+        const response = await fetch(`/api/providers/models?provider=${provider}`, { cache: "no-store" });
+        if (!response.ok) {
+          setModels([]);
+          setModelsLoaded(false);
+          if (response.status !== 401) setNotice(await readError(response));
+          return;
+        }
+        const payload = (await response.json()) as { models: ProviderModelView[] };
+        setModels(payload.models);
+        setModelsLoaded(true);
+      } catch (caught) {
+        setNotice(caught instanceof Error ? caught.message : String(caught));
+      } finally {
+        setModelsLoading(false);
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    const providerStatus = providers.find((item) => item.id === selected);
+    setBaseUrl(providerStatus?.baseUrl ?? "");
+    setApiKey("");
+    setModels([]);
+    setModelsLoaded(false);
+    setTestState(null);
+    if (providerStatus?.configured) void loadModels(selected);
+  }, [selected, providers, loadModels]);
+
+  const chooseProvider = (provider: ProviderId) => {
+    setSelected(provider);
+    setNotice(null);
+  };
+
+  const saveKey = async () => {
+    setSaving(true);
+    setNotice(null);
+    try {
+      const response = await fetch("/api/providers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ provider: selected, apiKey, baseUrl })
+      });
+      if (!response.ok) throw new Error(await readError(response));
+      setApiKey("");
+      await onChanged();
+      setNotice("Key verified and saved on the Apex server. Pulling models...");
+      await loadModels(selected);
+    } catch (caught) {
+      setNotice(caught instanceof Error ? caught.message : String(caught));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const removeKey = async () => {
+    setSaving(true);
+    setNotice(null);
+    try {
+      const response = await fetch("/api/providers", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ provider: selected })
+      });
+      if (!response.ok) throw new Error(await readError(response));
+      setModels([]);
+      setModelsLoaded(false);
+      setTestState(null);
+      await onChanged();
+      setNotice("Stored key removed. The shared NVIDIA key may still be active.");
+    } catch (caught) {
+      setNotice(caught instanceof Error ? caught.message : String(caught));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const testModel = async (model: string) => {
+    setTesting(model);
+    setNotice(null);
+    setTestState({ model, ok: false, message: "Testing..." });
+    try {
+      const response = await fetch("/api/providers/test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ provider: selected, model })
+      });
+      const payload = (await response.json()) as ProviderTestResult;
+      if (!response.ok || !payload.ok) {
+        throw new Error(payload.error ?? await readError(response));
+      }
+      setTestState({
+        model,
+        ok: true,
+        message: `OK · ${payload.latencyMs ?? 0} ms · ${payload.content ?? ""}`.slice(0, 220)
+      });
+    } catch (caught) {
+      setTestState({
+        model,
+        ok: false,
+        message: caught instanceof Error ? caught.message : String(caught)
+      });
+    } finally {
+      setTesting(null);
+    }
+  };
+
+  const activateModel = async (model: string) => {
+    setActivating(model);
+    setNotice(null);
+    try {
+      const response = await fetch("/api/providers/active", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          provider: selected,
+          model,
+          tested: testState?.model === model && testState.ok
+        })
+      });
+      if (!response.ok) throw new Error(await readError(response));
+      await onChanged();
+      setNotice(`${model} is now active. The workbench will use it for new chats.`);
+    } catch (caught) {
+      setNotice(caught instanceof Error ? caught.message : String(caught));
+    } finally {
+      setActivating(null);
+    }
+  };
+
+  const clearActive = async () => {
+    setNotice(null);
+    try {
+      const response = await fetch("/api/providers/active", { method: "DELETE" });
+      if (!response.ok) throw new Error(await readError(response));
+      await onChanged();
+      setNotice("Activation cleared. The workbench is back to the shared NVIDIA key.");
+    } catch (caught) {
+      setNotice(caught instanceof Error ? caught.message : String(caught));
+    }
+  };
+
+  const activeLabel = active
+    ? `${providers.find((item) => item.id === active.provider)?.shortLabel ?? active.provider} · ${active.model}`
+    : "None";
+
+  return (
+    <section className="panel provider-manager">
+      <div className="panel-heading">
+        <div>
+          <span className="step">KEY</span>
+          <h2>Apex API Keys</h2>
+        </div>
+        <span className={`pill${active ? " good" : ""}`}>{active ? "Model active" : "No active model"}</span>
+      </div>
+
+      <p className="muted">
+        Add a key, pull the models it can access, test one, then activate it. Keys stay encrypted on the Apex server;
+        only masked previews come back to this dashboard.
+      </p>
+
+      <div className="active-provider">
+        <span>Active for workbench</span>
+        <code title={active?.model}>{activeLabel}</code>
+        {active ? (
+          <button type="button" className="ghost small" onClick={() => void clearActive()}>
+            Clear
+          </button>
+        ) : null}
+      </div>
+
+      <div className="provider-tabs" role="tablist" aria-label="Apex providers">
+        {providers.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            aria-selected={selected === item.id}
+            className={`provider-tab${selected === item.id ? " active" : ""}`}
+            onClick={() => chooseProvider(item.id)}
+          >
+            <strong>{item.shortLabel}</strong>
+            <small>{item.configured ? (item.source === "apex" ? "Free key" : "Connected") : "Not connected"}</small>
+          </button>
+        ))}
+      </div>
+
+      {status ? (
+        <>
+          <div className="provider-status-row">
+            <span>Active key</span>
+            <code>{status.maskedApiKey ?? "None"}</code>
+            <a href={status.docsUrl} target="_blank" rel="noreferrer">Get a key ↗</a>
+          </div>
+
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              void saveKey();
+            }}
+          >
+            <label htmlFor={`provider-key-${selected}`}>
+              {status.userConfigured ? "Replace API key" : "API key"}
+            </label>
+            <input
+              id={`provider-key-${selected}`}
+              type="password"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder={selected === "nvidia" ? "nvapi-..." : "sk-or-..."}
+              value={apiKey}
+              onChange={(event) => setApiKey(event.target.value)}
+            />
+
+            <label htmlFor={`provider-url-${selected}`}>Base URL</label>
+            <input
+              id={`provider-url-${selected}`}
+              type="url"
+              value={baseUrl}
+              onChange={(event) => setBaseUrl(event.target.value)}
+            />
+
+            <div className="row">
+              <button className="primary" type="submit" disabled={saving || !apiKey.trim()}>
+                {saving ? "Verifying..." : "Save & pull models"}
+              </button>
+              <button
+                className="ghost"
+                type="button"
+                disabled={modelsLoading || !status.configured}
+                onClick={() => void loadModels(selected)}
+              >
+                {modelsLoading ? "Pulling..." : "Pull models"}
+              </button>
+              {status.userConfigured ? (
+                <button className="ghost" type="button" onClick={() => void removeKey()} disabled={saving}>
+                  Remove key
+                </button>
+              ) : null}
+            </div>
+          </form>
+        </>
+      ) : null}
+
+      {notice ? <div className={notice.startsWith("Key") ? "notice" : "notice warn"}>{notice}</div> : null}
+
+      <div className="model-section">
+        <div className="hybrid-heading">
+          <h3>Pulled models</h3>
+          <span>{modelsLoaded ? `${models.filter((model) => model.usable).length}/${models.length} usable` : "Not loaded"}</span>
+        </div>
+
+        {modelsLoading ? <p className="muted">Pulling the model catalog from {selected}...</p> : null}
+
+        {!modelsLoading && !modelsLoaded ? (
+          <div className="empty">Save a key or press “Pull models” to see available models.</div>
+        ) : null}
+
+        {!modelsLoading && modelsLoaded && models.length === 0 ? (
+          <div className="empty">No models were returned by this provider.</div>
+        ) : null}
+
+        {models.length > 0 ? (
+          <div className="model-list">
+            {models.map((model) => {
+              const isActive = active?.provider === selected && active.model === model.id;
+              const passedTest = testState?.model === model.id && testState.ok;
+              return (
+                <div className="model-row" key={model.id}>
+                  <div className="model-info">
+                    <code title={model.id}>{model.id}</code>
+                    <div className="model-tags">
+                      <span className={`tier ${model.tier}`}>{model.tier}</span>
+                      <span className="tag">{model.vendor}</span>
+                      {model.capabilities.code ? <span className="tag">code</span> : null}
+                      {model.capabilities.tools ? <span className="tag">tools</span> : null}
+                      {model.capabilities.reasoning ? <span className="tag">reasoning</span> : null}
+                      {!model.usable ? <span className="tag blocked">{model.rejectReason}</span> : null}
+                      {isActive ? <span className="tag active">active</span> : null}
+                      {passedTest ? <span className="tag tested">tested</span> : null}
+                    </div>
+                    {testState?.model === model.id ? (
+                      <div className={`test-result${testState.ok ? " good-text" : " bad-text"}`}>
+                        {testState.message}
+                      </div>
+                    ) : null}
+                  </div>
+                  <div className="model-actions">
+                    <button
+                      type="button"
+                      className="ghost small"
+                      disabled={testing !== null || !model.usable}
+                      onClick={() => void testModel(model.id)}
+                    >
+                      {testing === model.id ? "Testing..." : "Test"}
+                    </button>
+                    <button
+                      type="button"
+                      className="primary small"
+                      disabled={activating !== null || isActive || (!model.usable && !isActive) || !passedTest}
+                      title={passedTest || isActive ? undefined : "Test this model first"}
+                      onClick={() => void activateModel(model.id)}
+                    >
+                      {activating === model.id ? "Activating..." : isActive ? "Active" : "Activate"}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ) : null}
+      </div>
+    </section>
+  );
+}

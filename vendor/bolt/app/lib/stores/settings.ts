@@ -58,7 +58,7 @@ const AUTO_ENABLED_KEY = 'auto_enabled_providers';
 const isBrowser = typeof window !== 'undefined';
 
 /*
- * Apex local patch: the local NVIDIA bridge provider is ready out of the box.
+ * Apex local patch: the local Apex bridge provider is ready out of the box.
  * The working default is applied in memory only, so first-run detection is not
  * fooled into thinking the user already completed setup. An explicit disable
  * in Settings is remembered with a dedicated marker and is always respected.

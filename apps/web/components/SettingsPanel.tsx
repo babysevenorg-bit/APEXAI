@@ -1,6 +1,6 @@
 "use client";
 
-import type { CredentialStatus } from "@/lib/client-types";
+import type { ActiveProviderView, ProviderStatusView } from "@/lib/client-types";
 
 export type ThemeChoice = "dark" | "light" | "system";
 export type DensityChoice = "comfortable" | "compact";
@@ -8,8 +8,8 @@ export type DensityChoice = "comfortable" | "compact";
 interface SettingsPanelProps {
   theme: ThemeChoice;
   density: DensityChoice;
-  baseUrl: string;
-  status: CredentialStatus | null;
+  providers: ProviderStatusView[];
+  active: ActiveProviderView | null;
   onThemeChange: (theme: ThemeChoice) => void;
   onDensityChange: (density: DensityChoice) => void;
   onOpenApi: () => void;
@@ -30,15 +30,40 @@ const DENSITIES: Array<{ id: DensityChoice; label: string }> = [
 export default function SettingsPanel({
   theme,
   density,
-  baseUrl,
-  status,
+  providers,
+  active,
   onThemeChange,
   onDensityChange,
   onOpenApi,
   onReset
 }: SettingsPanelProps) {
+  const connected = providers.filter((item) => item.configured).length;
+
   return (
     <div className="settings-stack">
+      <section className="panel">
+        <div className="panel-heading">
+          <div>
+            <span className="step">KEY</span>
+            <h2>Apex API Keys</h2>
+          </div>
+          <span className={`pill${active ? " good" : ""}`}>
+            {active ? "Model active" : `${connected}/${providers.length || 2} connected`}
+          </span>
+        </div>
+        <p className="muted">
+          Add NVIDIA and OpenRouter keys, pull models, test one, then activate it for the workbench. The shared free
+          NVIDIA key stays enabled until you activate a different model.
+        </p>
+        <div className="setting-detail">
+          <span>Active model</span>
+          <code title={active?.model}>{active ? `${active.provider} · ${active.model}` : "Shared NVIDIA default"}</code>
+        </div>
+        <button type="button" className="primary setting-action wide" onClick={onOpenApi}>
+          Open Apex API Keys
+        </button>
+      </section>
+
       <section className="panel">
         <div className="panel-heading">
           <div>
@@ -89,32 +114,6 @@ export default function SettingsPanel({
       <section className="panel">
         <div className="panel-heading">
           <div>
-            <span className="step">NIM</span>
-            <h2>API settings</h2>
-          </div>
-          <span className={`pill${status?.configured ? " good" : ""}`}>
-            {status?.configured ? "Connected" : "Not connected"}
-          </span>
-        </div>
-        <p className="muted">
-          NVIDIA requests use this endpoint. Keys are handled by the Apex server and are never returned to the browser.
-        </p>
-        <div className="setting-detail">
-          <span>Endpoint</span>
-          <code>{baseUrl}</code>
-        </div>
-        <div className="setting-detail">
-          <span>Active key</span>
-          <code>{status?.maskedApiKey ?? "None"}</code>
-        </div>
-        <button type="button" className="primary setting-action" onClick={onOpenApi}>
-          Manage API key
-        </button>
-      </section>
-
-      <section className="panel">
-        <div className="panel-heading">
-          <div>
             <span className="step">SYS</span>
             <h2>About this build</h2>
           </div>
@@ -126,7 +125,7 @@ export default function SettingsPanel({
         </p>
         <div className="about-grid">
           <div><span>Platforms</span><strong>Windows · macOS · Linux</strong></div>
-          <div><span>Models</span><strong>NVIDIA NIM · verified allowlist</strong></div>
+          <div><span>Providers</span><strong>NVIDIA NIM · OpenRouter</strong></div>
           <div><span>Keys</span><strong>Shared free key · optional BYO</strong></div>
           <div><span>Editor</span><strong>Full Apex workbench</strong></div>
         </div>

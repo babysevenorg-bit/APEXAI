@@ -8,9 +8,9 @@ import { logger } from '~/utils/logger';
  * APEX LOCAL BRIDGE PATCH
  * -----------------------
  * This is still Apex by Spyro Companies's MIT OpenAILike provider, with a small local-only
- * adapter: it points at Apex's OpenAI-compatible NVIDIA bridge on port 3001.
- * The real NVIDIA key never enters this repo, the browser, or this process —
- * Apex injects it server-side. Edit the values in vendor/bolt/.env.local.
+ * adapter: it points at Apex's OpenAI-compatible bridge on port 3001. The bridge uses the
+ * model activated in Apex API Keys (NVIDIA or OpenRouter). Real provider keys never enter
+ * this repo, the browser, or this process — Apex injects them server-side.
  */
 const apexEnv = import.meta.env as Record<string, string | undefined>;
 
@@ -23,6 +23,12 @@ const APEX_BRIDGE_KEY = apexEnv.OPENAI_LIKE_API_KEY || 'apex-local-bridge';
 
 interface OpenAIModelsResponse {
   data: Array<{ id: string }>;
+}
+
+interface ActiveBridgeModelResponse {
+  active: boolean;
+  model: string | null;
+  label?: string | null;
 }
 
 export default class OpenAILikeProvider extends BaseProvider {
@@ -60,12 +66,14 @@ export default class OpenAILikeProvider extends BaseProvider {
     const modelsEnv =
       apexEnv.OPENAI_LIKE_API_MODELS || serverEnv.OPENAI_LIKE_API_MODELS || settings?.OPENAI_LIKE_API_MODELS;
 
+    const activeModel = await this._fetchActiveBridgeModel();
+
     if (modelsEnv) {
-      return this._parseModelsFromEnv(modelsEnv);
+      return this._withActiveModel(this._parseModelsFromEnv(modelsEnv), activeModel);
     }
 
     if (!resolvedBaseUrl || !resolvedApiKey) {
-      return [];
+      return this._withActiveModel([], activeModel);
     }
 
     try {
@@ -82,22 +90,77 @@ export default class OpenAILikeProvider extends BaseProvider {
 
       const res = (await response.json()) as OpenAIModelsResponse;
 
-      return res.data.map((model) => ({
-        name: model.id,
-        label: model.id,
-        provider: this.name,
-        maxTokenAllowed: 8000,
-      }));
+      return this._withActiveModel(
+        res.data.map((model) => ({
+          name: model.id,
+          label: model.id,
+          provider: this.name,
+          maxTokenAllowed: 8000,
+        })),
+        activeModel,
+      );
     } catch (error) {
       logger.info(`${this.name}: Could not fetch /models endpoint, checking fallback env`, error);
 
       if (modelsEnv) {
         logger.info(`${this.name}: Using OPENAI_LIKE_API_MODELS fallback`);
-        return this._parseModelsFromEnv(modelsEnv);
+        return this._withActiveModel(this._parseModelsFromEnv(modelsEnv), activeModel);
       }
 
-      return [];
+      return this._withActiveModel([], activeModel);
     }
+  }
+
+  /** Ask the Apex bridge which model was activated in the dashboard. */
+  private async _fetchActiveBridgeModel(): Promise<string | null> {
+    try {
+      const response = await fetch(`${APEX_BRIDGE_BASE_URL}/active`, {
+        signal: this.createTimeoutSignal(5000),
+        cache: 'no-store',
+      });
+
+      if (!response.ok) {
+        return null;
+      }
+
+      const payload = (await response.json()) as ActiveBridgeModelResponse;
+
+      return payload.active && typeof payload.model === 'string' && payload.model.trim() ? payload.model : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /*
+   * Apex activation can change independently of provider settings and env vars.
+   * Serving the base provider's cached list would leave the old activated model
+   * in the picker after a user activates a different NVIDIA/OpenRouter model.
+   */
+  getModelsFromCache(options: {
+    apiKeys?: Record<string, string>;
+    providerSettings?: Record<string, IProviderSetting>;
+    serverEnv?: Record<string, string>;
+  }): ModelInfo[] | null {
+    void options;
+
+    return null;
+  }
+
+  /** Put the activated model first so it is visible and selected by default in the picker. */
+  private _withActiveModel(models: ModelInfo[], activeModel: string | null): ModelInfo[] {
+    if (!activeModel || models.some((model) => model.name === activeModel)) {
+      return models;
+    }
+
+    return [
+      {
+        name: activeModel,
+        label: `${activeModel} (Apex active)`,
+        provider: this.name,
+        maxTokenAllowed: 8000,
+      },
+      ...models,
+    ];
   }
 
   /**
@@ -120,14 +183,16 @@ export default class OpenAILikeProvider extends BaseProvider {
           continue;
         }
 
-        const [modelPath, limitStr] = trimmedEntry.split(':');
+        const separator = trimmedEntry.lastIndexOf(':');
+        const tail = separator === -1 ? '' : trimmedEntry.slice(separator + 1).trim();
+        const hasNumericLimit = tail.length > 0 && /^\d+$/.test(tail);
+        const modelPath = hasNumericLimit ? trimmedEntry.slice(0, separator) : trimmedEntry;
+        const limit = hasNumericLimit ? parseInt(tail, 10) : 8000;
+        const modelName = modelPath.trim();
 
-        if (!modelPath) {
+        if (!modelName) {
           continue;
         }
-
-        const limit = limitStr ? parseInt(limitStr.trim(), 10) : 8000;
-        const modelName = modelPath.trim();
 
         // Generate a readable label from the model path
         const label = this._generateModelLabel(modelName);

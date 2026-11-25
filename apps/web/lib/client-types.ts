@@ -35,6 +35,45 @@ export interface ModelsResponse {
   usable: number;
 }
 
+export type ProviderId = "nvidia" | "openrouter";
+
+export interface ProviderStatusView {
+  id: ProviderId;
+  label: string;
+  shortLabel: string;
+  configured: boolean;
+  source: "user" | "apex" | null;
+  userConfigured: boolean;
+  sharedKeyAvailable: boolean;
+  maskedApiKey?: string;
+  baseUrl: string;
+  updatedAt?: string;
+  docsUrl: string;
+}
+
+export interface ActiveProviderView {
+  provider: ProviderId;
+  model: string;
+  tested?: boolean;
+  updatedAt: string;
+}
+
+export interface ProviderModelView extends ModelProfileView {}
+
+export interface ProviderTestResult {
+  ok: boolean;
+  provider: ProviderId;
+  model: string;
+  content?: string;
+  latencyMs?: number;
+  error?: string;
+}
+
+export interface ProvidersResponse {
+  providers: ProviderStatusView[];
+  active: ActiveProviderView | null;
+}
+
 export interface TraceView {
   stage: string;
   status: "started" | "completed" | "failed" | "skipped";

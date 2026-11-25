@@ -50,7 +50,9 @@ The packaged app now includes both services:
 On startup, Electron launches the bundled Next.js standalone bridge, waits for
 `/api/health`, and then opens the workbench. If no `NVIDIA_API_KEY` environment
 variable is present, the app asks once for a free NVIDIA key, verifies it with
-NVIDIA, and stores it encrypted with Electron `safeStorage`.
+NVIDIA, and stores it encrypted with Electron `safeStorage`. Users can also open
+**Settings → Apex API Keys** on the bridge dashboard to add NVIDIA or OpenRouter
+keys, pull models, test one, and activate it for the workbench.
 
 Windows and macOS artifacts still require a matching host or CI runner for
 code signing and notarization. Linux artifacts are produced and smoke-tested on

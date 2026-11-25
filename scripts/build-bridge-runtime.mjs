@@ -20,7 +20,7 @@ const staticDir = path.join(root, 'apps', 'web', '.next', 'static');
 const publicDir = path.join(root, 'apps', 'web', 'public');
 const targetDir = path.join(root, 'vendor', 'bolt', 'resources', 'bridge');
 
-const SECRET_LIKE = /nvapi-[A-Za-z0-9_-]{20,}/;
+const SECRET_LIKE = /(?:nvapi-[A-Za-z0-9_-]{20,}|sk-or-[A-Za-z0-9_-]{20,})/;
 const SKIP_DIRS = new Set(['node_modules', '.cache']);
 const SKIP_EXTENSIONS = new Set([
   '.png', '.jpg', '.jpeg', '.gif', '.webp', '.ico', '.icns', '.woff', '.woff2',

@@ -380,6 +380,88 @@ button.wide { width: 100%; }
 .about-grid span { color: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; }
 .about-grid strong { font-size: 12px; }
 
+/* Apex API Keys — provider connection, pull, test, and activation. */
+.provider-manager .muted { margin-bottom: 16px; }
+.provider-mini-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 14px 0; }
+.provider-mini {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 4px 10px;
+  padding: 11px 12px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: rgba(2, 6, 23, 0.32);
+}
+.provider-mini > span { color: var(--muted); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; }
+.provider-mini code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; text-align: right; }
+.provider-mini small { grid-column: 1 / -1; color: var(--accent); font-size: 10px; }
+.active-provider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 0 16px;
+  padding: 10px 12px;
+  border: 1px solid rgba(52, 211, 153, 0.32);
+  border-radius: 11px;
+  background: rgba(52, 211, 153, 0.08);
+}
+.active-provider.compact { margin: 0 0 16px; }
+.active-provider span { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.07em; }
+.active-provider code { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
+.active-provider button { margin-left: auto; }
+.provider-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 16px; }
+.provider-tab {
+  display: grid;
+  gap: 3px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: rgba(2, 6, 23, 0.32);
+  color: var(--text);
+  text-align: left;
+}
+.provider-tab:hover { border-color: var(--primary); }
+.provider-tab.active { border-color: var(--primary); background: rgba(124, 108, 246, 0.16); }
+.provider-tab strong { font-size: 13px; }
+.provider-tab small { color: var(--muted); font-size: 10px; }
+.provider-status-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  font-size: 11px;
+}
+.provider-status-row > span { color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+.provider-status-row code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.provider-status-row a { margin-left: auto; color: var(--accent); text-decoration: none; white-space: nowrap; }
+.provider-manager form label { margin-top: 12px; }
+.provider-manager form .row { margin-top: 14px; }
+.model-section { margin-top: 22px; }
+.model-list { display: grid; gap: 8px; max-height: 520px; overflow: auto; padding-right: 4px; }
+.model-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 11px 12px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: rgba(2, 6, 23, 0.32);
+}
+.model-info { min-width: 0; display: grid; gap: 6px; }
+.model-info > code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
+.model-tags { display: flex; gap: 6px; flex-wrap: wrap; }
+.model-tags .tag.blocked { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tag.active { color: var(--accent); border-color: rgba(52, 211, 153, 0.5); background: rgba(52, 211, 153, 0.1); }
+.tag.tested { color: #bfdbfe; border-color: rgba(59, 130, 246, 0.45); background: rgba(59, 130, 246, 0.12); }
+.test-result { font-size: 10px; line-height: 1.4; }
+.model-actions { display: flex; gap: 7px; flex-shrink: 0; }
+.notice.warn { border-color: rgba(251, 113, 133, 0.4); background: rgba(251, 113, 133, 0.08); color: var(--danger); }
+
 .pill-link { color: var(--accent); text-decoration: none; }
 .pill-link:hover { border-color: var(--accent); }
 .plugin-grid, .docs-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin-top: 18px; }
@@ -538,5 +620,9 @@ button.wide { width: 100%; }
 @media (max-width: 620px) {
   .app-nav { grid-template-columns: 1fr; }
   .quick-grid { grid-template-columns: 1fr; }
+  .provider-mini-list, .provider-tabs { grid-template-columns: 1fr; }
+  .model-row { align-items: flex-start; flex-direction: column; }
+  .model-actions { width: 100%; }
+  .model-actions button { flex: 1; }
   .app-shell { width: 94vw; }
 }

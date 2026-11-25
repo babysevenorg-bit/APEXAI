@@ -267,7 +267,7 @@ export class LLMManager {
   getDefaultProvider(): BaseProvider {
     /*
      * Apex local patch: honor VITE_APEX_DEFAULT_PROVIDER so the vendored bolt
-     * workbench boots against the local NVIDIA bridge instead of OpenRouter.
+     * workbench boots against the local Apex bridge instead of OpenRouter.
      * Falls back to upstream behavior when the variable is absent.
      */
     const apexPreferred =

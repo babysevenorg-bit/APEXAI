@@ -102,9 +102,11 @@ describe('LLMManager', () => {
     }
   });
 
-  it('defaults to OpenRouter regardless of registration order', () => {
+  it('defaults to the Apex bridge provider regardless of registration order', () => {
     const manager = LLMManager.getInstance({});
-    expect(manager.getDefaultProvider().name).toBe('OpenRouter');
+
+    // Apex local builds route through the bundled bridge (docs/LOCAL_BOLT.md).
+    expect(manager.getDefaultProvider().name).toBe('OpenAILike');
   });
 
   it('getProvider returns the registered provider', () => {
