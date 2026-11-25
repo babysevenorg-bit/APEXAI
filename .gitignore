@@ -8,6 +8,7 @@ coverage
 .env.local
 .env.*.local
 .data
+vendor/bolt/resources/bridge/
 reference/
 *.log
 .DS_Store

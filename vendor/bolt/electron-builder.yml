@@ -16,6 +16,11 @@ asarUnpack:
   - build/client/**/*
   - build/server/**/*
   - electron-update.yml
+extraResources:
+  - from: resources/bridge
+    to: bridge
+    filter:
+      - "**/*"
 
 mac:
   icon: assets/icons/icon.icns

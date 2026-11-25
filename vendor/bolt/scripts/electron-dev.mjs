@@ -19,8 +19,10 @@ const __dirname = path.dirname(__filename);
 
 // Constants
 const REMIX_PORT = 5173;
+const BRIDGE_PORT = Number(process.env.APEX_BRIDGE_PORT ?? 3001);
 const CHECK_INTERVAL = 1000;
 const MAX_RETRIES = 30;
+const MAX_BRIDGE_RETRIES = 90;
 
 // Set environment variables
 process.env.NODE_ENV = 'development';
@@ -30,6 +32,7 @@ console.log('🔧 Environment:', process.env.NODE_ENV);
 
 let electronProcess = null;
 let remixProcess = null;
+let bridgeProcess = null;
 
 /**
  * Cleanup function to gracefully shutdown all processes
@@ -43,6 +46,10 @@ function cleanup() {
 
   if (remixProcess) {
     remixProcess.kill('SIGTERM');
+  }
+
+  if (bridgeProcess) {
+    bridgeProcess.kill('SIGTERM');
   }
 
   process.exit(0);
@@ -81,6 +88,72 @@ async function waitForServer(port, serverName) {
 }
 
 /**
+ * Check whether the Apex bridge is already answering health checks.
+ * @returns {Promise<boolean>}
+ */
+async function isBridgeHealthy() {
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 1500);
+
+    try {
+      const response = await fetch(`http://127.0.0.1:${BRIDGE_PORT}/api/health`, {
+        signal: controller.signal
+      });
+      return response.ok;
+    } finally {
+      clearTimeout(timeout);
+    }
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Start the Apex bridge unless one is already running.
+ * @returns {Promise<void>}
+ */
+async function startBridgeIfNeeded() {
+  if (await isBridgeHealthy()) {
+    console.log(`✅ Apex bridge already running on ${BRIDGE_PORT}`);
+    return;
+  }
+
+  console.log('🌉 Starting Apex bridge...');
+
+  const repoRoot = path.resolve(__dirname, '..', '..', '..');
+
+  bridgeProcess = spawn('pnpm', ['--filter', '@apex/web', 'dev'], {
+    cwd: repoRoot,
+    stdio: 'pipe',
+    env: {
+      ...process.env,
+      PORT: String(BRIDGE_PORT),
+      NODE_ENV: 'development'
+    }
+  });
+
+  bridgeProcess.stdout.on('data', (data) => {
+    console.log(`[Apex bridge] ${data.toString().trim()}`);
+  });
+
+  bridgeProcess.stderr.on('data', (data) => {
+    console.error(`[Apex bridge] ${data.toString().trim()}`);
+  });
+
+  for (let attempt = 0; attempt < MAX_BRIDGE_RETRIES; attempt += 1) {
+    if (await isBridgeHealthy()) {
+      console.log(`✅ Apex bridge started on ${BRIDGE_PORT}`);
+      return;
+    }
+
+    await new Promise((resolve) => setTimeout(resolve, CHECK_INTERVAL));
+  }
+
+  throw new Error(`Timeout waiting for Apex bridge on port ${BRIDGE_PORT}`);
+}
+
+/**
  * Build Electron dependencies
  * @returns {Promise<void>}
  */
@@ -116,7 +189,10 @@ async function startElectronDev() {
     console.log('📦 Building Electron dependencies...');
     await buildElectronDeps();
 
-    // 2. Start Remix development server
+    // 2. Start the Apex bridge unless one is already running
+    await startBridgeIfNeeded();
+
+    // 3. Start Remix development server
     console.log('🌐 Starting Remix development server...');
     remixProcess = spawn('pnpm', ['dev'], {
       stdio: 'pipe',
@@ -135,7 +211,7 @@ async function startElectronDev() {
     // Wait for Remix server to start
     await waitForServer(REMIX_PORT, 'Remix development server');
 
-    // 3. Start Electron application
+    // 4. Start Electron application
     console.log('⚡ Starting Electron application...');
 
     const electronPath = path.join(__dirname, '..', 'node_modules', '.bin', 'electron');

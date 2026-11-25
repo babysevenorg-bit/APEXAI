@@ -6,6 +6,7 @@ import log from 'electron-log';
 import path from 'node:path';
 import * as pkg from '../../package.json';
 import { setupAutoUpdater } from './utils/auto-update';
+import { startApexBridge } from './utils/apex-bridge';
 import { isDev, DEFAULT_PORT } from './utils/constants';
 import { initViteServer, viteServer } from './utils/vite-server';
 import { setupMenu } from './ui/menu';
@@ -72,6 +73,9 @@ declare global {
 (async () => {
   await app.whenReady();
   console.log('App is ready');
+
+  // Start the bundled Apex bridge before the workbench can issue model calls.
+  await startApexBridge();
 
   // Load any existing cookies from ElectronStore, set as cookie
   await initCookies();

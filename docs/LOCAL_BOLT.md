@@ -43,6 +43,8 @@ Open:
 
 Windows PowerShell equivalents are in `vendor/bolt/README.md`. Full platform matrix: `docs/PLATFORMS.md`.
 
+Packaged builds do not need these two terminals. `pnpm build:bridge` copies a Next.js standalone bridge into `vendor/bolt/resources/bridge/`, and the Electron app starts it automatically on `:3001` before the workbench loads. The first run asks for a free NVIDIA key and stores it encrypted with Electron `safeStorage`; the key is never returned to the renderer.
+
 ## Model defaults
 
 The workbench boots with:
@@ -101,6 +103,12 @@ These are contracts or legal notices, not product identity.
 | `app/components/chat/BaseChat.tsx` | intro shortcuts for Apex Settings, API & Keys, Plugins, and local docs |
 | `app/components/sidebar/Menu.client.tsx` | Apex navigation grid (settings, keys, models, plugins, docs) |
 | `app/components/chat/ModelSelector.tsx` | Apex-specific fallback with an “Open Apex settings” button |
+| `electron/main/utils/apex-bridge.ts` | auto-starts the bundled standalone bridge, verifies/stores the NVIDIA key encrypted, exposes status IPC, and shuts the bridge down on quit |
+| `electron/main/index.ts` | waits for the bridge before creating the workbench window |
+| `scripts/electron-dev.mjs` | starts the bridge automatically in Electron dev unless one is already healthy |
+| `electron-builder.yml` | ships the standalone bridge as an extra resource outside ASAR |
+| `apps/web/next.config.ts` | emits standalone Next.js output for the packaged bridge |
+| `scripts/build-bridge-runtime.mjs` | copies the standalone bridge into the Electron app and rejects secret-like strings |
 
 ## Verification
 

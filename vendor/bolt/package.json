@@ -1,12 +1,16 @@
 {
   "name": "apex-by-spyro-companies",
   "description": "Apex by Spyro Companies — local NVIDIA-powered hybrid AI app builder",
+  "homepage": "https://spyrocompanies.com/apex",
   "private": true,
   "license": "MIT",
   "sideEffects": false,
   "type": "module",
   "version": "1.0.4",
-  "author": "Spyro Companies",
+  "author": {
+    "name": "Spyro Companies",
+    "email": "support@spyrocompanies.com"
+  },
   "scripts": {
     "deploy": "pnpm run build && wrangler deploy",
     "build": "react-router build",

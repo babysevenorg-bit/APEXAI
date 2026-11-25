@@ -40,6 +40,29 @@ guaranteed there.
 
 ## Packaging
 
-Electron-builder configuration remains available in `vendor/bolt/` for future
-Windows/macOS/Linux installers. This phase focuses on the local development
-experience; installer signing/notarization and per-OS QA are not yet complete.
+The packaged app now includes both services:
+
+- `pnpm build:desktop:linux` builds a Linux AppImage and `.deb`.
+- `pnpm build:desktop:mac` builds a macOS DMG.
+- `pnpm build:desktop:win` builds a Windows NSIS installer.
+- `pnpm build:image` builds one Docker image exposing bridge `:3001` and workbench `:5173`.
+
+On startup, Electron launches the bundled Next.js standalone bridge, waits for
+`/api/health`, and then opens the workbench. If no `NVIDIA_API_KEY` environment
+variable is present, the app asks once for a free NVIDIA key, verifies it with
+NVIDIA, and stores it encrypted with Electron `safeStorage`.
+
+Windows and macOS artifacts still require a matching host or CI runner for
+code signing and notarization. Linux artifacts are produced and smoke-tested on
+this Pop!_OS host.
+
+Verified here:
+
+- `vendor/bolt/dist/apex-by-spyro-companies-1.0.4-linux-x86_64.AppImage`
+- `vendor/bolt/dist/apex-by-spyro-companies-1.0.4-linux-amd64.deb`
+- Docker image `apex-by-spyro-companies:latest`
+
+Smoke checks confirmed that both installers auto-start the bundled bridge and
+answer `/api/health`, the Docker image serves the bridge and workbench in one
+container, and the workbench returns HTTP 200 with the Apex title. Smoke tests
+use a dummy key only; no real NVIDIA key is baked into any artifact.

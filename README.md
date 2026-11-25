@@ -30,6 +30,7 @@ See `THIRD_PARTY_NOTICES.md` for exact boundaries.
 - A verification stage checks generated files and records a build trace.
 - An Apex-branded workbench inside the Apex UI: file tree, editable code view, static preview, diff review, exact-match patching, and action timeline.
 - The **full Apex-branded frontend** runs locally at `http://localhost:5173` from `vendor/bolt/`, using Apex as an OpenAI-compatible NVIDIA bridge. See `docs/LOCAL_BOLT.md`.
+- Packaged desktop apps and the Docker image include a standalone Apex bridge that auto-starts on `:3001`. Desktop installs ask once for a free NVIDIA key and store it encrypted with Electron `safeStorage`.
 - Generation through the bridge was verified end to end with the free `poolside/laguna-xs-2.1` model: files were edited, install/lint/build ran in the WebContainer, and the preview rendered the generated landing page.
 - Apex core now exposes dyad-inspired snapshots/rollback and a chef-inspired view/edit/verify tool loop through `packages/hybrid`, `/api/hybrid`, and a Workbench **Hybrid** tab.
 
@@ -74,6 +75,24 @@ pnpm typecheck   # Typecheck every workspace package
 
 cd vendor/bolt && pnpm dev   # Start the full Apex workbench (port 5173)
 ```
+
+## Build artifacts
+
+```bash
+pnpm build:bridge           # Production core + standalone bridge copied into vendor/bolt
+pnpm build:desktop:linux    # Linux AppImage and .deb installers
+pnpm build:desktop:mac      # macOS DMG (build on macOS for signing/notarization)
+pnpm build:desktop:win      # Windows NSIS installer
+pnpm build:image            # Single Docker image with bridge :3001 and workbench :5173
+```
+
+For Docker Compose, set `NVIDIA_API_KEY` and `APP_KEY_SECRET` in the environment, then run:
+
+```bash
+docker compose -f docker-compose.full.yml up --build
+```
+
+Never bake a real NVIDIA key into an image or installer. The desktop app collects it on first run; Docker reads it from the runtime environment.
 
 ## Repository structure
 
