@@ -585,11 +585,19 @@ function safeExpoEnvironment(): NodeJS.ProcessEnv {
 
 function runExpoDeviceCommand(session: ExpoDeviceSession, command: string[], cwd: string) {
   return new Promise<number>((resolve) => {
-    const child = spawn(command[0], command.slice(1), {
-      cwd,
-      env: safeExpoEnvironment(),
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
+    let child: ChildProcess;
+
+    try {
+      child = spawn(command[0], command.slice(1), {
+        cwd,
+        env: safeExpoEnvironment(),
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+    } catch (error) {
+      appendExpoDeviceLog(session, `\n${error instanceof Error ? error.message : String(error)}\n`);
+      resolve(1);
+      return;
+    }
 
     session.processes.push(child);
 
@@ -747,7 +755,16 @@ async function startExpoDevice(files: Record<string, unknown>): Promise<ExpoDevi
     session.error = startCode === 0
       ? 'Expo exited before printing a scannable device URL.'
       : 'Expo failed to start. Check Apex Terminal output.';
-  })();
+  })().catch((error: unknown) => {
+    if (expoDeviceSession !== session) {
+      return;
+    }
+
+    const message = error instanceof Error ? error.message : String(error);
+    session.phase = 'error';
+    session.error = message;
+    appendExpoDeviceLog(session, `\n${message}\n`);
+  });
 
   return expoDevicePublicStatus(session);
 }
