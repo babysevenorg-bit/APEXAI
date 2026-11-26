@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { executeTextUtility, getPluginToolName, getPluginTools } from './adapters';
+import {
+  executeTextUtility,
+  getPluginToolName,
+  getPluginTools,
+  isSupportedAdapter,
+  parseSpiderScanInput,
+} from './adapters';
+import { SPIDER_BUILTIN_MANIFEST, SPIDER_PLUGIN_ID } from './spider';
 
 const plugin = {
   id: 'apex.text-utilities',
@@ -42,5 +49,36 @@ describe('reviewed text utility plugin adapter', () => {
       text: 'b\na',
     });
     expect(() => executeTextUtility('count', { text: 'x', unexpected: true })).toThrow();
+  });
+});
+
+describe('built-in Spider adapter', () => {
+  const spider = {
+    id: SPIDER_PLUGIN_ID,
+    adapter: 'spider' as const,
+    tools: ['scan'] as Array<'scan'>,
+  };
+
+  it('only accepts the first-party Spider manifest as a supported spider adapter', () => {
+    expect(isSupportedAdapter(SPIDER_BUILTIN_MANIFEST)).toBe(true);
+    expect(isSupportedAdapter({ ...SPIDER_BUILTIN_MANIFEST, id: 'marketplace.fake-spider' })).toBe(false);
+  });
+
+  it('exposes a schema-only scan tool without a server-side execute handler', () => {
+    const tools = getPluginTools([spider]);
+    const toolName = getPluginToolName(spider.id, 'scan');
+
+    expect(Object.keys(tools)).toEqual([toolName]);
+    expect(tools[toolName].execute).toBeUndefined();
+  });
+
+  it('honors the per-tool disabled list for Spider', () => {
+    expect(Object.keys(getPluginTools([spider], [getPluginToolName(spider.id, 'scan')]))).toEqual([]);
+  });
+
+  it('validates the inert scan input', () => {
+    expect(parseSpiderScanInput(undefined)).toEqual({});
+    expect(parseSpiderScanInput({ focus: 'auth' })).toEqual({ focus: 'auth' });
+    expect(() => parseSpiderScanInput({ focus: 'arbitrary-domain' })).toThrow();
   });
 });

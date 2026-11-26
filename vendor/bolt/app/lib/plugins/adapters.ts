@@ -1,7 +1,11 @@
 import { jsonSchema, tool, type JSONSchema7, type ToolSet } from 'ai';
 import { z } from 'zod';
+import type { PluginManifest } from './schema';
+import { SPIDER_PLUGIN_ID } from './spider';
 
 export const TEXT_UTILITIES_PLUGIN_ID = 'apex.text-utilities';
+
+type PluginToolId = PluginManifest['tools'][number];
 
 const schemas = {
   count: {
@@ -22,6 +26,13 @@ const schemas = {
     required: ['text', 'operation'],
     additionalProperties: false,
   },
+  scan: {
+    type: 'object',
+    properties: {
+      focus: { type: 'string', enum: ['all', 'auth', 'database', 'secrets', 'headers'] },
+    },
+    additionalProperties: false,
+  },
 } satisfies Record<string, JSONSchema7>;
 
 const inputSchemas = {
@@ -32,6 +43,7 @@ const inputSchemas = {
       operation: z.enum(['trim', 'uppercase', 'lowercase', 'sort-lines', 'unique-lines']),
     })
     .strict(),
+  scan: z.object({ focus: z.enum(['all', 'auth', 'database', 'secrets', 'headers']).optional() }).strict(),
 };
 
 function countText(text: string, includeSpaces: boolean) {
@@ -64,9 +76,13 @@ function transformText(text: string, operation: string): string {
   }
 }
 
-export type EnabledPluginAdapter = { id: string; adapter: 'text-utils'; tools: Array<'count' | 'transform'> };
+export type EnabledPluginAdapter = {
+  id: string;
+  adapter: PluginManifest['contribution']['adapter'];
+  tools: PluginToolId[];
+};
 
-export function getPluginToolName(pluginId: string, toolId: 'count' | 'transform'): string {
+export function getPluginToolName(pluginId: string, toolId: PluginToolId): string {
   let hash = 0xcbf29ce484222325n;
 
   for (const character of pluginId) {
@@ -81,7 +97,7 @@ export function getPluginTools(plugins: EnabledPluginAdapter[], disabledTools: s
   const tools: ToolSet = {};
 
   for (const plugin of plugins) {
-    if (plugin.adapter !== 'text-utils') {
+    if (plugin.adapter !== 'text-utils' && !(plugin.adapter === 'spider' && plugin.id === SPIDER_PLUGIN_ID)) {
       continue;
     }
 
@@ -102,6 +118,12 @@ export function getPluginTools(plugins: EnabledPluginAdapter[], disabledTools: s
           description: 'Transform text provided by the user using a selected deterministic text operation.',
           inputSchema: jsonSchema(schemas.transform),
         });
+      } else if (toolId === 'scan' && plugin.id === SPIDER_PLUGIN_ID) {
+        tools[name] = tool({
+          description:
+            'Run the built-in Apex Spider passive security review on the active project and its local preview. Returns a Markdown report path and findings summary.',
+          inputSchema: jsonSchema(schemas.scan),
+        });
       }
     }
   }
@@ -120,6 +142,10 @@ export function executeTextUtility(toolId: 'count' | 'transform', input: unknown
   return { text: transformText(parsed.text, parsed.operation) };
 }
 
+export function parseSpiderScanInput(input: unknown) {
+  return inputSchemas.scan.parse(input ?? {});
+}
+
 export function getPluginToolDescriptions(plugins: EnabledPluginAdapter[]) {
   return Object.fromEntries(
     plugins.flatMap((plugin) =>
@@ -130,7 +156,9 @@ export function getPluginToolDescriptions(plugins: EnabledPluginAdapter[]) {
           description:
             toolId === 'count'
               ? 'Count characters, words, and lines in supplied text.'
-              : 'Apply a deterministic transformation to supplied text.',
+              : toolId === 'transform'
+                ? 'Apply a deterministic transformation to supplied text.'
+                : 'Run Apex Spider passive security review on the active project and local preview.',
         },
       ]),
     ),
@@ -138,5 +166,8 @@ export function getPluginToolDescriptions(plugins: EnabledPluginAdapter[]) {
 }
 
 export function isSupportedAdapter(manifest: { id: string; contribution: { adapter: string } }) {
-  return manifest.contribution.adapter === 'text-utils';
+  return (
+    manifest.contribution.adapter === 'text-utils' ||
+    (manifest.contribution.adapter === 'spider' && manifest.id === SPIDER_PLUGIN_ID)
+  );
 }

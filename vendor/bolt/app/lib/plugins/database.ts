@@ -4,7 +4,7 @@ const DATABASE_VERSION = 1;
 export type InstalledPlugin = {
   id: string;
   manifest: unknown;
-  source: 'marketplace' | 'local';
+  source: 'marketplace' | 'local' | 'built-in';
   sourceCommit?: string;
   manifestSha256: string;
   packageSha256: string;

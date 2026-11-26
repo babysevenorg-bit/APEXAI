@@ -18,12 +18,16 @@ import { ColorSchemeDialog } from '~/components/ui/ColorSchemeDialog';
 import { IconButton } from '~/components/ui/IconButton';
 import { ExpoQrModal } from '~/components/workbench/ExpoQrModal';
 import type { ElementInfo } from '~/components/workbench/Inspector';
+import { SpiderPanel } from '~/components/workbench/SpiderPanel';
+import { SPIDER_PLUGIN_ID } from '~/lib/plugins/spider';
 import { isGitHubConnected } from '~/lib/stores/githubConnection';
 import { isGitLabConnected } from '~/lib/stores/gitlabConnection';
 import { useMCPStore, type ConnectorId } from '~/lib/stores/mcp';
 import { netlifyConnection } from '~/lib/stores/netlify';
+import { usePluginStore } from '~/lib/stores/plugins';
 import { expoUrlAtom } from '~/lib/stores/qrCodeStore';
 import { LOCAL_PROVIDERS } from '~/lib/stores/settings';
+import { useSpiderStore } from '~/lib/stores/spider';
 import {
   checkSupabaseServerCredential,
   supabaseConnection,
@@ -97,6 +101,11 @@ export const ChatBox: React.FC<ChatBoxProps> = (props) => {
   const vercelConnected = !!useStore(vercelConnection).user;
   const netlifyConnected = !!useStore(netlifyConnection).user;
   const expoUrl = useStore(expoUrlAtom);
+
+  const spiderEnabled = usePluginStore((state) =>
+    state.plugins.some((plugin) => plugin.id === SPIDER_PLUGIN_ID && plugin.enabled),
+  );
+
   const browserUseCloudAvailable = serverTools['browser-use-cloud']?.status === 'available';
 
   const connectors = (
@@ -522,8 +531,14 @@ export const ChatBox: React.FC<ChatBoxProps> = (props) => {
           {expoUrl && (
             <IconButton icon="i-ph:qr-code" onClick={() => props.setQrModalOpen(true)} title="Show Expo Go QR" />
           )}
+          <IconButton
+            icon="i-ph:shield-check"
+            onClick={() => useSpiderStore.getState().openPanel()}
+            title={spiderEnabled ? 'Apex Spider — security scan' : 'Apex Spider — activate in Extensions'}
+          />
 
           <ExpoQrModal open={props.qrModalOpen} onClose={() => props.setQrModalOpen(false)} />
+          <SpiderPanel />
         </div>
       </div>
     </div>

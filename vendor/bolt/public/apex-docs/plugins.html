@@ -29,8 +29,9 @@
     <div class="kicker">EXTENSIONS</div>
     <h1>Extend the workbench.</h1>
     <p class="intro">This local catalog describes reviewed declarative plugins that can be installed into Apex. Installation state stays in this browser profile.</p>
-    <section><h2>Current catalog</h2><p>Text Utilities is the pilot plugin. It adds deterministic text transformations without executing arbitrary code.</p></section>
-<section><h2>Trust model</h2><p>Plugins must be declarative, pinned, and reviewed. Apex does not run untrusted plugin executables.</p></section>
+    <section><h2>Current catalog</h2><p>Text Utilities is the pilot plugin. It adds deterministic text transformations without executing arbitrary code. Spider is Apex's built-in security extension: activate it in Extensions → Plugins, then run a passive review of the active project and its local preview from Extensions → Spider or the chat toolbar.</p></section>
+<section><h2>Spider scope</h2><p>Spider reads project source, checks local preview headers, and uses inert reflection markers only. It writes <code>SPIDER_REPORT.md</code> into the project with all secret-looking values masked, and can hand findings back to Apex for fixes. It never scans arbitrary websites, exploits findings, attacks credentials, or changes data.</p></section>
+<section><h2>Trust model</h2><p>Plugins must be declarative, pinned, and reviewed. Apex does not run untrusted plugin executables, and marketplace plugins cannot request file, network, or credential capabilities. Spider is a first-party adapter with the same enable/disable and per-tool permission controls as other extensions.</p></section>
     <footer>Apex by Spyro Companies · Windows · macOS · Linux · Local-first</footer>
   </main>
   <script>

@@ -28,10 +28,17 @@ import {
   type AnyPart,
 } from '~/lib/persistence/messageMigration';
 import { chatId } from '~/lib/persistence/useChatHistory';
-import { executeTextUtility, getPluginToolName, isSupportedAdapter } from '~/lib/plugins/adapters';
+import {
+  executeTextUtility,
+  getPluginToolName,
+  isSupportedAdapter,
+  parseSpiderScanInput,
+} from '~/lib/plugins/adapters';
 import { pluginDatabase } from '~/lib/plugins/database';
 import type { PluginManifest } from '~/lib/plugins/schema';
 import { pluginManifestSchema } from '~/lib/plugins/schema';
+import { SPIDER_PLUGIN_ID } from '~/lib/plugins/spider';
+import { APEX_SPIDER_SEND_TO_APEX_EVENT, type ApexSpiderSendDetail } from '~/lib/plugins/spiderEvents';
 import { isExpoProjectFiles, projectFilesForExpo, startExpoDeviceQr } from '~/lib/runtime/expoDeviceQr';
 import {
   APEX_EXPO_DEVICE_QR_TOOL,
@@ -44,6 +51,7 @@ import { logStore } from '~/lib/stores/logs';
 import { useMCPStore } from '~/lib/stores/mcp';
 import { usePluginStore } from '~/lib/stores/plugins';
 import { expoUrlAtom } from '~/lib/stores/qrCodeStore';
+import { useSpiderStore } from '~/lib/stores/spider';
 import { streamingState } from '~/lib/stores/streaming';
 import { supabaseConnection } from '~/lib/stores/supabase';
 import { clearTerminalContext, terminalContextAttachments } from '~/lib/stores/terminalContext';
@@ -505,7 +513,7 @@ export const ChatImpl = memo(
 
           void pluginDatabase
             .getAll()
-            .then((installedPlugins) => {
+            .then(async (installedPlugins) => {
               for (const installed of installedPlugins) {
                 if (!installed.enabled) {
                   continue;
@@ -524,10 +532,37 @@ export const ChatImpl = memo(
                   continue;
                 }
 
-                const result = executeTextUtility(toolId, input);
-                addToolOutput({ tool, toolCallId, output: result });
+                if (manifest.id === SPIDER_PLUGIN_ID && toolId === 'scan') {
+                  const { focus } = parseSpiderScanInput(input);
+                  const report = await useSpiderStore.getState().run(focus ?? 'all');
 
-                return;
+                  if (!report) {
+                    throw new Error(useSpiderStore.getState().error ?? 'Spider could not finish the scan.');
+                  }
+
+                  addToolOutput({
+                    tool,
+                    toolCallId,
+                    output: {
+                      reportPath: report.reportPath,
+                      findings: report.summary.findings,
+                      bySeverity: report.summary.bySeverity,
+                      scannedFiles: report.summary.scannedFiles,
+                      previewProbes: report.summary.probeRequests,
+                      message:
+                        'Apex Spider wrote SPIDER_REPORT.md into the active project. Review it before making fixes.',
+                    },
+                  });
+
+                  return;
+                }
+
+                if (toolId !== 'scan') {
+                  const result = executeTextUtility(toolId, input);
+                  addToolOutput({ tool, toolCallId, output: result });
+
+                  return;
+                }
               }
 
               addToolOutput({
@@ -1040,6 +1075,33 @@ export const ChatImpl = memo(
 
       return parts;
     };
+
+    useEffect(() => {
+      const handleSpiderHandoff = (event: Event) => {
+        const detail = (event as CustomEvent<ApexSpiderSendDetail>).detail;
+
+        if (!detail?.prompt) {
+          return;
+        }
+
+        setChatMode('build');
+        setAgentMode(true);
+        setSecureCookie('agentMode', 'true', { expires: 30 });
+        setInput('');
+        useSpiderStore.getState().closePanel();
+
+        void sendChatMessage({
+          id: `${Date.now()}-spider`,
+          role: 'user',
+          content: detail.prompt,
+          parts: [{ type: 'text', text: detail.prompt }] as AnyPart[],
+        } as any);
+      };
+
+      window.addEventListener(APEX_SPIDER_SEND_TO_APEX_EVENT, handleSpiderHandoff);
+
+      return () => window.removeEventListener(APEX_SPIDER_SEND_TO_APEX_EVENT, handleSpiderHandoff);
+    }, [sendChatMessage]);
 
     /*
      * v5 removed the Attachment type and the experimental_attachments option.

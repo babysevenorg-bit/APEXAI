@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { compareVersions, pluginCatalogSchema, pluginManifestSchema } from './schema';
+import { SPIDER_BUILTIN_MANIFEST } from './spider';
 
 const manifest = {
   schemaVersion: 1,
@@ -19,6 +20,16 @@ const manifest = {
 describe('plugin marketplace schemas', () => {
   it('accepts the built-in declarative adapter manifest', () => {
     expect(pluginManifestSchema.parse(manifest).id).toBe('apex.text-utilities');
+  });
+
+  it('accepts the first-party Spider manifest without capabilities', () => {
+    const parsed = pluginManifestSchema.parse(SPIDER_BUILTIN_MANIFEST);
+
+    expect(parsed.id).toBe('apex.spider');
+    expect(parsed.category).toBe('Security');
+    expect(parsed.contribution.adapter).toBe('spider');
+    expect(parsed.tools).toEqual(['scan']);
+    expect(parsed.capabilities).toEqual([]);
   });
 
   it('rejects executable contributions and requested capabilities', () => {

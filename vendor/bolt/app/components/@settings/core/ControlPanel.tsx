@@ -21,6 +21,7 @@ import ProfileTab from '~/components/@settings/tabs/profile/ProfileTab';
 import CloudProvidersTab from '~/components/@settings/tabs/providers/cloud/CloudProvidersTab';
 import LocalProvidersTab from '~/components/@settings/tabs/providers/local/LocalProvidersTab';
 import SettingsTab from '~/components/@settings/tabs/settings/SettingsTab';
+import SpiderTab from '~/components/@settings/tabs/spider/SpiderTab';
 import SupabaseTab from '~/components/@settings/tabs/supabase/SupabaseTab';
 import VercelTab from '~/components/@settings/tabs/vercel/VercelTab';
 import { DialogTitle } from '~/components/ui/Dialog';
@@ -53,7 +54,7 @@ const NAV_GROUPS: { label: string; tabs: TabType[] }[] = [
   { label: 'Workspace', tabs: ['features', 'data', 'event-logs'] },
   { label: 'AI Providers', tabs: ['cloud-providers', 'local-providers'] },
   { label: 'Integrations', tabs: ['connectors', 'mcp'] },
-  { label: 'Extensions', tabs: ['plugins'] },
+  { label: 'Extensions', tabs: ['plugins', 'spider'] },
 ];
 
 export const ControlPanel = ({ open, onClose, initialTab }: ControlPanelProps) => {
@@ -167,6 +168,8 @@ export const ControlPanel = ({ open, onClose, initialTab }: ControlPanelProps) =
         return <McpTab />;
       case 'plugins':
         return <PluginTab />;
+      case 'spider':
+        return <SpiderTab />;
 
       default:
         return null;

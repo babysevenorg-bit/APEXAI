@@ -175,11 +175,11 @@ export const chatRequestSchema = z
       .array(
         z.object({
           id: z.string().regex(/^[a-z0-9-]{1,49}\.[a-z0-9-]{1,49}$/),
-          adapter: z.literal('text-utils'),
+          adapter: z.enum(['text-utils', 'spider']),
           tools: z
-            .array(z.enum(['count', 'transform']))
+            .array(z.enum(['count', 'transform', 'scan']))
             .min(1)
-            .max(2),
+            .max(3),
         }),
       )
       .max(20)

@@ -7,6 +7,7 @@ import {
   type PluginLog,
 } from '~/lib/plugins/database';
 import { pluginManifestSchema } from '~/lib/plugins/schema';
+import { SPIDER_BUILTIN_MANIFEST, SPIDER_PLUGIN_ID } from '~/lib/plugins/spider';
 
 type PluginStore = {
   plugins: InstalledPlugin[];
@@ -69,6 +70,43 @@ export function configurationForInstall(
   return configuration;
 }
 
+async function ensureBuiltinPlugins(records: InstalledPlugin[]): Promise<InstalledPlugin[]> {
+  if (records.some((record) => record.id === SPIDER_PLUGIN_ID)) {
+    return records;
+  }
+
+  const record: InstalledPlugin = {
+    id: SPIDER_PLUGIN_ID,
+    manifest: SPIDER_BUILTIN_MANIFEST,
+    source: 'built-in',
+    manifestSha256: '0'.repeat(64),
+    packageSha256: '0'.repeat(64),
+    packageBytes: new ArrayBuffer(0),
+    enabled: false,
+    installedAt: new Date().toISOString(),
+    configuration: configurationForInstall(SPIDER_BUILTIN_MANIFEST),
+  };
+
+  await pluginDatabase.putWithLog(record, {
+    id: crypto.randomUUID(),
+    pluginId: SPIDER_PLUGIN_ID,
+    time: new Date().toISOString(),
+    level: 'info',
+    message: 'Built-in Spider extension installed.',
+  });
+
+  return [...records, record];
+}
+
+async function loadValidPlugins(): Promise<InstalledPlugin[]> {
+  const records = await ensureBuiltinPlugins(await pluginDatabase.getAll());
+
+  return records.flatMap((record) => {
+    const checked = validateInstalled(record);
+    return checked ? [checked] : [];
+  });
+}
+
 export const usePluginStore = create<PluginStore>((set, get) => ({
   plugins: [],
   logs: {},
@@ -81,27 +119,13 @@ export const usePluginStore = create<PluginStore>((set, get) => ({
     }
 
     try {
-      const records = await pluginDatabase.getAll();
-
-      const valid = records.flatMap((record) => {
-        const checked = validateInstalled(record);
-        return checked ? [checked] : [];
-      });
-
-      set({ plugins: valid, initialized: true, error: null });
+      set({ plugins: await loadValidPlugins(), initialized: true, error: null });
     } catch (error) {
       set({ initialized: true, error: safeError(error) });
     }
   },
   refresh: async () => {
-    const records = await pluginDatabase.getAll();
-
-    const valid = records.flatMap((record) => {
-      const checked = validateInstalled(record);
-      return checked ? [checked] : [];
-    });
-
-    set({ plugins: valid, error: null });
+    set({ plugins: await loadValidPlugins(), error: null });
   },
   install: async (input) => {
     set({ busy: true, error: null });
@@ -206,6 +230,10 @@ export const usePluginStore = create<PluginStore>((set, get) => ({
     set({ busy: true, error: null });
 
     try {
+      if (id === SPIDER_PLUGIN_ID) {
+        throw new Error('Spider is a built-in Apex extension. Disable it instead of uninstalling it.');
+      }
+
       const plugin = await pluginDatabase.get(id);
 
       if (!plugin) {
@@ -228,6 +256,10 @@ export const usePluginStore = create<PluginStore>((set, get) => ({
     }
   },
   rollback: async (id) => {
+    if (id === SPIDER_PLUGIN_ID) {
+      throw new Error('Spider is a built-in Apex extension and has no marketplace rollback.');
+    }
+
     const plugin = await pluginDatabase.get(id);
 
     if (!plugin?.previous) {

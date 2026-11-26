@@ -14,6 +14,7 @@ import {
   Wrench,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { openApexSettings } from '~/lib/apex-navigation';
 import { getPluginToolName } from '~/lib/plugins/adapters';
 import type { MarketplaceSnapshot, MarketplacePlugin } from '~/lib/plugins/marketplace';
 import { pluginCategorySchema, pluginManifestSchema, type PluginManifest } from '~/lib/plugins/schema';
@@ -26,6 +27,7 @@ import {
   loadMarketplace,
   getPluginUpdates,
 } from '~/lib/plugins/service';
+import { SPIDER_PLUGIN_ID } from '~/lib/plugins/spider';
 import { usePluginStore } from '~/lib/stores/plugins';
 import { classNames } from '~/utils/classNames';
 
@@ -377,6 +379,9 @@ export default function PluginTab() {
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={() => openApexSettings('spider')} className={primaryButtonClass}>
+                <ShieldCheck className="h-4 w-4" /> Open Spider
+              </button>
               <button
                 type="button"
                 onClick={() => void refreshCatalog()}
@@ -703,6 +708,8 @@ function PluginDetails({
     ? [manifest.version, (installed.previous.manifest as PluginManifest).version]
     : [manifest.version];
 
+  const isBuiltInSpider = manifest.id === SPIDER_PLUGIN_ID;
+
   return (
     <div className="space-y-5">
       <button
@@ -738,9 +745,15 @@ function PluginDetails({
                 className="h-4 w-4 accent-purple-500"
               />
             </label>
-            <button type="button" onClick={onUninstall} disabled={busy} className={buttonClass}>
-              <Trash2 className="h-4 w-4" /> Uninstall
-            </button>
+            {isBuiltInSpider ? (
+              <button type="button" onClick={() => openApexSettings('spider')} className={buttonClass}>
+                <ShieldCheck className="h-4 w-4" /> Open Spider
+              </button>
+            ) : (
+              <button type="button" onClick={onUninstall} disabled={busy} className={buttonClass}>
+                <Trash2 className="h-4 w-4" /> Uninstall
+              </button>
+            )}
           </div>
         )}
       </header>
@@ -777,9 +790,11 @@ function PluginDetails({
             </div>
             {installed && (
               <p className="text-xs text-bolt-elements-textTertiary">
-                {installed.source === 'marketplace'
-                  ? `Marketplace · commit ${installed.sourceCommit?.slice(0, 8)}`
-                  : 'Imported local package · source not verified'}
+                {isBuiltInSpider
+                  ? 'Built-in Apex extension · reviewed locally'
+                  : installed.source === 'marketplace'
+                    ? `Marketplace · commit ${installed.sourceCommit?.slice(0, 8)}`
+                    : 'Imported local package · source not verified'}
               </p>
             )}
           </div>
@@ -889,8 +904,9 @@ function PluginDetails({
             <h3 className="font-semibold">Permissions</h3>
           </div>
           <p className="mt-3 text-sm text-bolt-elements-textSecondary">
-            This reviewed adapter requests no network, project-file, credential, or storage access. Its tools only
-            process text arguments supplied by the model.
+            {isBuiltInSpider
+              ? 'Spider is a reviewed first-party adapter. It reads the active Apex project and sends inert GET probes only to the active local preview. Reports mask secret-looking values before they reach the UI, model, or Markdown file. It cannot scan arbitrary websites or modify project files except SPIDER_REPORT.md.'
+              : 'This reviewed adapter requests no network, project-file, credential, or storage access. Its tools only process text arguments supplied by the model.'}
           </p>
           <p className="mt-3 text-xs text-bolt-elements-textTertiary">Declared capabilities: none</p>
         </section>

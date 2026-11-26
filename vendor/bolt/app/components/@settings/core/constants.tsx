@@ -11,6 +11,7 @@ import {
   List,
   Plug,
   Blocks,
+  ShieldCheck,
 } from 'lucide-react';
 import type { TabType } from './types';
 
@@ -68,6 +69,7 @@ export const TAB_ICONS: Record<TabType, React.ComponentType<{ className?: string
   'event-logs': List,
   mcp: Wrench,
   plugins: Blocks,
+  spider: ShieldCheck,
 };
 
 export const TAB_LABELS: Record<TabType, string> = {
@@ -87,6 +89,7 @@ export const TAB_LABELS: Record<TabType, string> = {
   'event-logs': 'Event Logs',
   mcp: 'MCP Servers',
   plugins: 'Plugins',
+  spider: 'Spider',
 };
 
 export const TAB_DESCRIPTIONS: Record<TabType, string> = {
@@ -106,6 +109,7 @@ export const TAB_DESCRIPTIONS: Record<TabType, string> = {
   'event-logs': 'View system events and logs',
   mcp: 'Configure MCP (Model Context Protocol) servers',
   plugins: 'Discover, install, and manage plugins',
+  spider: 'Run Apex Spider, the built-in project security scanner',
 };
 
 export const DEFAULT_TAB_CONFIG = [
@@ -120,13 +124,14 @@ export const DEFAULT_TAB_CONFIG = [
   { id: 'event-logs', visible: true, window: 'user' as const, order: 7 },
   { id: 'mcp', visible: true, window: 'user' as const, order: 8 },
   { id: 'plugins', visible: true, window: 'user' as const, order: 9 },
+  { id: 'spider', visible: true, window: 'user' as const, order: 10 },
 
   // Legacy individual connector tabs (hidden by default, kept for backward compatibility)
-  { id: 'github', visible: false, window: 'user' as const, order: 10 },
-  { id: 'gitlab', visible: false, window: 'user' as const, order: 11 },
-  { id: 'netlify', visible: false, window: 'user' as const, order: 12 },
-  { id: 'vercel', visible: false, window: 'user' as const, order: 13 },
-  { id: 'supabase', visible: false, window: 'user' as const, order: 14 },
+  { id: 'github', visible: false, window: 'user' as const, order: 11 },
+  { id: 'gitlab', visible: false, window: 'user' as const, order: 12 },
+  { id: 'netlify', visible: false, window: 'user' as const, order: 13 },
+  { id: 'vercel', visible: false, window: 'user' as const, order: 14 },
+  { id: 'supabase', visible: false, window: 'user' as const, order: 15 },
 
   // User Window Tabs (In dropdown, initially hidden)
 ];
