@@ -9,6 +9,7 @@ export type TabType =
   | 'notifications'
   | 'features'
   | 'data'
+  | 'local-database'
   | 'cloud-providers'
   | 'local-providers'
   | 'connectors'
@@ -76,6 +77,7 @@ export const TAB_LABELS: Record<TabType, string> = {
   notifications: 'Notifications',
   features: 'Features',
   data: 'Data Management',
+  'local-database': 'Local Database',
   'cloud-providers': 'Cloud Providers',
   'local-providers': 'Local Providers',
   connectors: 'Connectors',

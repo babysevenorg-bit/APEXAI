@@ -28,10 +28,13 @@ describe('localDatabaseKit', () => {
       APEX_DATABASE_SEED,
       'db/README.md',
       '.env.example',
+      '.gitignore',
       'package.json',
     ]);
     expect(first.addedDependencies).toEqual(['@electric-sql/pglite', '@electric-sql/pglite-tools']);
     expect(first.addedScripts).toEqual(['apex:db']);
+    expect(first.addedGitignoreEntries).toEqual(['.apex-db/']);
+    expect(first.writes.find((write) => write.path.endsWith('.gitignore'))?.content).toContain('.apex-db/');
     expect(first.writes.every((write) => typeof write.content === 'string')).toBe(true);
 
     const server = first.writes.find((write) => write.path.endsWith('server/apex-db.mjs'))!.content;
@@ -105,6 +108,23 @@ describe('localDatabaseKit', () => {
 
     expect(nextPlan.addedDependencies).toEqual([]);
     expect(nextPlan.addedScripts).toEqual([]);
+  });
+
+  it('adds the local database runtime folder to an existing .gitignore once', () => {
+    const files = projectFile('.gitignore', 'node_modules\ndist\n');
+    const plan = planLocalDatabaseKit(files);
+    const gitignore = plan.writes.find((write) => write.path.endsWith('.gitignore'))!;
+
+    expect(gitignore.content).toContain('node_modules');
+    expect(gitignore.content).toContain('dist');
+    expect(gitignore.content).toContain('.apex-db/');
+    expect(plan.addedGitignoreEntries).toEqual(['.apex-db/']);
+
+    const nextPlan = planLocalDatabaseKit({ ...files, [gitignore.path]: { type: 'file', content: gitignore.content } });
+
+    expect(nextPlan.addedGitignoreEntries).toEqual([]);
+    expect(nextPlan.preserved).toContain('.gitignore');
+    expect(nextPlan.writes.some((write) => write.path.endsWith('.gitignore'))).toBe(false);
   });
 
   it('generates syntactically valid server and client modules', () => {

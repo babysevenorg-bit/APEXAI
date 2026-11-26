@@ -58,6 +58,7 @@ export const TAB_ICONS: Record<TabType, React.ComponentType<{ className?: string
   notifications: Bell,
   features: Star,
   data: Database,
+  'local-database': Database,
   'cloud-providers': Cloud,
   'local-providers': Laptop,
   connectors: Plug,
@@ -78,6 +79,7 @@ export const TAB_LABELS: Record<TabType, string> = {
   notifications: 'Notifications',
   features: 'Features',
   data: 'Data Management',
+  'local-database': 'Local Database',
   'cloud-providers': 'Cloud Providers',
   'local-providers': 'Local Providers',
   connectors: 'Connectors',
@@ -98,6 +100,7 @@ export const TAB_DESCRIPTIONS: Record<TabType, string> = {
   notifications: 'View and manage your notifications',
   features: 'Explore new and upcoming features',
   data: 'Manage your data and storage',
+  'local-database': "Create and manage this project's local PGlite database",
   'cloud-providers': 'Configure cloud AI providers and models',
   'local-providers': 'Configure local AI providers and models',
   connectors: 'Connect and manage your development tools and services',
@@ -132,6 +135,9 @@ export const DEFAULT_TAB_CONFIG = [
   { id: 'netlify', visible: false, window: 'user' as const, order: 13 },
   { id: 'vercel', visible: false, window: 'user' as const, order: 14 },
   { id: 'supabase', visible: false, window: 'user' as const, order: 15 },
+
+  // Apex local database manager for the current project
+  { id: 'local-database', visible: true, window: 'user' as const, order: 16 },
 
   // User Window Tabs (In dropdown, initially hidden)
 ];

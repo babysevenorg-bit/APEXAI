@@ -8,7 +8,15 @@
 export const APEX_OPEN_SETTINGS_EVENT = 'apex-open-settings';
 
 export type ApexSettingsTab =
-  'settings' | 'profile' | 'cloud-providers' | 'local-providers' | 'plugins' | 'spider' | 'mcp' | 'connectors';
+  | 'settings'
+  | 'profile'
+  | 'local-database'
+  | 'cloud-providers'
+  | 'local-providers'
+  | 'plugins'
+  | 'spider'
+  | 'mcp'
+  | 'connectors';
 
 export interface ApexOpenSettingsDetail {
   tab: ApexSettingsTab;

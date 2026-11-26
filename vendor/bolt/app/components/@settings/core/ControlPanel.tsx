@@ -13,6 +13,7 @@ import { EventLogsTab } from '~/components/@settings/tabs/event-logs/EventLogsTa
 import FeaturesTab from '~/components/@settings/tabs/features/FeaturesTab';
 import GitHubTab from '~/components/@settings/tabs/github/GitHubTab';
 import GitLabTab from '~/components/@settings/tabs/gitlab/GitLabTab';
+import LocalDatabaseTab from '~/components/@settings/tabs/local-database/LocalDatabaseTab';
 import McpTab from '~/components/@settings/tabs/mcp/McpTab';
 import NetlifyTab from '~/components/@settings/tabs/netlify/NetlifyTab';
 import NotificationsTab from '~/components/@settings/tabs/notifications/NotificationsTab';
@@ -51,7 +52,7 @@ const BetaLabel = () => (
 const NAV_GROUPS: { label: string; tabs: TabType[] }[] = [
   { label: 'Preferences', tabs: ['settings'] },
   { label: 'Account', tabs: ['profile', 'notifications'] },
-  { label: 'Workspace', tabs: ['features', 'data', 'event-logs'] },
+  { label: 'Workspace', tabs: ['features', 'data', 'local-database', 'event-logs'] },
   { label: 'AI Providers', tabs: ['cloud-providers', 'local-providers'] },
   { label: 'Integrations', tabs: ['connectors', 'mcp'] },
   { label: 'Extensions', tabs: ['plugins', 'spider'] },
@@ -146,6 +147,8 @@ export const ControlPanel = ({ open, onClose, initialTab }: ControlPanelProps) =
         return <FeaturesTab />;
       case 'data':
         return <DataTab />;
+      case 'local-database':
+        return <LocalDatabaseTab />;
       case 'cloud-providers':
         return <CloudProvidersTab />;
       case 'local-providers':

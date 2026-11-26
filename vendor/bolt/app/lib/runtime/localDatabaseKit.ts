@@ -21,6 +21,9 @@ export const APEX_DATABASE_DEPENDENCIES: Record<string, string> = {
   '@electric-sql/pglite-tools': '^0.5.0',
 };
 
+/** Runtime state is never a portable project artifact. */
+export const APEX_DATABASE_GITIGNORE_ENTRIES = ['.apex-db/'] as const;
+
 export interface ProjectFileEntry {
   type?: 'file' | 'folder';
   content?: string;
@@ -46,6 +49,9 @@ export interface LocalDatabasePlan {
 
   /** Script names added to package.json by this plan. */
   addedScripts: string[];
+
+  /** Ignore entries added to .gitignore by this plan. */
+  addedGitignoreEntries: string[];
 }
 
 export interface LocalDatabaseKitResult extends LocalDatabasePlan {
@@ -500,7 +506,7 @@ Apex provisioned a deterministic local PGlite (Postgres-compatible) database. It
 - \`db/seed.sql\` — sample data, applied once.
 - \`.env.example\` — non-secret local overrides.
 
-Data lives in \`.apex-db/pgdata\`. Add that folder to \`.gitignore\` for generated projects.
+Data lives in \`.apex-db/pgdata\`. Apex adds \`.apex-db/\` to the generated project's \`.gitignore\` so runtime state is never treated as a portable artifact.
 
 The viewer runs read-only SQL. Schema changes belong in migration files, not in the viewer.
 `;
@@ -520,6 +526,9 @@ const KIT_TEXT_FILES: ReadonlyArray<{ path: string; content: string }> = [
   { path: 'db/README.md', content: APEX_DB_README },
   { path: '.env.example', content: APEX_DB_ENV_EXAMPLE },
 ];
+
+/** Relative paths owned by the kit, used by the settings manager inventory. */
+export const APEX_DATABASE_KIT_PATHS: readonly string[] = KIT_TEXT_FILES.map((file) => file.path);
 
 function absolute(root: string, relative: string) {
   return path.join(root, relative);
@@ -582,6 +591,32 @@ function patchPackageJson(content: string | undefined) {
   };
 }
 
+function patchGitignore(content: string | undefined) {
+  const existing = new Set(
+    (content || '')
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean),
+  );
+
+  const added = APEX_DATABASE_GITIGNORE_ENTRIES.filter((entry) => !existing.has(entry));
+
+  if (added.length === 0) {
+    return { content: content || '', added: [] as string[] };
+  }
+
+  const prefix = content && content.trim() ? content.replace(/\s*$/, '') : '# Apex generated project';
+
+  const contentWithComment = prefix.includes('Apex local database runtime state')
+    ? prefix
+    : `${prefix}\n\n# Apex local database runtime state`;
+
+  return {
+    content: `${contentWithComment}\n${added.join('\n')}\n`,
+    added: [...added],
+  };
+}
+
 /** Compute the exact deterministic writes for the local database kit. */
 export function planLocalDatabaseKit(files: ProjectFileMap, root = WORK_DIR): LocalDatabasePlan {
   const existing = new Set(existingRelativeFiles(files, root));
@@ -605,6 +640,23 @@ export function planLocalDatabaseKit(files: ProjectFileMap, root = WORK_DIR): Lo
     preserved.push(file.path);
   }
 
+  const gitignorePath = absolute(root, '.gitignore');
+  const gitignoreEntry = files[gitignorePath];
+
+  const patchedGitignore = patchGitignore(
+    gitignoreEntry?.type === 'file' && !gitignoreEntry.isBinary ? gitignoreEntry.content : undefined,
+  );
+
+  if (patchedGitignore.added.length > 0) {
+    writes.push({
+      path: gitignorePath,
+      content: patchedGitignore.content,
+      created: gitignoreEntry?.type !== 'file',
+    });
+  } else if (gitignoreEntry?.type === 'file') {
+    preserved.push('.gitignore');
+  }
+
   const packagePath = absolute(root, 'package.json');
   const packageEntry = files[packagePath];
 
@@ -619,6 +671,7 @@ export function planLocalDatabaseKit(files: ProjectFileMap, root = WORK_DIR): Lo
     preserved,
     addedDependencies: patched.addedDependencies,
     addedScripts: patched.addedScripts,
+    addedGitignoreEntries: patchedGitignore.added,
   };
 }
 
