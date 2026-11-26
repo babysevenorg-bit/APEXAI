@@ -2,6 +2,16 @@ import { ipcRenderer, contextBridge, type IpcRendererEvent } from 'electron';
 
 console.debug('start preload.', ipcRenderer);
 
+export interface ApexWindowBridge {
+  restore: () => Promise<void>;
+  isHidden: () => Promise<boolean>;
+}
+
+const apexWindow: ApexWindowBridge = {
+  restore: () => ipcRenderer.invoke('apex:window-restore'),
+  isHidden: () => ipcRenderer.invoke('apex:window-is-hidden'),
+};
+
 const ipc = {
   invoke(...args: any[]) {
     return ipcRenderer.invoke('ipcTest', ...args);
@@ -20,3 +30,4 @@ const ipc = {
 };
 
 contextBridge.exposeInMainWorld('ipc', ipc);
+contextBridge.exposeInMainWorld('apexWindow', apexWindow);

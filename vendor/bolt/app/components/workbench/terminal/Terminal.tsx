@@ -1,9 +1,16 @@
+import * as ContextMenu from '@radix-ui/react-context-menu';
 import { FitAddon } from '@xterm/addon-fit';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { Terminal as XTerm } from '@xterm/xterm';
-import { forwardRef, memo, useEffect, useImperativeHandle, useRef } from 'react';
+import { forwardRef, memo, useEffect, useImperativeHandle, useRef, type ReactNode } from 'react';
 import { getTerminalTheme } from './theme';
 import type { Theme } from '~/lib/stores/theme';
+import {
+  clearTerminal,
+  copyTerminalSelection,
+  pasteToTerminal,
+  selectAllTerminal,
+} from '~/lib/terminal/clipboardActions';
 import { createScopedLogger } from '~/utils/logger';
 
 const logger = createScopedLogger('Terminal');
@@ -20,6 +27,26 @@ export interface TerminalProps {
   id: string;
   onTerminalReady?: (terminal: XTerm) => void;
   onTerminalResize?: (cols: number, rows: number) => void;
+}
+
+function TerminalMenuItem({
+  children,
+  onSelect,
+  disabled,
+}: {
+  children: ReactNode;
+  onSelect: () => void;
+  disabled?: boolean;
+}) {
+  return (
+    <ContextMenu.Item
+      disabled={disabled}
+      onSelect={onSelect}
+      className="flex cursor-pointer select-none items-center gap-2 rounded px-2 py-1.5 text-sm text-bolt-elements-textPrimary outline-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-bolt-elements-item-backgroundActive"
+    >
+      {children}
+    </ContextMenu.Item>
+  );
 }
 
 export const Terminal = memo(
@@ -47,8 +74,8 @@ export const Terminal = memo(
           allowProposedApi: true,
           scrollback: 1000,
 
-          // Enable better clipboard handling
-          rightClickSelectsWord: true,
+          // Apex owns right-click through the context menu below.
+          rightClickSelectsWord: false,
         });
 
         terminalRef.current = terminal;
@@ -125,7 +152,48 @@ export const Terminal = memo(
         };
       }, [readonly]);
 
-      return <div className={className} ref={terminalElementRef} />;
+      const runAction = (action: (terminal: XTerm) => void) => {
+        const terminal = terminalRef.current;
+
+        if (terminal) {
+          action(terminal);
+        }
+      };
+
+      return (
+        <ContextMenu.Root>
+          <ContextMenu.Trigger asChild>
+            <div className={className} ref={terminalElementRef} />
+          </ContextMenu.Trigger>
+          <ContextMenu.Portal>
+            <ContextMenu.Content
+              className="z-context-menu w-52 rounded-md border border-bolt-elements-borderColor bg-bolt-elements-background-depth-1 p-1 shadow-lg data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-98 dark:bg-bolt-elements-background-depth-2"
+              style={{ zIndex: 998 }}
+            >
+              <TerminalMenuItem onSelect={() => runAction((terminal) => void copyTerminalSelection(terminal))}>
+                <span className="i-ph:copy" aria-hidden="true" />
+                Copy selection
+              </TerminalMenuItem>
+              <TerminalMenuItem
+                disabled={readonly}
+                onSelect={() => runAction((terminal) => void pasteToTerminal(terminal))}
+              >
+                <span className="i-ph:clipboard" aria-hidden="true" />
+                Paste from clipboard
+              </TerminalMenuItem>
+              <ContextMenu.Separator className="my-1 h-px bg-bolt-elements-borderColor" />
+              <TerminalMenuItem onSelect={() => runAction(selectAllTerminal)}>
+                <span className="i-ph:cursor-text" aria-hidden="true" />
+                Select all
+              </TerminalMenuItem>
+              <TerminalMenuItem disabled={readonly} onSelect={() => runAction(clearTerminal)}>
+                <span className="i-ph:broom" aria-hidden="true" />
+                Clear terminal
+              </TerminalMenuItem>
+            </ContextMenu.Content>
+          </ContextMenu.Portal>
+        </ContextMenu.Root>
+      );
     },
   ),
 );

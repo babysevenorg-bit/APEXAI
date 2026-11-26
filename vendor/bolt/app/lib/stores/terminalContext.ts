@@ -1,4 +1,5 @@
 import { atom } from 'nanostores';
+import { playCommandDoneSound, playCommandErrorSound } from '~/lib/audio/notificationSounds';
 
 export type TerminalContextKind = 'selection' | 'last-lines' | 'session' | 'command' | 'error';
 
@@ -75,6 +76,12 @@ export function recordTerminalCommand(options: Omit<TerminalCommandRecord, 'id' 
     createdAt: Date.now(),
   };
   terminalCommandHistory.set([record, ...terminalCommandHistory.get()].slice(0, MAX_COMMAND_HISTORY));
+
+  if (record.exitCode === 0) {
+    playCommandDoneSound();
+  } else {
+    playCommandErrorSound();
+  }
 }
 
 export function redactTerminalSecrets(value: string) {

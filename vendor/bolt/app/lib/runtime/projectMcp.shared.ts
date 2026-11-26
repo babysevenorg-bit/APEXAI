@@ -1,7 +1,9 @@
 import { z } from 'zod';
+import { APEX_SHELL_WATCH_TOOL } from '~/lib/common/shellWatch';
 
 export const MAX_LIST_RESULTS = 500;
 export const APEX_EXPO_DEVICE_QR_TOOL = 'apex_start_expo_device_qr';
+export { APEX_SHELL_WATCH_TOOL } from '~/lib/common/shellWatch';
 
 const projectPath = z.string().min(1).describe('Path relative to the active project root.');
 const optionalSearchPath = z.string().describe('Project-relative path. Omit it or use "." for the root.').optional();
@@ -143,6 +145,11 @@ export const projectToolDefinitions = {
   [APEX_EXPO_DEVICE_QR_TOOL]: {
     description:
       'Apex-only: run the current Expo project on the host machine, detect its real LAN exp:// URL, and open the scannable Expo Go QR popup. Call this after the native Expo files are written when the user wants to scan on a phone. Takes no arguments; Apex reads the current project files.',
+    inputSchema: z.strictObject({}),
+  },
+  [APEX_SHELL_WATCH_TOOL]: {
+    description:
+      'Apex-only: arm Shell Watch for Apex-owned work. No arguments. Call once after starting an Apex-owned command; Apex will show a visible continuation card when that command exits.',
     inputSchema: z.strictObject({}),
   },
   web_search: {

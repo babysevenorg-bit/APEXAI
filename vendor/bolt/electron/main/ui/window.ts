@@ -1,5 +1,5 @@
-import { app, BrowserWindow } from 'electron';
 import path from 'node:path';
+import { app, BrowserWindow } from 'electron';
 import { isDev } from '../utils/constants';
 import { store } from '../utils/store';
 
@@ -22,6 +22,9 @@ export function createWindow(rendererURL: string) {
     visualEffectState: 'active',
     webPreferences: {
       preload: preloadPath,
+
+      // Apex Shell Watch keeps monitoring Apex-owned work while hidden.
+      backgroundThrottling: false,
     },
   });
 

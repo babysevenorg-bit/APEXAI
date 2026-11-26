@@ -6,8 +6,16 @@ import { getFileRevision, validateProjectSource } from './projectFileValidation'
 import { MAX_LIST_RESULTS, PROJECT_TOOL_NAMES, projectToolDefinitions } from './projectMcp.shared';
 export { APEX_EXPO_DEVICE_QR_TOOL, PROJECT_TOOL_NAMES, projectToolDefinitions } from './projectMcp.shared';
 import { searchWithRipgrep } from './ripgrepClient';
+import { playCommandDoneSound, playCommandErrorSound } from '~/lib/audio/notificationSounds';
+import {
+  SHELL_WATCH_ARM_WINDOW_MS,
+  dispatchShellWatchContinuation,
+  getShellWatchReason,
+  shouldWatchShellProcess,
+} from '~/lib/common/shellWatch';
 import { chatId } from '~/lib/persistence/useChatHistory';
 import { expoUrlAtom } from '~/lib/stores/qrCodeStore';
+import { armedShellWatch, clearArmedShellWatch } from '~/lib/stores/shellWatchArm';
 import { workbenchStore } from '~/lib/stores/workbench';
 import { webcontainer } from '~/lib/webcontainer';
 import { WORK_DIR } from '~/utils/constants';
@@ -57,6 +65,7 @@ interface ProcessRecord {
   process: Awaited<ReturnType<Awaited<typeof webcontainer>['spawn']>>;
   output: string;
   exitCode?: number;
+  startedAt: number;
   done: Promise<void>;
   truncated: boolean;
   outputDone: boolean;
@@ -795,6 +804,9 @@ export async function createProjectMcpBridge() {
           assertNotAborted(extra.signal);
           assertProjectCurrent();
 
+          const shellWatch = armedShellWatch.get();
+          clearArmedShellWatch();
+
           /*
            * spawn's cwd is relative to the WebContainer project root. Passing
            * wc.workdir as an absolute cwd fails with ENOENT; the default is the project.
@@ -829,6 +841,7 @@ export async function createProjectMcpBridge() {
             purpose,
             process,
             output: '',
+            startedAt: Date.now(),
             done: Promise.resolve(),
             truncated: false,
             outputDone: false,
@@ -864,10 +877,55 @@ export async function createProjectMcpBridge() {
 
               if (workbenchStore.projectGeneration.get() === bridgeProjectGeneration && chatId.get() === bridgeChatId) {
                 workbenchStore.writeToBoltTerminal(`\r\n[Command exited with code ${exitCode}]\r\n`);
+
+                if (exitCode === 0) {
+                  playCommandDoneSound();
+                } else {
+                  playCommandErrorSound();
+                }
+
+                const durationMs = Date.now() - record.startedAt;
+
+                if (
+                  shellWatch &&
+                  Date.now() - shellWatch.armedAt < SHELL_WATCH_ARM_WINDOW_MS &&
+                  shouldWatchShellProcess({ purpose, exitCode, durationMs })
+                ) {
+                  dispatchShellWatchContinuation({
+                    processId,
+                    command,
+                    purpose,
+                    exitCode,
+                    durationMs,
+                    generation: bridgeProjectGeneration,
+                    chatId: bridgeChatId ?? '',
+                    reason: getShellWatchReason({ purpose, exitCode, durationMs }),
+                  });
+                }
               }
             })
             .catch(() => {
               record.exitCode = -1;
+
+              if (workbenchStore.projectGeneration.get() === bridgeProjectGeneration && chatId.get() === bridgeChatId) {
+                playCommandErrorSound();
+
+                if (
+                  shellWatch &&
+                  Date.now() - shellWatch.armedAt < SHELL_WATCH_ARM_WINDOW_MS
+                ) {
+                  dispatchShellWatchContinuation({
+                    processId,
+                    command,
+                    purpose,
+                    exitCode: -1,
+                    durationMs: Date.now() - record.startedAt,
+                    generation: bridgeProjectGeneration,
+                    chatId: bridgeChatId ?? '',
+                    reason: 'command-failed',
+                  });
+                }
+              }
             });
 
           return processId;
@@ -887,6 +945,7 @@ export async function createProjectMcpBridge() {
 
         if (workbenchStore.projectGeneration.get() === bridgeProjectGeneration && chatId.get() === bridgeChatId) {
           workbenchStore.writeToBoltTerminal(`\r\n[Command failed: ${result.content[0].text}]\r\n`);
+          playCommandErrorSound();
         }
 
         return result;

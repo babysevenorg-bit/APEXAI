@@ -1,5 +1,6 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { playAgentAttentionSound } from '~/lib/audio/notificationSounds';
 import { isServerAgentTool } from '~/lib/common/agentLoop';
 import {
   getMessageParts,
@@ -25,6 +26,7 @@ export function ToolApprovalTray({
 }) {
   const fullAccess = useToolAccessStore((state) => state.mode === 'full-access');
   const [respondingIds, setRespondingIds] = useState<Set<string>>(new Set());
+  const notifiedIdsRef = useRef<Set<string>>(new Set());
 
   const pending = useMemo(
     () =>
@@ -39,6 +41,24 @@ export function ToolApprovalTray({
       ),
     [messages],
   );
+
+  useEffect(() => {
+    if (fullAccess || pending.length === 0) {
+      return;
+    }
+
+    const unseen = pending.filter((tool) => !notifiedIdsRef.current.has(tool.id));
+
+    if (unseen.length === 0) {
+      return;
+    }
+
+    for (const tool of unseen) {
+      notifiedIdsRef.current.add(tool.id);
+    }
+
+    playAgentAttentionSound();
+  }, [pending, fullAccess]);
 
   const respond = (tool: { id: string; name: string; input: unknown }, approved: boolean) => {
     if (respondingIds.has(tool.id)) {

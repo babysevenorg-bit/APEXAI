@@ -1,5 +1,11 @@
 import type { Terminal as XTerm } from '@xterm/xterm';
 import { memo, useEffect } from 'react';
+import {
+  clearTerminal,
+  copyTerminalSelection,
+  pasteToTerminal,
+  selectAllTerminal,
+} from '~/lib/terminal/clipboardActions';
 import { createScopedLogger } from '~/utils/logger';
 
 const logger = createScopedLogger('TerminalManager');
@@ -7,50 +13,75 @@ const logger = createScopedLogger('TerminalManager');
 interface TerminalManagerProps {
   terminal: XTerm | null;
   isActive: boolean;
+  readonly?: boolean;
   onReconnect?: () => void;
 }
 
-export const TerminalManager = memo(({ terminal, isActive }: TerminalManagerProps) => {
+export const TerminalManager = memo(({ terminal, isActive, readonly }: TerminalManagerProps) => {
   // Simplified terminal manager - removed aggressive health checking that was causing issues
 
-  // Basic terminal event handling - no aggressive monitoring
+  // Apex shortcuts stay terminal-scoped so they never fight chat shortcuts.
   useEffect(() => {
     if (!terminal) {
       return undefined;
     }
 
-    const disposables: Array<{ dispose: () => void }> = [];
-
-    // Set up paste handler via terminal's onKey
-    const onPasteKeyDisposable = terminal.onKey((e) => {
-      // Detect Ctrl+V or Cmd+V
-      if ((e.domEvent.ctrlKey || e.domEvent.metaKey) && e.domEvent.key === 'v') {
-        if (!isActive) {
-          return;
-        }
-
-        // Read from clipboard if available
-        if (navigator.clipboard && navigator.clipboard.readText) {
-          navigator.clipboard
-            .readText()
-            .then((text) => {
-              if (text && terminal) {
-                terminal.paste(text);
-              }
-            })
-            .catch((err) => {
-              logger.warn('Failed to read clipboard:', err);
-            });
-        }
+    const handleKey = (event: KeyboardEvent) => {
+      if (!isActive) {
+        return true;
       }
-    });
 
-    disposables.push(onPasteKeyDisposable);
+      const mod = event.ctrlKey || event.metaKey;
+      const key = event.key.toLowerCase();
+
+      if ((mod && event.shiftKey && key === 'c') || (mod && key === 'insert')) {
+        event.preventDefault();
+
+        if (terminal.hasSelection()) {
+          void copyTerminalSelection(terminal).then((copied) => {
+            if (!copied) {
+              logger.warn('Nothing selected to copy from terminal');
+            }
+          });
+        }
+
+        return false;
+      }
+
+      if (!readonly && ((mod && key === 'v') || (!mod && event.shiftKey && key === 'insert'))) {
+        event.preventDefault();
+        void pasteToTerminal(terminal).then((pasted) => {
+          if (!pasted) {
+            logger.warn('Could not paste into terminal');
+          }
+        });
+
+        return false;
+      }
+
+      if (mod && key === 'a') {
+        event.preventDefault();
+        selectAllTerminal(terminal);
+
+        return false;
+      }
+
+      if (!readonly && mod && key === 'l') {
+        event.preventDefault();
+        clearTerminal(terminal);
+
+        return false;
+      }
+
+      return true;
+    };
+
+    terminal.attachCustomKeyEventHandler(handleKey);
 
     return () => {
-      disposables.forEach((d) => d.dispose());
+      terminal.attachCustomKeyEventHandler(() => true);
     };
-  }, [terminal, isActive]);
+  }, [terminal, isActive, readonly]);
 
   // Auto-focus terminal when it becomes active
   useEffect(() => {

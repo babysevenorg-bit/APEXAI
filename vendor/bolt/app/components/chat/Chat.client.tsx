@@ -11,8 +11,16 @@ import { shouldContinueAfterToolResults } from './toolActivity';
 import type { ElementInfo } from '~/components/workbench/Inspector';
 import { API_KEYS_UPDATED_EVENT, type ApiKeysUpdatedDetail } from '~/lib/api/apiKeys';
 import { removeSecureCookie, setSecureCookie } from '~/lib/api/secure-cookies';
+import { playAgentDoneSound, playAgentAttentionSound } from '~/lib/audio/notificationSounds';
 import { isServerAgentTool } from '~/lib/common/agentLoop';
 import { getChatRequestFiles } from '~/lib/common/chatRequestFiles';
+import {
+  APEX_SHELL_WATCH_EVENT,
+  APEX_SHELL_WATCH_TOOL,
+  MAX_SHELL_WATCH_AUTO_CONTINUATIONS,
+  SHELL_WATCH_AUTO_CONTINUE_MS,
+  type ShellWatchContinuationDetail,
+} from '~/lib/common/shellWatch';
 import { STARTER_BUILD_FLAG } from '~/lib/common/starterBuild';
 import { useMessageParser, usePromptEnhancer, useShortcuts } from '~/lib/hooks';
 import { useSettings } from '~/lib/hooks/useSettings';
@@ -51,6 +59,17 @@ import { logStore } from '~/lib/stores/logs';
 import { useMCPStore } from '~/lib/stores/mcp';
 import { usePluginStore } from '~/lib/stores/plugins';
 import { expoUrlAtom } from '~/lib/stores/qrCodeStore';
+import {
+  claimShellWatchAutoContinuation,
+  clearShellWatchSuggestion,
+  dismissShellWatchContinuation,
+  requestShellWatchContinuation,
+  resetShellWatchAutoCount,
+  shellWatchAutoCount,
+  shellWatchSuggestion,
+  type ShellWatchSuggestion,
+} from '~/lib/stores/shellWatch';
+import { armShellWatch, clearArmedShellWatch } from '~/lib/stores/shellWatchArm';
 import { useSpiderStore } from '~/lib/stores/spider';
 import { streamingState } from '~/lib/stores/streaming';
 import { supabaseConnection } from '~/lib/stores/supabase';
@@ -229,6 +248,8 @@ export const ChatImpl = memo(
     });
 
     const { showChat } = useStore(chatStore);
+    const shellWatchAlert = useStore(shellWatchSuggestion);
+    const shellWatchAutoContinues = useStore(shellWatchAutoCount);
     const [animationScope, animate] = useAnimate();
     const [apiKeys, setApiKeys] = useState<Record<string, string>>({});
     const [chatMode, setChatMode] = useState<'discuss' | 'build'>('build');
@@ -257,6 +278,8 @@ export const ChatImpl = memo(
     const [progressAnnotations, setProgressAnnotations] = useState<ProgressAnnotation[]>([]);
     const pendingTemplateContinuationRef = useRef<UIMessage | null>(null);
     const parsedStarterSetupMessagesRef = useRef(new Set<string>());
+    const queuedShellWatchRef = useRef<ShellWatchContinuationDetail | null>(null);
+    const shellWatchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
     const pendingTemplateParserRef = useRef<(messages: { id: string; role?: string }[], isLoading: boolean) => void>(
       () => undefined,
@@ -350,10 +373,12 @@ export const ChatImpl = memo(
       sendAutomaticallyWhen: shouldContinueAfterToolResults,
       onError: (e) => {
         setFakeLoading(false);
+        playAgentAttentionSound();
         handleError(e, 'chat');
       },
       onFinish: ({ message }) => {
         setProgressAnnotations([]);
+        playAgentDoneSound();
 
         const userMessages = messagesRef.current.filter((item) => item.role === 'user');
 
@@ -693,6 +718,27 @@ export const ChatImpl = memo(
           return;
         }
 
+        if (tool === APEX_SHELL_WATCH_TOOL) {
+          armShellWatch();
+          executingProjectCallsRef.current.delete(toolCallId);
+          projectToolControllersRef.current.delete(toolCallId);
+          addToolOutput({
+            tool,
+            toolCallId,
+            output: {
+              content: [
+                {
+                  type: 'text',
+                  text: 'Apex Shell Watch is armed for the next Apex-owned command. Start that command now with project_run_command. A visible, dismissible card will appear when the command exits. Only Apex-owned work is watched.',
+                },
+              ],
+              structuredContent: { armed: true },
+            },
+          });
+
+          return;
+        }
+
         void callProjectMcpTool(tool, input as Record<string, unknown>, {
           signal: abortController.signal,
           generation: executionContext?.generation,
@@ -937,6 +983,15 @@ export const ChatImpl = memo(
       stop();
       chatStore.setKey('aborted', true);
       workbenchStore.abortAllActions();
+      clearArmedShellWatch();
+      resetShellWatchAutoCount();
+      clearShellWatchSuggestion();
+      queuedShellWatchRef.current = null;
+
+      if (shellWatchTimerRef.current) {
+        clearTimeout(shellWatchTimerRef.current);
+        shellWatchTimerRef.current = null;
+      }
 
       logStore.logProvider('Chat response aborted', {
         component: 'Chat',
@@ -1084,6 +1139,8 @@ export const ChatImpl = memo(
           return;
         }
 
+        resetShellWatchAutoCount();
+        clearShellWatchSuggestion();
         setChatMode('build');
         setAgentMode(true);
         setSecureCookie('agentMode', 'true', { expires: 30 });
@@ -1102,6 +1159,100 @@ export const ChatImpl = memo(
 
       return () => window.removeEventListener(APEX_SPIDER_SEND_TO_APEX_EVENT, handleSpiderHandoff);
     }, [sendChatMessage]);
+
+    const cancelShellWatchTimer = useCallback(() => {
+      if (shellWatchTimerRef.current) {
+        clearTimeout(shellWatchTimerRef.current);
+        shellWatchTimerRef.current = null;
+      }
+    }, []);
+
+    const sendShellWatchPrompt = useCallback(
+      (suggestion: ShellWatchSuggestion, automatic: boolean) => {
+        cancelShellWatchTimer();
+
+        if (automatic && !claimShellWatchAutoContinuation()) {
+          return;
+        }
+
+        chatStore.setKey('aborted', false);
+        setChatMode('build');
+        setAgentMode(true);
+        setSecureCookie('agentMode', 'true', { expires: 30 });
+        setInput('');
+        clearShellWatchSuggestion(suggestion.processId);
+
+        void sendChatMessage({
+          id: `${Date.now()}-shell-watch`,
+          role: 'user',
+          content: suggestion.prompt,
+          parts: [{ type: 'text', text: suggestion.prompt }] as AnyPart[],
+        } as any);
+      },
+      [cancelShellWatchTimer, sendChatMessage, setInput],
+    );
+
+    useEffect(() => {
+      const handleShellWatch = (event: Event) => {
+        const detail = (event as CustomEvent<ShellWatchContinuationDetail>).detail;
+
+        if (!detail?.processId) {
+          return;
+        }
+
+        if (detail.generation !== workbenchStore.projectGeneration.get() || detail.chatId !== chatId.get()) {
+          return;
+        }
+
+        if (chatStore.get().aborted) {
+          return;
+        }
+
+        if (isLoading) {
+          queuedShellWatchRef.current = detail;
+          return;
+        }
+
+        requestShellWatchContinuation(detail);
+      };
+
+      window.addEventListener(APEX_SHELL_WATCH_EVENT, handleShellWatch);
+
+      return () => window.removeEventListener(APEX_SHELL_WATCH_EVENT, handleShellWatch);
+    }, [isLoading]);
+
+    useEffect(() => {
+      if (isLoading || !queuedShellWatchRef.current) {
+        return;
+      }
+
+      const detail = queuedShellWatchRef.current;
+      queuedShellWatchRef.current = null;
+      requestShellWatchContinuation(detail);
+    }, [isLoading]);
+
+    useEffect(() => {
+      if (!shellWatchAlert || shellWatchAutoContinues >= MAX_SHELL_WATCH_AUTO_CONTINUATIONS) {
+        return undefined;
+      }
+
+      cancelShellWatchTimer();
+      shellWatchTimerRef.current = setTimeout(
+        () => sendShellWatchPrompt(shellWatchAlert, true),
+        SHELL_WATCH_AUTO_CONTINUE_MS,
+      );
+
+      return cancelShellWatchTimer;
+    }, [shellWatchAlert, shellWatchAutoContinues, cancelShellWatchTimer, sendShellWatchPrompt]);
+
+    const dismissShellWatch = useCallback(() => {
+      cancelShellWatchTimer();
+      queuedShellWatchRef.current = null;
+
+      if (shellWatchAlert) {
+        dismissShellWatchContinuation(shellWatchAlert.processId);
+      }
+    }, [cancelShellWatchTimer, shellWatchAlert]);
 
     /*
      * v5 removed the Attachment type and the experimental_attachments option.
@@ -1134,6 +1285,11 @@ export const ChatImpl = memo(
     };
 
     const sendMessage = async (_event: React.UIEvent, messageInput?: string) => {
+      clearArmedShellWatch();
+      resetShellWatchAutoCount();
+      clearShellWatchSuggestion();
+      queuedShellWatchRef.current = null;
+
       const messageContent = messageInput || input;
 
       if (!messageContent?.trim() && uploadedFiles.length === 0 && terminalContexts.length === 0) {
@@ -1416,6 +1572,14 @@ export const ChatImpl = memo(
         setImageDataList={setImageDataList}
         actionAlert={actionAlert}
         clearAlert={() => workbenchStore.clearAlert()}
+        shellWatchAlert={shellWatchAlert}
+        shellWatchAutoContinueSeconds={
+          shellWatchAutoContinues < MAX_SHELL_WATCH_AUTO_CONTINUATIONS
+            ? Math.ceil(SHELL_WATCH_AUTO_CONTINUE_MS / 1000)
+            : null
+        }
+        onShellWatchContinue={() => shellWatchAlert && sendShellWatchPrompt(shellWatchAlert, false)}
+        onShellWatchDismiss={dismissShellWatch}
         deployAlert={deployAlert}
         _clearDeployAlert={() => workbenchStore.clearDeployAlert()}
         llmErrorAlert={llmErrorAlert}

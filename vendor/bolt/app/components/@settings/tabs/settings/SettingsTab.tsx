@@ -5,6 +5,7 @@ import { toast } from 'react-toastify';
 import type { UserProfile } from '~/components/@settings/core/types';
 import { Card, CardContent } from '~/components/ui/Card';
 import { Switch } from '~/components/ui/Switch';
+import { playApexSound } from '~/lib/audio/notificationSounds';
 import { getAllChats } from '~/lib/persistence/chats';
 import { openDatabase } from '~/lib/persistence/db';
 import { setTheme, themeStore } from '~/lib/stores/theme';
@@ -48,6 +49,7 @@ export default function SettingsTab() {
       ? JSON.parse(saved)
       : {
           notifications: true,
+          soundEnabled: true,
           language: 'en',
           timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         };
@@ -116,6 +118,7 @@ export default function SettingsTab() {
       const updatedProfile = {
         ...existingProfile,
         notifications: settings.notifications,
+        soundEnabled: settings.soundEnabled ?? true,
         language: settings.language,
         timezone: settings.timezone,
       };
@@ -247,6 +250,47 @@ export default function SettingsTab() {
             />
           </div>
         </div>
+
+        <div>
+          <div className="flex items-center gap-2 mb-2">
+            <div className="i-ph:speaker-high-fill w-4 h-4 text-bolt-elements-textSecondary" />
+            <label className="block text-sm text-bolt-elements-textSecondary">Apex Sounds</label>
+          </div>
+          <div className="flex items-center justify-between">
+            <span className="text-sm text-bolt-elements-textSecondary">
+              {settings.soundEnabled !== false
+                ? 'Distinct sounds for commands and agent updates'
+                : 'Sounds are disabled'}
+            </span>
+            <Switch
+              checked={settings.soundEnabled !== false}
+              onCheckedChange={(checked) => {
+                setSettings((prev) => ({ ...prev, soundEnabled: checked }));
+
+                const existingProfile = JSON.parse(localStorage.getItem('apex_user_profile') || '{}');
+
+                const updatedProfile = {
+                  ...existingProfile,
+                  soundEnabled: checked,
+                };
+                localStorage.setItem('apex_user_profile', JSON.stringify(updatedProfile));
+
+                window.dispatchEvent(
+                  new StorageEvent('storage', {
+                    key: 'apex_user_profile',
+                    newValue: JSON.stringify(updatedProfile),
+                  }),
+                );
+
+                if (checked) {
+                  playApexSound('agentDone');
+                }
+
+                toast.success(`Sounds ${checked ? 'enabled' : 'disabled'}`);
+              }}
+            />
+          </div>
+        </div>
       </motion.div>
 
       {/* Timezone */}
@@ -314,6 +358,33 @@ export default function SettingsTab() {
               <kbd className="px-2 py-1 text-xs font-semibold text-bolt-elements-textSecondary bg-bolt-elements-background-depth-1 border border-bolt-elements-borderColor rounded shadow-sm">
                 D
               </kbd>
+            </div>
+          </div>
+          <div className="flex items-center justify-between p-2 rounded-lg bg-bolt-elements-background-depth-2">
+            <div className="flex flex-col">
+              <span className="text-sm text-bolt-elements-textPrimary">Terminal clipboard</span>
+              <span className="text-xs text-bolt-elements-textSecondary">
+                Copy, paste, select all, or clear inside the focused terminal. Right-click also works.
+              </span>
+            </div>
+            <div className="flex flex-wrap justify-end gap-1">
+              <kbd className="px-2 py-1 text-xs font-semibold text-bolt-elements-textSecondary bg-bolt-elements-background-depth-1 border border-bolt-elements-borderColor rounded shadow-sm">
+                {getModifierSymbol('meta')}/{getModifierSymbol('alt')}
+              </kbd>
+              <kbd className="px-2 py-1 text-xs font-semibold text-bolt-elements-textSecondary bg-bolt-elements-background-depth-1 border border-bolt-elements-borderColor rounded shadow-sm">
+                ⇧
+              </kbd>
+              <kbd className="px-2 py-1 text-xs font-semibold text-bolt-elements-textSecondary bg-bolt-elements-background-depth-1 border border-bolt-elements-borderColor rounded shadow-sm">
+                C
+              </kbd>
+              <span className="text-[11px] text-bolt-elements-textSecondary">copy</span>
+              <kbd className="px-2 py-1 text-xs font-semibold text-bolt-elements-textSecondary bg-bolt-elements-background-depth-1 border border-bolt-elements-borderColor rounded shadow-sm">
+                {getModifierSymbol('meta')}/{getModifierSymbol('alt')}
+              </kbd>
+              <kbd className="px-2 py-1 text-xs font-semibold text-bolt-elements-textSecondary bg-bolt-elements-background-depth-1 border border-bolt-elements-borderColor rounded shadow-sm">
+                V
+              </kbd>
+              <span className="text-[11px] text-bolt-elements-textSecondary">paste</span>
             </div>
           </div>
         </div>

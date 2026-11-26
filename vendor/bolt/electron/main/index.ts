@@ -1,22 +1,40 @@
 /// <reference types="vite/client" />
-import { createRequestHandler } from 'react-router';
-import { BoltRouterContext, type BoltCloudflare } from '../../app/lib/cloudflare-context';
+import path from 'node:path';
 import electron, { app, BrowserWindow, ipcMain, protocol, session } from 'electron';
 import log from 'electron-log';
-import path from 'node:path';
+import { createRequestHandler } from 'react-router';
+import { BoltRouterContext, type BoltCloudflare } from '../../app/lib/cloudflare-context';
 import * as pkg from '../../package.json';
-import { setupAutoUpdater } from './utils/auto-update';
+import { setupMenu } from './ui/menu';
+import { destroyTray, setupTray } from './ui/tray';
+import { createWindow } from './ui/window';
 import { ensureDefaultApexModel, handleApexApi, stopExpoDeviceSession } from './utils/apex-local';
 import { startApexWorkbench } from './utils/apex-workbench';
+import { setupAutoUpdater } from './utils/auto-update';
 import { isDev, DEFAULT_PORT } from './utils/constants';
-import { initViteServer, viteServer } from './utils/vite-server';
-import { setupMenu } from './ui/menu';
-import { createWindow } from './ui/window';
 import { initCookies, storeCookies } from './utils/cookie';
-import { loadServerBuild, serveAsset } from './utils/serve';
 import { reloadOnChange } from './utils/reload';
+import { loadServerBuild, serveAsset } from './utils/serve';
+import { initViteServer, viteServer } from './utils/vite-server';
 
 Object.assign(console, log.functions);
+
+let isQuitting = false;
+
+function restoreApexWindow(): void {
+  const [existingWindow] = BrowserWindow.getAllWindows();
+
+  if (!existingWindow) {
+    return;
+  }
+
+  if (existingWindow.isMinimized()) {
+    existingWindow.restore();
+  }
+
+  existingWindow.show();
+  existingWindow.focus();
+}
 
 console.debug('main: import.meta.env:', import.meta.env);
 console.log('main: isDev:', isDev);
@@ -66,8 +84,10 @@ const keys: Parameters<typeof app.getPath>[number][] = ['home', 'appData', 'user
 keys.forEach((key) => console.log(`${key}:`, app.getPath(key)));
 console.log('start whenReady');
 
-// One Apex process owns the local API and the window. A second launch focuses
-// the existing window instead of racing for the same origin and key stores.
+/*
+ * One Apex process owns the local API and the window. A second launch focuses
+ * the existing window instead of racing for the same origin and key stores.
+ */
 const gotApexLock = app.requestSingleInstanceLock();
 
 if (!gotApexLock) {
@@ -77,19 +97,11 @@ if (!gotApexLock) {
 }
 
 app.on('second-instance', () => {
-  const [existingWindow] = BrowserWindow.getAllWindows();
-
-  if (existingWindow) {
-    if (existingWindow.isMinimized()) {
-      existingWindow.restore();
-    }
-
-    existingWindow.focus();
-  }
+  restoreApexWindow();
 });
 
 declare global {
-  // eslint-disable-next-line no-var, @typescript-eslint/naming-convention
+  // eslint-disable-next-line @typescript-eslint/naming-convention
   var __electron__: typeof electron;
 }
 
@@ -107,6 +119,7 @@ declare global {
    */
   const nativeFetch = globalThis.fetch.bind(globalThis);
   const apexApiOrigins = ['http://localhost:5173', 'http://127.0.0.1:5173'];
+
   globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const requestUrl = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
     const isApexApi = apexApiOrigins.some((origin) => requestUrl.startsWith(`${origin}/apex-api/`));
@@ -228,9 +241,33 @@ declare global {
 
   const win = await createWindow(rendererURL);
 
-  app.on('activate', async () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      await createWindow(rendererURL);
+  /*
+   * Closing the window hides Apex instead of destroying the renderer. The
+   * WebContainer processes and Apex Shell Watch keep running while the PC is
+   * awake; the tray or a second launch restores the same window.
+   */
+  win.on('close', (event) => {
+    if (!isQuitting) {
+      event.preventDefault();
+      win.hide();
+    }
+  });
+
+  setupTray(
+    () => BrowserWindow.getAllWindows()[0] ?? win,
+    () => {
+      isQuitting = true;
+      app.quit();
+    },
+  );
+
+  app.on('activate', () => {
+    const [existingWindow] = BrowserWindow.getAllWindows();
+
+    if (existingWindow) {
+      restoreApexWindow();
+    } else {
+      void createWindow(rendererURL);
     }
   });
 
@@ -243,18 +280,26 @@ declare global {
     let count = 0;
     setInterval(() => win.webContents.send('ping', `hello from main! ${count++}`), 60 * 1000);
     ipcMain.handle('ipcTest', (event, ...args) => console.log('ipc: renderer -> main', { event, ...args }));
+    ipcMain.handle('apex:window-restore', () => {
+      restoreApexWindow();
+    });
+    ipcMain.handle('apex:window-is-hidden', () => {
+      const [existingWindow] = BrowserWindow.getAllWindows();
+
+      return !existingWindow || existingWindow.isMinimized() || !existingWindow.isVisible();
+    });
 
     return win;
   })
   .then((win) => setupMenu(win));
 
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') {
-    app.quit();
-  }
+  // Hidden windows are intentional on non-darwin; only an explicit quit ends Apex.
 });
 
 app.on('before-quit', () => {
+  isQuitting = true;
+  destroyTray();
   stopExpoDeviceSession();
 });
 

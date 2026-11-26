@@ -11,6 +11,7 @@ import GitCloneButton from './GitCloneButton';
 import LlmErrorAlert from './LLMApiAlert';
 import { Messages, type DisplayMessage } from './Messages.client';
 import ProgressCompilation from './ProgressCompilation';
+import { ShellWatchAlert } from './ShellWatchAlert';
 import StarterTemplates from './StarterTemplates';
 import { ToolApprovalTray } from './ToolApprovalTray';
 import { ExamplePrompts } from '~/components/chat/ExamplePrompts';
@@ -30,6 +31,7 @@ const LazyWorkbench = lazy(() =>
 import { StickToBottom, useStickToBottomContext } from '~/lib/hooks';
 import type { ModelInfo } from '~/lib/modules/llm/types';
 import { expoUrlAtom } from '~/lib/stores/qrCodeStore';
+import type { ShellWatchSuggestion } from '~/lib/stores/shellWatch';
 import { workbenchStore } from '~/lib/stores/workbench';
 import type { ActionAlert, DeployAlert, LlmErrorAlertType } from '~/types/actions';
 import type { ProgressAnnotation } from '~/types/context';
@@ -71,6 +73,10 @@ interface BaseChatProps {
   setImageDataList?: (dataList: string[]) => void;
   actionAlert?: ActionAlert;
   clearAlert?: () => void;
+  shellWatchAlert?: ShellWatchSuggestion | null;
+  shellWatchAutoContinueSeconds?: number | null;
+  onShellWatchContinue?: () => void;
+  onShellWatchDismiss?: () => void;
   deployAlert?: DeployAlert;
   _clearDeployAlert?: () => void;
   llmErrorAlert?: LlmErrorAlertType;
@@ -119,6 +125,10 @@ export const BaseChat = React.forwardRef<HTMLDivElement, BaseChatProps>(
       archivedMessages,
       actionAlert,
       clearAlert,
+      shellWatchAlert,
+      shellWatchAutoContinueSeconds = null,
+      onShellWatchContinue,
+      onShellWatchDismiss,
       deployAlert,
       _clearDeployAlert,
       llmErrorAlert,
@@ -479,6 +489,14 @@ export const BaseChat = React.forwardRef<HTMLDivElement, BaseChatProps>(
                         sendMessage?.({} as any, message);
                         clearAlert?.();
                       }}
+                    />
+                  )}
+                  {shellWatchAlert && (
+                    <ShellWatchAlert
+                      suggestion={shellWatchAlert}
+                      autoContinueSeconds={shellWatchAutoContinueSeconds}
+                      onContinue={() => onShellWatchContinue?.()}
+                      onDismiss={() => onShellWatchDismiss?.()}
                     />
                   )}
                   {llmErrorAlert && <LlmErrorAlert alert={llmErrorAlert} clearAlert={() => clearLlmErrorAlert?.()} />}
