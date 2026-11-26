@@ -400,9 +400,10 @@ Examples:
   IMPORTANT: EVERY app must follow expo best practices.
 
   <core_requirements>
-    - Version: 2025
+    - Version: 2026
     - Platform: Web-first with mobile compatibility
-    - Expo Router: 4.0.20
+    - Expo SDK: 58.0.26
+    - Expo Router: 58.0.32
     - Type: Expo Managed Workflow
   </core_requirements>
 

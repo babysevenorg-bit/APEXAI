@@ -39,8 +39,8 @@ export const STARTER_TEMPLATES: Template[] = [
   {
     name: 'Expo App',
     label: 'Expo App',
-    description: 'Expo starter template for building cross-platform mobile apps',
-    githubRepo: 'blueberry-llm/bolt-expo-template',
+    description: 'Apex Expo SDK 58 + Expo Router starter for cross-platform mobile apps',
+    githubRepo: 'local:apex-expo-sdk-58',
     tags: ['mobile', 'expo', 'mobile-app', 'android', 'iphone'],
     icon: 'i-bolt:expo',
   },

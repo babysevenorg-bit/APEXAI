@@ -1,5 +1,6 @@
 import ignore from 'ignore';
 import { STARTER_TEMPLATES } from './constants';
+import { APEX_EXPO_TEMPLATE_FILES } from './expoTemplate';
 import { createCommandActionsString, detectProjectCommands } from './projectCommands';
 import type { ProviderInfo } from '~/types/model';
 
@@ -81,8 +82,8 @@ const getGitHubRepoContent = async (
             version: '0.0.0',
             type: 'module',
             scripts: { dev: 'vite --host', build: 'vite build', preview: 'vite preview --host' },
-            dependencies: { react: '^19.0.0', 'react-dom': '^19.0.0' },
-            devDependencies: { '@vitejs/plugin-react': '^4.3.0', vite: '^6.0.0' },
+            dependencies: { react: '^19.3.1', 'react-dom': '^19.3.1' },
+            devDependencies: { '@vitejs/plugin-react': '^6.3.0', vite: '^8.3.8' },
           },
           null,
           2,
@@ -124,7 +125,13 @@ export async function getTemplates(templateName: string, title?: string, signal?
   }
 
   const githubRepo = template.githubRepo;
-  const files = await getGitHubRepoContent(githubRepo, signal);
+
+  /*
+   * Apex ships the Expo starter locally: the old remote template was still on
+   * SDK 53, and generation must not depend on GitHub availability or version.
+   */
+  const files =
+    template.name === 'Expo App' ? APEX_EXPO_TEMPLATE_FILES : await getGitHubRepoContent(githubRepo, signal);
 
   if (!files.length) {
     throw new Error('The starter template did not contain any files.');

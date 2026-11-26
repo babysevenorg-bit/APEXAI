@@ -25,7 +25,7 @@ export const ExpoQrModal: React.FC<ExpoQrModalProps> = ({ open, onClose }) => {
             Preview on your own mobile device
           </DialogTitle>
           <DialogDescription className="bg-bolt-elements-background-depth-3 max-w-sm rounded-md p-1 border border-bolt-elements-borderColor">
-            Scan this QR code with the Expo Go app on your mobile device to open your project.
+            Scan this QR code with Expo Go or your Apex development build to open your project on a mobile device.
           </DialogDescription>
           <div className="my-6 flex flex-col items-center">
             {expoUrl ? (

@@ -79,7 +79,7 @@ describe('createChatFromZip', () => {
     const pkg = JSON.stringify({
       name: 'demo',
       scripts: { start: 'expo start', build: 'expo export' },
-      dependencies: { expo: '52.0.0' },
+      dependencies: { expo: '~58.0.26' },
     });
 
     const result = await createChatFromZip(await zipFileFrom({ 'package.json': pkg }));
@@ -91,7 +91,7 @@ describe('createChatFromZip', () => {
     expect(text).not.toContain('"start": "expo start"');
     expect(text).not.toContain('"build": "expo export"');
     expect(text).toContain('_note');
-    expect(text).toContain('"expo": "52.0.0"');
+    expect(text).toContain('"expo": "~58.0.26"');
   });
 
   it('rejects an archive with no readable text files', async () => {
