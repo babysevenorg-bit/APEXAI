@@ -788,8 +788,13 @@ export async function createProjectMcpBridge() {
           /*
            * spawn's cwd is relative to the WebContainer project root. Passing
            * wc.workdir as an absolute cwd fails with ENOENT; the default is the project.
+           *
+           * Dev servers need a pseudo-terminal: Expo only prints its exp:// QR
+           * URL when stdout is a TTY, which is what the QR watcher detects.
            */
-          const process = await wc.spawn('/bin/jsh', ['-c', command]);
+          const process = await wc.spawn('/bin/jsh', ['-c', command], {
+            terminal: purpose === 'run' ? { cols: 100, rows: 30 } : undefined,
+          });
 
           try {
             assertNotAborted(extra.signal);

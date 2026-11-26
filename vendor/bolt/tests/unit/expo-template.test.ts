@@ -13,7 +13,7 @@ describe('Apex Expo starter template', () => {
     expect(packageJson.dependencies.expo).toBe(`~${APEX_EXPO_SDK}`);
     expect(packageJson.dependencies['expo-router']).toBe(`~${APEX_EXPO_ROUTER}`);
     expect(packageJson.dependencies['react-native']).toBe('0.88.1');
-    expect(packageJson.scripts.start).toContain('CI=');
+    expect(packageJson.scripts.start).toContain('CI=0');
   });
 
   it('includes the required Expo Router routes without binary assets', () => {
