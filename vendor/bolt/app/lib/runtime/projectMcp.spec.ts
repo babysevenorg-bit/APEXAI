@@ -77,12 +77,14 @@ describe('project command tools', () => {
     const outcome = startup.catch((error: unknown) => error);
 
     await startedInstall.promise;
-    expect(spawn).toHaveBeenCalledExactlyOnceWith('/bin/jsh', ['-c', 'npm install']);
+    expect(spawn).toHaveBeenCalledExactlyOnceWith('/bin/jsh', ['-c', 'npm install'], { terminal: undefined });
     installExit.resolve(exitCode);
 
     if (exitCode === 0) {
       await expect(outcome).resolves.toBeUndefined();
-      expect(spawn).toHaveBeenNthCalledWith(2, '/bin/jsh', ['-c', 'npm run dev']);
+      expect(spawn).toHaveBeenNthCalledWith(2, '/bin/jsh', ['-c', 'npm run dev'], {
+        terminal: { cols: 100, rows: 30 },
+      });
     } else {
       await expect(outcome).resolves.toEqual(new Error('Command exited with code 1.'));
       expect(spawn).toHaveBeenCalledOnce();
@@ -169,7 +171,7 @@ describe('project command tools', () => {
 
     const result = await bridge.callTool('project_run_command', { command: 'echo command-marker' });
 
-    expect(spawn).toHaveBeenCalledWith('/bin/jsh', ['-c', 'echo command-marker']);
+    expect(spawn).toHaveBeenCalledWith('/bin/jsh', ['-c', 'echo command-marker'], { terminal: undefined });
     expect(toggleTerminal).toHaveBeenCalledWith(true);
     expect(writeToBoltTerminal).toHaveBeenCalledWith('command-marker\n');
     expect(result.structuredContent).toMatchObject({
