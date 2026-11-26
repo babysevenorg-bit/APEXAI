@@ -4,14 +4,18 @@ import type { MCPConfig, MCPServerTools } from '~/lib/services/mcpService';
 const MCP_SETTINGS_KEY = 'mcp_settings';
 const isBrowser = typeof window !== 'undefined';
 
+/** Legacy chat-menu connector IDs; kept stable for existing ChatBox consumers. */
 export type ConnectorId = 'github' | 'gitlab' | 'vercel' | 'netlify' | 'supabase' | 'browserUseCloud';
+
+/** Settings keys include the server-held cloud database connectors. */
+export type SettingsConnectorId = ConnectorId | 'neon' | 'mongodb';
 
 type MCPSettings = {
   mcpConfig: MCPConfig;
   maxLLMSteps: number;
   webSearchEnabled: boolean;
   connectorEnabled: {
-    [connector in ConnectorId]: boolean;
+    [connector in SettingsConnectorId]: boolean;
   };
   toolEnabled: Record<string, boolean>;
 };
@@ -25,6 +29,8 @@ const defaultSettings = {
     vercel: false,
     netlify: false,
     supabase: false,
+    neon: false,
+    mongodb: false,
     browserUseCloud: false,
   },
   mcpConfig: {
@@ -45,7 +51,7 @@ type Actions = {
   initialize: () => Promise<void>;
   updateSettings: (settings: MCPSettings) => Promise<void>;
   setWebSearchEnabled: (enabled: boolean) => void;
-  setConnectorEnabled: (connector: keyof MCPSettings['connectorEnabled'], enabled: boolean) => void;
+  setConnectorEnabled: (connector: SettingsConnectorId, enabled: boolean) => void;
   setToolEnabled: (toolName: string, enabled: boolean) => void;
   checkServersAvailabilities: () => Promise<void>;
 };

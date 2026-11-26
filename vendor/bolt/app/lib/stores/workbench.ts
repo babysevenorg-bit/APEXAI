@@ -12,7 +12,7 @@ import { description } from '~/lib/persistence';
 import { ActionRunner } from '~/lib/runtime/action-runner';
 import type { ActionCallbackData, ArtifactCallbackData } from '~/lib/runtime/message-parser';
 import { webcontainer } from '~/lib/webcontainer';
-import type { ActionAlert, BoltAction, DeployAlert, SupabaseAlert } from '~/types/actions';
+import type { ActionAlert, BoltAction, DatabaseAlert, DeployAlert, SupabaseAlert } from '~/types/actions';
 import type { ITerminal } from '~/types/terminal';
 import { extractRelativePath } from '~/utils/diff';
 import { createScopedLogger } from '~/utils/logger';
@@ -63,6 +63,8 @@ export class WorkbenchStore {
     import.meta.hot?.data.actionAlert ?? atom<ActionAlert | undefined>(undefined);
   supabaseAlert: WritableAtom<SupabaseAlert | undefined> =
     import.meta.hot?.data.supabaseAlert ?? atom<SupabaseAlert | undefined>(undefined);
+  databaseAlert: WritableAtom<DatabaseAlert | undefined> =
+    import.meta.hot?.data.databaseAlert ?? atom<DatabaseAlert | undefined>(undefined);
   deployAlert: WritableAtom<DeployAlert | undefined> =
     import.meta.hot?.data.deployAlert ?? atom<DeployAlert | undefined>(undefined);
   modifiedFiles = new Set<string>();
@@ -85,6 +87,7 @@ export class WorkbenchStore {
       import.meta.hot.data.userSelectedView = this.userSelectedView;
       import.meta.hot.data.actionAlert = this.actionAlert;
       import.meta.hot.data.supabaseAlert = this.supabaseAlert;
+      import.meta.hot.data.databaseAlert = this.databaseAlert;
       import.meta.hot.data.deployAlert = this.deployAlert;
 
       // Ensure binary files are properly preserved across hot reloads
@@ -211,6 +214,14 @@ export class WorkbenchStore {
 
   clearSupabaseAlert() {
     this.supabaseAlert.set(undefined);
+  }
+
+  get DatabaseAlert() {
+    return this.databaseAlert;
+  }
+
+  clearDatabaseAlert() {
+    this.databaseAlert.set(undefined);
   }
 
   get DeployAlert() {
@@ -719,6 +730,13 @@ export class WorkbenchStore {
           }
 
           this.deployAlert.set(alert);
+        },
+        (alert) => {
+          if (this.#reloadedMessages.has(messageId)) {
+            return;
+          }
+
+          this.databaseAlert.set(alert);
         },
       ),
     });

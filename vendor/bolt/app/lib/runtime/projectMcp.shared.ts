@@ -3,6 +3,8 @@ import { APEX_SHELL_WATCH_TOOL } from '~/lib/common/shellWatch';
 
 export const MAX_LIST_RESULTS = 500;
 export const APEX_EXPO_DEVICE_QR_TOOL = 'apex_start_expo_device_qr';
+export const APEX_ENABLE_LOCAL_DATABASE_TOOL = 'apex_enable_local_database';
+export const APEX_OPEN_DATABASE_VIEWER_TOOL = 'apex_open_database_viewer';
 export { APEX_SHELL_WATCH_TOOL } from '~/lib/common/shellWatch';
 
 const projectPath = z.string().min(1).describe('Path relative to the active project root.');
@@ -150,6 +152,16 @@ export const projectToolDefinitions = {
   [APEX_SHELL_WATCH_TOOL]: {
     description:
       'Apex-only: arm Shell Watch for Apex-owned work. No arguments. Call once after starting an Apex-owned command; Apex will show a visible continuation card when that command exits.',
+    inputSchema: z.strictObject({}),
+  },
+  [APEX_ENABLE_LOCAL_DATABASE_TOOL]: {
+    description:
+      'Apex-only: provision the deterministic local PGlite database kit when no cloud database is connected. No arguments. Apex writes the text-only schema, seed, sidecar and client files into the active project, preserves existing migrations and seed files, and returns the exact install, poll, run and poll steps. Call this before writing persistence code.',
+    inputSchema: z.strictObject({}),
+  },
+  [APEX_OPEN_DATABASE_VIEWER_TOOL]: {
+    description:
+      'Apex-only: open the real Apex database viewer popup for the generated app. No arguments. Requires a ready preview on port 5544 from the local database sidecar; Apex does not invent a SQL console. Call apex_enable_local_database and start the database first.',
     inputSchema: z.strictObject({}),
   },
   web_search: {

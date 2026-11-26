@@ -63,6 +63,8 @@ async function chatAction({ context, request }: ActionFunctionArgs) {
     promptId,
     contextOptimization,
     supabase,
+    neon,
+    mongodb,
     chatMode,
     agentMode,
     maxLLMSteps,
@@ -336,6 +338,9 @@ async function chatAction({ context, request }: ActionFunctionArgs) {
 
         const options: Omit<StreamingOptions, 'messages'> = {
           supabaseConnection: supabase,
+          ...(neon || mongodb
+            ? { databaseConnections: { ...(neon ? { neon } : {}), ...(mongodb ? { mongodb } : {}) } }
+            : {}),
           system: getWebResearchInstructions({
             browserUseToolNames,
             webToolNames: Object.keys(projectTools).filter(

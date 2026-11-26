@@ -41,4 +41,14 @@ describe('withDevelopmentCommentaryWorkstyle', () => {
     expect(prompt).toContain('ASCII QR art');
     expect(prompt).toContain('A localhost QR cannot work on a phone');
   });
+
+  it('requires the real Apex local database kit and viewer popup', () => {
+    const prompt = withDevelopmentCommentaryWorkstyle('Build the requested app.');
+
+    expect(prompt).toContain('call apex_enable_local_database (no arguments) before writing persistence code');
+    expect(prompt).toContain('keep existing db/migrations and db/seed.sql files');
+    expect(prompt).toContain('install, poll, run, poll steps exactly');
+    expect(prompt).toContain('call apex_open_database_viewer (no arguments)');
+    expect(prompt).toContain('Do not generate a separate SQL console UI');
+  });
 });

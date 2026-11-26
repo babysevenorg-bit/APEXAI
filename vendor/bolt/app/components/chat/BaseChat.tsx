@@ -7,6 +7,7 @@ import { getApiKeysFromCookies } from './APIKeyManager';
 import styles from './BaseChat.module.scss';
 import ChatAlert from './ChatAlert';
 import { ChatBox } from './ChatBox';
+import { DatabaseAlert } from './DatabaseAlert';
 import GitCloneButton from './GitCloneButton';
 import LlmErrorAlert from './LLMApiAlert';
 import { Messages, type DisplayMessage } from './Messages.client';
@@ -19,6 +20,7 @@ import { ImportFolderButton } from '~/components/chat/ImportFolderButton';
 import { ImportZipButton } from '~/components/chat/ImportZipButton';
 import DeployChatAlert from '~/components/deploy/DeployAlert';
 import { Menu } from '~/components/sidebar/Menu.client';
+import { DatabaseViewerModal } from '~/components/workbench/DatabaseViewerModal';
 import type { ElementInfo } from '~/components/workbench/Inspector';
 import { WorkbenchReopenButton } from '~/components/workbench/WorkbenchReopenButton';
 import { openApexSettings } from '~/lib/apex-navigation';
@@ -33,7 +35,7 @@ import type { ModelInfo } from '~/lib/modules/llm/types';
 import { expoUrlAtom } from '~/lib/stores/qrCodeStore';
 import type { ShellWatchSuggestion } from '~/lib/stores/shellWatch';
 import { workbenchStore } from '~/lib/stores/workbench';
-import type { ActionAlert, DeployAlert, LlmErrorAlertType } from '~/types/actions';
+import type { ActionAlert, DatabaseAlert as DatabaseAlertType, DeployAlert, LlmErrorAlertType } from '~/types/actions';
 import type { ProgressAnnotation } from '~/types/context';
 import type { DesignScheme } from '~/types/design-scheme';
 import type { ProviderInfo } from '~/types/model';
@@ -73,6 +75,8 @@ interface BaseChatProps {
   setImageDataList?: (dataList: string[]) => void;
   actionAlert?: ActionAlert;
   clearAlert?: () => void;
+  databaseAlert?: DatabaseAlertType;
+  clearDatabaseAlert?: () => void;
   shellWatchAlert?: ShellWatchSuggestion | null;
   shellWatchAutoContinueSeconds?: number | null;
   onShellWatchContinue?: () => void;
@@ -125,6 +129,8 @@ export const BaseChat = React.forwardRef<HTMLDivElement, BaseChatProps>(
       archivedMessages,
       actionAlert,
       clearAlert,
+      databaseAlert,
+      clearDatabaseAlert,
       shellWatchAlert,
       shellWatchAutoContinueSeconds = null,
       onShellWatchContinue,
@@ -491,6 +497,15 @@ export const BaseChat = React.forwardRef<HTMLDivElement, BaseChatProps>(
                       }}
                     />
                   )}
+                  {databaseAlert && (
+                    <DatabaseAlert
+                      alert={databaseAlert}
+                      clearAlert={() => clearDatabaseAlert?.()}
+                      postMessage={(message) => {
+                        sendMessage?.({} as any, message);
+                      }}
+                    />
+                  )}
                   {shellWatchAlert && (
                     <ShellWatchAlert
                       suggestion={shellWatchAlert}
@@ -547,6 +562,7 @@ export const BaseChat = React.forwardRef<HTMLDivElement, BaseChatProps>(
                   selectedElement={selectedElement}
                   setSelectedElement={setSelectedElement}
                 />
+                <DatabaseViewerModal />
               </div>
             </StickToBottom>
             <div className="flex flex-col justify-center">

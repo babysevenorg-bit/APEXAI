@@ -1,6 +1,6 @@
 import type { Change } from 'diff';
 
-export type ActionType = 'file' | 'shell' | 'supabase';
+export type ActionType = 'file' | 'shell' | 'supabase' | 'database';
 
 export interface BaseAction {
   content: string;
@@ -30,7 +30,21 @@ export interface SupabaseAction extends BaseAction {
   projectId?: string;
 }
 
-export type BoltAction = FileAction | ShellAction | StartAction | BuildAction | SupabaseAction;
+export type DatabaseProvider = 'supabase' | 'neon' | 'mongodb';
+export type DatabaseOperation = 'migration' | 'query' | 'import' | 'collection';
+
+/** Generalized, review-first database action for Neon and MongoDB. */
+export interface DatabaseAction extends BaseAction {
+  type: 'database';
+  provider: DatabaseProvider;
+  operation: DatabaseOperation;
+  filePath?: string;
+  projectId?: string;
+  branchId?: string;
+  collection?: string;
+}
+
+export type BoltAction = FileAction | ShellAction | StartAction | BuildAction | SupabaseAction | DatabaseAction;
 
 export type BoltActionData = BoltAction | BaseAction;
 
@@ -48,6 +62,17 @@ export interface SupabaseAlert {
   description: string;
   content: string;
   source?: 'supabase';
+}
+
+export interface DatabaseAlert {
+  type: string;
+  title: string;
+  description: string;
+  content: string;
+  provider: DatabaseProvider;
+  operation: DatabaseOperation;
+  filePath?: string;
+  source?: 'database';
 }
 
 export interface DeployAlert {

@@ -48,13 +48,18 @@ import { pluginManifestSchema } from '~/lib/plugins/schema';
 import { SPIDER_PLUGIN_ID } from '~/lib/plugins/spider';
 import { APEX_SPIDER_SEND_TO_APEX_EVENT, type ApexSpiderSendDetail } from '~/lib/plugins/spiderEvents';
 import { isExpoProjectFiles, projectFilesForExpo, startExpoDeviceQr } from '~/lib/runtime/expoDeviceQr';
+import { applyLocalDatabaseKit } from '~/lib/runtime/localDatabaseKit';
 import {
+  APEX_ENABLE_LOCAL_DATABASE_TOOL,
   APEX_EXPO_DEVICE_QR_TOOL,
+  APEX_OPEN_DATABASE_VIEWER_TOOL,
   callProjectMcpTool,
   PROJECT_TOOL_NAMES,
   startRestoredProject,
 } from '~/lib/runtime/projectMcp';
 import { chatStore } from '~/lib/stores/chat';
+import { databaseConnectorStatuses, refreshDatabaseConnectorStatuses } from '~/lib/stores/databaseConnectors';
+import { closeDatabaseViewer, openDatabaseViewer } from '~/lib/stores/databaseViewer';
 import { logStore } from '~/lib/stores/logs';
 import { useMCPStore } from '~/lib/stores/mcp';
 import { usePluginStore } from '~/lib/stores/plugins';
@@ -86,6 +91,7 @@ import {
   PROMPT_COOKIE_KEY,
   PROVIDER_LIST,
   TOOL_EXECUTION_APPROVAL,
+  WORK_DIR,
 } from '~/utils/constants';
 import { debounce } from '~/utils/debounce';
 import { cubicEasingFn } from '~/utils/easings';
@@ -213,12 +219,18 @@ export const ChatImpl = memo(
     const [fakeLoading, setFakeLoading] = useState(false);
     const [designScheme, setDesignScheme] = useState<DesignScheme>(defaultDesignScheme);
     const actionAlert = useStore(workbenchStore.alert);
+    const databaseAlert = useStore(workbenchStore.DatabaseAlert);
     const deployAlert = useStore(workbenchStore.deployAlert);
     const supabaseConn = useStore(supabaseConnection);
+    const databaseStatuses = useStore(databaseConnectorStatuses);
 
     const selectedProject = supabaseConn.stats?.projects?.find(
       (project) => project.id === supabaseConn.selectedProjectId,
     );
+
+    useEffect(() => {
+      void refreshDatabaseConnectorStatuses();
+    }, []);
 
     // const _supabaseAlert = undefined;
     const { activeProviders, promptId, autoSelectTemplate, contextOptimizationEnabled } = useSettings();
@@ -313,6 +325,16 @@ export const ChatImpl = memo(
           supabaseUrl: mcpSettings.connectorEnabled.supabase ? supabaseConn?.credentials?.supabaseUrl : undefined,
           anonKey: mcpSettings.connectorEnabled.supabase ? supabaseConn?.credentials?.anonKey : undefined,
         },
+      },
+      neon: {
+        status: databaseStatuses.neon,
+        connected: mcpSettings.connectorEnabled.neon && databaseStatuses.neon.configured,
+        selected: false,
+      },
+      mongodb: {
+        status: databaseStatuses.mongodb,
+        connected: mcpSettings.connectorEnabled.mongodb && databaseStatuses.mongodb.configured,
+        selected: false,
       },
       maxLLMSteps: mcpSettings.maxLLMSteps,
       webSearchEnabled: mcpSettings.webSearchEnabled,
@@ -480,6 +502,8 @@ export const ChatImpl = memo(
 
     useEffect(() => {
       const unsubscribe = workbenchStore.projectGeneration.listen(() => {
+        closeDatabaseViewer();
+
         for (const controller of projectToolControllersRef.current.values()) {
           controller.abort();
         }
@@ -488,6 +512,7 @@ export const ChatImpl = memo(
 
       return () => {
         unsubscribe();
+        closeDatabaseViewer();
 
         for (const controller of projectToolControllersRef.current.values()) {
           controller.abort();
@@ -733,6 +758,104 @@ export const ChatImpl = memo(
                 },
               ],
               structuredContent: { armed: true },
+            },
+          });
+
+          return;
+        }
+
+        if (tool === APEX_ENABLE_LOCAL_DATABASE_TOOL) {
+          void (async () => {
+            await workbenchStore.waitForExecutionQueue();
+
+            const result = await workbenchStore.queueProjectMutation(() =>
+              applyLocalDatabaseKit({
+                files: workbenchStore.files.get(),
+                writeFile: (absolutePath, content) => workbenchStore.saveFileContent(absolutePath, content),
+              }),
+            );
+
+            const nextSteps = [
+              'Call project_run_command with command "npm install" and purpose "install".',
+              'Poll that processId with project_get_process_output until exitCode is 0.',
+              'Call project_run_command with command "npm run apex:db" and purpose "run".',
+              'Poll that processId with project_get_process_output until previewReady is true and the port 5544 preview is ready.',
+              'Call apex_open_database_viewer (no arguments) to open the real Apex popup.',
+            ];
+
+            addToolOutput({
+              tool,
+              toolCallId,
+              output: {
+                content: [
+                  {
+                    type: 'text',
+                    text: `Apex applied the deterministic local PGlite kit: ${result.writes.length} new text files, ${result.preserved.length} existing files preserved. Do the following in order: ${nextSteps.join(' ')} Write schema in db/migrations/*.sql and sample rows in db/seed.sql; do not overwrite migrations that already exist. Never invent credentials or a separate SQL console.`,
+                  },
+                ],
+                structuredContent: {
+                  applied: true,
+                  port: 5544,
+                  files: result.writes.map((write) => write.path.replace(`${WORK_DIR}/`, '')),
+                  preserved: result.preserved,
+                  addedDependencies: result.addedDependencies,
+                  addedScripts: result.addedScripts,
+                  nextSteps,
+                },
+              },
+            });
+          })()
+            .catch((error: unknown) => {
+              if (abortController.signal.aborted) {
+                return;
+              }
+
+              addToolOutput({
+                tool,
+                toolCallId,
+                output: {
+                  isError: true,
+                  error: error instanceof Error ? error.message : 'Apex could not provision the local database kit.',
+                },
+              });
+            })
+            .finally(() => {
+              executingProjectCallsRef.current.delete(toolCallId);
+              projectToolControllersRef.current.delete(toolCallId);
+            });
+
+          return;
+        }
+
+        if (tool === APEX_OPEN_DATABASE_VIEWER_TOOL) {
+          const viewer = openDatabaseViewer(workbenchStore.previews.get());
+          executingProjectCallsRef.current.delete(toolCallId);
+          projectToolControllersRef.current.delete(toolCallId);
+
+          if (!viewer) {
+            addToolOutput({
+              tool,
+              toolCallId,
+              output: {
+                isError: true,
+                error:
+                  'No ready database preview exists on port 5544. Start it with project_run_command using "npm run apex:db" and purpose "run", then poll its processId until the preview is ready before calling apex_open_database_viewer again.',
+              },
+            });
+            return;
+          }
+
+          addToolOutput({
+            tool,
+            toolCallId,
+            output: {
+              content: [
+                {
+                  type: 'text',
+                  text: `Apex opened the real database viewer popup from the ready port 5544 preview: ${viewer.url}. Tell the user the popup is open; do not describe or draw a separate SQL console.`,
+                },
+              ],
+              structuredContent: { opened: true, ...viewer },
             },
           });
 
@@ -1572,6 +1695,8 @@ export const ChatImpl = memo(
         setImageDataList={setImageDataList}
         actionAlert={actionAlert}
         clearAlert={() => workbenchStore.clearAlert()}
+        databaseAlert={databaseAlert}
+        clearDatabaseAlert={() => workbenchStore.clearDatabaseAlert()}
         shellWatchAlert={shellWatchAlert}
         shellWatchAutoContinueSeconds={
           shellWatchAutoContinues < MAX_SHELL_WATCH_AUTO_CONTINUATIONS

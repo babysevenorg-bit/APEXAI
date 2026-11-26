@@ -21,6 +21,21 @@ describe('native tool prompt', () => {
     expect(prompt).toContain('row-level security');
   });
 
+  it('requires the Apex local database kit when no cloud database is connected', () => {
+    const prompt = PromptLibrary.getPromptFromLibrary('default', { ...options, projectTools: true });
+
+    expect(prompt).toContain('No cloud database is connected');
+    expect(prompt).toContain('apex_enable_local_database');
+    expect(prompt).toContain('before writing any persistence code');
+    expect(prompt).toContain('db/migrations/*.sql');
+    expect(prompt).toContain('npm run apex:db');
+    expect(prompt).toContain('apex_open_database_viewer');
+    expect(prompt).toContain('port 5544 preview is ready');
+    expect(prompt).toContain('Do not build, sketch, or describe a separate SQL console');
+    expect(prompt).toContain('configured connection and selected project are still required');
+    expect(prompt).not.toContain('row-level security');
+  });
+
   it('retains the legacy prompt for builds without project tools', () => {
     expect(PromptLibrary.getPromptFromLibrary('default', options)).toContain('<boltArtifact');
   });

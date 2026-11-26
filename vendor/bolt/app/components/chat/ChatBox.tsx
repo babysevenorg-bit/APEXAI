@@ -22,6 +22,7 @@ import { SpiderIntroModal } from '~/components/workbench/SpiderIntroModal';
 import { SpiderPanel } from '~/components/workbench/SpiderPanel';
 import { SPIDER_PLUGIN_ID } from '~/lib/plugins/spider';
 import { APEX_SPIDER_TRY_PROMPT, hasSeenSpiderIntro, markSpiderIntroSeen } from '~/lib/plugins/spiderEvents';
+import { databaseViewerUrl, openDatabaseViewer, selectReadyDatabasePreview } from '~/lib/stores/databaseViewer';
 import { isGitHubConnected } from '~/lib/stores/githubConnection';
 import { isGitLabConnected } from '~/lib/stores/gitlabConnection';
 import { useMCPStore, type ConnectorId } from '~/lib/stores/mcp';
@@ -37,6 +38,7 @@ import {
 } from '~/lib/stores/supabase';
 import { terminalContextAttachments } from '~/lib/stores/terminalContext';
 import { vercelConnection } from '~/lib/stores/vercel';
+import { workbenchStore } from '~/lib/stores/workbench';
 import type { DesignScheme } from '~/types/design-scheme';
 import type { ProviderInfo } from '~/types/model';
 import { classNames } from '~/utils/classNames';
@@ -106,6 +108,8 @@ export const ChatBox: React.FC<ChatBoxProps> = (props) => {
   const vercelConnected = !!useStore(vercelConnection).user;
   const netlifyConnected = !!useStore(netlifyConnection).user;
   const expoUrl = useStore(expoUrlAtom);
+  const readyDatabasePreview = selectReadyDatabasePreview(useStore(workbenchStore.previews));
+  const databaseViewerAvailable = readyDatabasePreview ? !!databaseViewerUrl(readyDatabasePreview) : false;
 
   const spiderEnabled = usePluginStore((state) =>
     state.plugins.some((plugin) => plugin.id === SPIDER_PLUGIN_ID && plugin.enabled),
@@ -573,6 +577,13 @@ export const ChatBox: React.FC<ChatBoxProps> = (props) => {
           </div>
           {expoUrl && (
             <IconButton icon="i-ph:qr-code" onClick={() => props.setQrModalOpen(true)} title="Show Expo Go QR" />
+          )}
+          {databaseViewerAvailable && (
+            <IconButton
+              icon="i-ph:database"
+              onClick={() => openDatabaseViewer(workbenchStore.previews.get())}
+              title="Open Apex database viewer"
+            />
           )}
           <IconButton
             icon="i-ph:shield-check"

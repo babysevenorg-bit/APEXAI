@@ -15,6 +15,9 @@ const RATE_LIMITS: Record<string, { windowMs: number; maxRequests: number }> = {
   // Netlify API endpoints
   '/api/netlify-*': { windowMs: 60 * 1000, maxRequests: 20 }, // 20 requests per minute
 
+  // Database connector status reads and explicitly-applied writes
+  '/api/database/*': { windowMs: 60 * 1000, maxRequests: 20 }, // 20 requests per minute
+
   // General API endpoints fallback
   '/api/*': { windowMs: 15 * 60 * 1000, maxRequests: 100 }, // 100 requests per 15 minutes
 };

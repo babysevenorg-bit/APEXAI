@@ -7,6 +7,7 @@ import { PortDropdown } from './PortDropdown';
 import { ScreenshotSelector } from './ScreenshotSelector';
 import { IconButton } from '~/components/ui/IconButton';
 import { ExpoQrModal } from '~/components/workbench/ExpoQrModal';
+import { databaseViewerUrl, openDatabaseViewer, selectReadyDatabasePreview } from '~/lib/stores/databaseViewer';
 import { expoUrlAtom } from '~/lib/stores/qrCodeStore';
 import { workbenchStore } from '~/lib/stores/workbench';
 
@@ -97,6 +98,7 @@ export const Preview = memo(({ selectedElement, setSelectedElement }: PreviewPro
   const [showDeviceFrameInPreview, setShowDeviceFrameInPreview] = useState(false);
   const expoUrl = useStore(expoUrlAtom);
   const [isExpoQrModalOpen, setIsExpoQrModalOpen] = useState(false);
+  const readyDatabasePreview = selectReadyDatabasePreview(previews);
 
   useEffect(() => {
     if (!activePreview) {
@@ -894,6 +896,14 @@ export const Preview = memo(({ selectedElement, setSelectedElement }: PreviewPro
           />
 
           {expoUrl && <IconButton icon="i-ph:qr-code" onClick={() => setIsExpoQrModalOpen(true)} title="Show QR" />}
+
+          {readyDatabasePreview && databaseViewerUrl(readyDatabasePreview) && (
+            <IconButton
+              icon="i-ph:database"
+              onClick={() => openDatabaseViewer(workbenchStore.previews.get())}
+              title="Open Apex database viewer"
+            />
+          )}
 
           <ExpoQrModal open={isExpoQrModalOpen} onClose={() => setIsExpoQrModalOpen(false)} />
 

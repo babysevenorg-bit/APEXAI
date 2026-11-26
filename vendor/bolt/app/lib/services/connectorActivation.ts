@@ -1,3 +1,5 @@
+import { databaseApiFetch } from '~/lib/services/databaseApi';
+import { setDatabaseConnectorStatus } from '~/lib/stores/databaseConnectors';
 import { githubConnectionStore } from '~/lib/stores/githubConnection';
 import { gitlabConnection, gitlabConnectionStore } from '~/lib/stores/gitlabConnection';
 import { useMCPStore } from '~/lib/stores/mcp';
@@ -8,7 +10,8 @@ import type { NetlifyUser } from '~/types/netlify';
 import type { SupabaseStats, SupabaseUser } from '~/types/supabase';
 import type { VercelUser, VercelUserResponse } from '~/types/vercel';
 
-export type ConnectorActivationId = 'github' | 'gitlab' | 'vercel' | 'netlify' | 'supabase' | 'browserUseCloud';
+export type ConnectorActivationId =
+  'github' | 'gitlab' | 'vercel' | 'netlify' | 'supabase' | 'neon' | 'mongodb' | 'browserUseCloud';
 
 // Browser Use Cloud MCP server configuration
 const BROWSER_USE_SERVER = 'browser-use-cloud';
@@ -28,6 +31,62 @@ async function ensureServerCredential(endpoint: string) {
   if (!response.ok) {
     throw new Error(`No valid API key is configured. Add a key to enable this connector.`);
   }
+}
+
+interface DatabaseStatusResponse {
+  status?: {
+    configured?: boolean;
+    source?: 'user' | 'apex' | null;
+    maskedConnectionString?: string;
+    maskedApiKey?: string;
+    metadata?: Record<string, string>;
+    updatedAt?: string;
+  };
+  error?: string;
+}
+
+/**
+ * Only the masked status returned by the server is kept in renderer state. The
+ * entered secret is posted once and discarded as soon as this call resolves.
+ */
+async function activateDatabaseConnector(connector: 'neon' | 'mongodb', enteredSecret: string) {
+  const label = connector === 'neon' ? 'Neon' : 'MongoDB';
+  const secret = enteredSecret.trim();
+  const endpoint = `/database/${connector}`;
+
+  if (!secret) {
+    const response = await databaseApiFetch(endpoint);
+
+    if (!response.ok) {
+      throw new Error(`No ${label} credential is configured. Add one to enable this connector.`);
+    }
+
+    const data = (await response.json()) as DatabaseStatusResponse;
+
+    if (!data.status?.configured) {
+      throw new Error(`No ${label} credential is configured. Add one to enable this connector.`);
+    }
+
+    setDatabaseConnectorStatus(connector, data.status);
+
+    return;
+  }
+
+  const field = /^(?:postgres(?:ql)?|mongodb(?:\+srv)?):\/\//i.test(secret) ? 'connectionString' : 'apiKey';
+
+  const response = await databaseApiFetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ [field]: secret }),
+  });
+
+  const data = (await response.json()) as DatabaseStatusResponse;
+
+  if (!response.ok || !data.status?.configured) {
+    throw new Error(data.error || `${label} rejected this credential. Check it and try again.`);
+  }
+
+  setDatabaseConnectorStatus(connector, data.status);
 }
 
 export async function activateConnector(connector: ConnectorActivationId, enteredApiKey = '') {
@@ -147,6 +206,12 @@ export async function activateConnector(connector: ConnectorActivationId, entere
 
       updateSupabaseConnection({ user: data.user, stats: data.stats, token });
 
+      return;
+    }
+
+    case 'neon':
+    case 'mongodb': {
+      await activateDatabaseConnector(connector, apiKey);
       return;
     }
 

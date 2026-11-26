@@ -46,6 +46,22 @@ export interface StreamingOptions extends DerivedStreamOptions {
       supabaseUrl?: string;
     };
   };
+
+  /** Non-secret status only. Raw credentials are never part of this option. */
+  databaseConnections?: Partial<
+    Record<
+      'neon' | 'mongodb',
+      {
+        connected: boolean;
+        selected: boolean;
+        status?: {
+          configured: boolean;
+          source: 'user' | 'apex' | null;
+          metadata: Record<string, string>;
+        };
+      }
+    >
+  >;
 }
 
 const logger = createScopedLogger('stream-text');
@@ -230,6 +246,38 @@ export async function streamText(props: {
     systemPrompt = withDevelopmentCommentaryWorkstyle(systemPrompt);
   }
 
+  const databaseConnections = options?.databaseConnections;
+
+  if (databaseConnections && (databaseConnections.neon || databaseConnections.mongodb)) {
+    const connectorLines = (['neon', 'mongodb'] as const)
+      .map((connector) => {
+        const connection = databaseConnections[connector];
+
+        if (!connection) {
+          return null;
+        }
+
+        const label = connector === 'neon' ? 'Neon' : 'MongoDB';
+        const configured = connection.connected || connection.status?.configured === true;
+        const target = connection.status?.metadata?.label ?? connection.status?.metadata?.host;
+
+        return `- ${label}: ${configured ? 'connected' : 'not connected'}${target ? ` (${String(target).slice(0, 128)})` : ''}.`;
+      })
+      .filter((line): line is string => line !== null);
+
+    if (connectorLines.length > 0) {
+      systemPrompt = `${systemPrompt}
+
+<apex_database_connectors>
+  Apex cloud database connectors are available for reviewed migrations and collection operations.
+  ${connectorLines.join('\n  ')}
+  Never ask for, print, or write a connection string or API key into chat, project files, or generated code. Generated apps must read DATABASE_URL / NEON_API_KEY or MONGODB_URI from their environment and include a .env.example.
+  For Neon changes, produce a portable SQL file first. Present a <boltAction type="database" provider="neon" operation="migration" filePath="..."> block for user review; Apex never applies it automatically.
+  For MongoDB changes, produce a bounded JSON operation for user review. Present a <boltAction type="database" provider="mongodb" operation="collection" filePath="..."> block; destructive commands require explicit confirmation.
+</apex_database_connectors>`;
+    }
+  }
+
   if (chatMode === 'build' && agentMode && !options?.prepareStep) {
     systemPrompt = `${systemPrompt}
 
@@ -356,13 +404,15 @@ export async function streamText(props: {
   );
 
   /*
-   * supabaseConnection is Apex's own option, not a v7 one. It is consumed above
-   * to build the system prompt, and must not be forwarded, because v7 spreads
-   * unknown keys all the way into the model call where they are silently
-   * ignored. messages is excluded because this module builds the prompt itself.
+   * supabaseConnection and databaseConnections are Apex's own options, not v7
+   * ones. They are consumed above to build the system prompt, and must not be
+   * forwarded, because v7 spreads unknown keys all the way into the model call
+   * where they are silently ignored. messages is excluded because this module
+   * builds the prompt itself.
    */
   const {
     supabaseConnection: _supabaseConnection,
+    databaseConnections: _databaseConnections,
     messages: _messages,
     system: additionalSystemInstructions,
     onToolCallRetry,

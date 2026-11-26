@@ -1,7 +1,13 @@
 import { asSchema, isStepCount, simulateReadableStream, streamText, toUIMessageStream } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import { describe, expect, it } from 'vitest';
-import { getProjectToolNames, projectToolDefinitions } from './projectMcp.shared';
+import {
+  APEX_ENABLE_LOCAL_DATABASE_TOOL,
+  APEX_OPEN_DATABASE_VIEWER_TOOL,
+  APEX_SHELL_WATCH_TOOL,
+  getProjectToolNames,
+  projectToolDefinitions,
+} from './projectMcp.shared';
 
 describe('getProjectToolNames', () => {
   it('includes both built-in web tools when web search is enabled', () => {
@@ -18,9 +24,28 @@ describe('getProjectToolNames', () => {
     expect(tools).not.toContain('web_fetch');
     expect(tools).toContain('project_read_file');
   });
+
+  it('keeps every Apex-owned tool available', () => {
+    const tools = getProjectToolNames(true);
+
+    expect(tools).toContain('apex_start_expo_device_qr');
+    expect(tools).toContain(APEX_SHELL_WATCH_TOOL);
+    expect(tools).toContain(APEX_ENABLE_LOCAL_DATABASE_TOOL);
+    expect(tools).toContain(APEX_OPEN_DATABASE_VIEWER_TOOL);
+  });
 });
 
 describe('project tool input validation', () => {
+  it('accepts no arguments for the Apex local database tools', () => {
+    for (const name of [APEX_ENABLE_LOCAL_DATABASE_TOOL, APEX_OPEN_DATABASE_VIEWER_TOOL] as const) {
+      const schema = projectToolDefinitions[name].inputSchema;
+
+      expect(schema.parse({})).toEqual({});
+      expect(() => schema.parse({ path: 'src/App.tsx' })).toThrow();
+      expect(projectToolDefinitions[name].description).toContain('Apex-only');
+    }
+  });
+
   it('publishes the numbered edit arguments as required top-level schema fields', async () => {
     const schema = await asSchema(projectToolDefinitions.project_replace_lines.inputSchema).jsonSchema;
 

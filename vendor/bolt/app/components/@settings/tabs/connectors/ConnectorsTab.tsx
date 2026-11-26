@@ -2,6 +2,7 @@ import { motion } from 'framer-motion';
 import { useEffect, useState } from 'react';
 import { toast } from 'react-toastify';
 import BrowserUseCloudTab from '~/components/@settings/tabs/connectors/BrowserUseCloudTab';
+import { DatabaseConnectorConfig } from '~/components/@settings/tabs/connectors/DatabaseConnectorConfig';
 import GitHubTab from '~/components/@settings/tabs/github/GitHubTab';
 import GitLabTab from '~/components/@settings/tabs/gitlab/GitLabTab';
 import NetlifyTab from '~/components/@settings/tabs/netlify/NetlifyTab';
@@ -10,10 +11,11 @@ import VercelTab from '~/components/@settings/tabs/vercel/VercelTab';
 import { Dialog, DialogDescription, DialogRoot, DialogTitle, DialogButton } from '~/components/ui/Dialog';
 import { Switch } from '~/components/ui/Switch';
 import { activateConnector, type ConnectorActivationId } from '~/lib/services/connectorActivation';
-import { useMCPStore, type ConnectorId } from '~/lib/stores/mcp';
+import { refreshDatabaseConnectorStatuses } from '~/lib/stores/databaseConnectors';
+import { useMCPStore, type SettingsConnectorId } from '~/lib/stores/mcp';
 import { classNames } from '~/utils/classNames';
 
-type ConnectorType = 'github' | 'gitlab' | 'vercel' | 'netlify' | 'supabase' | 'browser-use-cloud';
+type ConnectorType = 'github' | 'gitlab' | 'vercel' | 'netlify' | 'supabase' | 'neon' | 'mongodb' | 'browser-use-cloud';
 
 interface Connector {
   id: ConnectorType;
@@ -116,6 +118,20 @@ const CONNECTORS: Connector[] = [
     category: 'database',
   },
   {
+    id: 'neon',
+    name: 'Neon',
+    description: 'Apply reviewed Postgres migrations to Neon branches with server-held credentials',
+    icon: <div className="i-ph:database w-5 h-5" />,
+    category: 'database',
+  },
+  {
+    id: 'mongodb',
+    name: 'MongoDB',
+    description: 'Run reviewed collection operations with server-held MongoDB credentials',
+    icon: <div className="i-ph:leaf w-5 h-5" />,
+    category: 'database',
+  },
+  {
     id: 'browser-use-cloud',
     name: 'Browser Use Cloud',
     description: 'Run hosted browser tasks and inspect websites from your chat',
@@ -147,12 +163,28 @@ export default function ConnectorsTab() {
     if (!isInitialized) {
       void initialize();
     }
+
+    void refreshDatabaseConnectorStatuses();
   }, [initialize, isInitialized]);
+
+  useEffect(() => {
+    const openConnector = (event: Event) => {
+      const connector = (event as CustomEvent<string>).detail;
+
+      if (connector === 'neon' || connector === 'mongodb') {
+        setSelectedConnector(connector);
+      }
+    };
+
+    document.addEventListener('open-database-connector', openConnector);
+
+    return () => document.removeEventListener('open-database-connector', openConnector);
+  }, []);
 
   const getActivationId = (connector: Connector): ConnectorActivationId =>
     connector.id === 'browser-use-cloud' ? 'browserUseCloud' : connector.id;
 
-  const getSettingsId = (connector: Connector): ConnectorId =>
+  const getSettingsId = (connector: Connector): SettingsConnectorId =>
     connector.id === 'browser-use-cloud' ? 'browserUseCloud' : connector.id;
 
   const handleConnectorToggle = async (connector: Connector, enabled: boolean) => {
@@ -245,6 +277,9 @@ export default function ConnectorsTab() {
         return <NetlifyTab />;
       case 'supabase':
         return <SupabaseTab />;
+      case 'neon':
+      case 'mongodb':
+        return <DatabaseConnectorConfig connector={selectedConnector} />;
       case 'browser-use-cloud':
         return <BrowserUseCloudTab />;
       default:
@@ -378,11 +413,15 @@ export default function ConnectorsTab() {
           <Dialog className="max-w-[min(520px,calc(100vw-2rem))] p-6" showCloseButton onClose={closeCredentialDialog}>
             <DialogTitle>Enable {credentialConnector.name}</DialogTitle>
             <DialogDescription>
-              Enter a valid API key to turn this connector on. If validation fails, it stays off. After it is enabled,
-              use the Configure page for its remaining settings.
+              {credentialConnector.id === 'neon' || credentialConnector.id === 'mongodb'
+                ? 'Enter a connection string or API key to turn this connector on. Apex stores it encrypted on the server and only shows masked previews.'
+                : 'Enter a valid API key to turn this connector on. If validation fails, it stays off. After it is enabled, use the Configure page for its remaining settings.'}
             </DialogDescription>
             <label className="mt-5 block text-sm font-medium" htmlFor="connector-api-key">
-              {credentialConnector.name} API key
+              {credentialConnector.name}{' '}
+              {credentialConnector.id === 'neon' || credentialConnector.id === 'mongodb'
+                ? 'connection string or API key'
+                : 'API key'}
             </label>
             <input
               id="connector-api-key"

@@ -4,7 +4,13 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { numberProjectLines, replaceProjectLines, replaceProjectText } from './projectFilePatch';
 import { getFileRevision, validateProjectSource } from './projectFileValidation';
 import { MAX_LIST_RESULTS, PROJECT_TOOL_NAMES, projectToolDefinitions } from './projectMcp.shared';
-export { APEX_EXPO_DEVICE_QR_TOOL, PROJECT_TOOL_NAMES, projectToolDefinitions } from './projectMcp.shared';
+export {
+  APEX_ENABLE_LOCAL_DATABASE_TOOL,
+  APEX_EXPO_DEVICE_QR_TOOL,
+  APEX_OPEN_DATABASE_VIEWER_TOOL,
+  PROJECT_TOOL_NAMES,
+  projectToolDefinitions,
+} from './projectMcp.shared';
 import { searchWithRipgrep } from './ripgrepClient';
 import { playCommandDoneSound, playCommandErrorSound } from '~/lib/audio/notificationSounds';
 import {
@@ -910,10 +916,7 @@ export async function createProjectMcpBridge() {
               if (workbenchStore.projectGeneration.get() === bridgeProjectGeneration && chatId.get() === bridgeChatId) {
                 playCommandErrorSound();
 
-                if (
-                  shellWatch &&
-                  Date.now() - shellWatch.armedAt < SHELL_WATCH_ARM_WINDOW_MS
-                ) {
+                if (shellWatch && Date.now() - shellWatch.armedAt < SHELL_WATCH_ARM_WINDOW_MS) {
                   dispatchShellWatchContinuation({
                     processId,
                     command,

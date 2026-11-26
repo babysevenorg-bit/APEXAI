@@ -1,4 +1,7 @@
-import type { ApexWindowBridge } from '../../electron/preload/index';
+interface ApexWindowBridge {
+  restore: () => Promise<void>;
+  isHidden: () => Promise<boolean>;
+}
 
 declare global {
   interface Window {

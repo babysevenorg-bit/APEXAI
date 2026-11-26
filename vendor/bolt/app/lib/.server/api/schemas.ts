@@ -42,6 +42,7 @@ export const REQUEST_LIMITS = {
   MAX_LLM_STEPS: 50,
   MAX_SUPABASE_URL_CHARS: 2048,
   MAX_ANON_KEY_CHARS: 512,
+  MAX_DB_METADATA_CHARS: 512,
 } as const;
 
 /**
@@ -135,6 +136,61 @@ const supabaseSchema = z.looseObject({
     .optional(),
 });
 
+/**
+ * Neon/MongoDB status sent by the renderer is non-secret by construction: the
+ * server vault only returns status, source, masked previews, metadata and
+ * updatedAt. These transforms re-project that shape here so a crafted client
+ * cannot smuggle a raw connection string through an extra field.
+ */
+const databaseStatusSchema = z
+  .looseObject({
+    configured: z.boolean(),
+    source: z.enum(['user', 'apex']).nullable(),
+    maskedConnectionString: z.string().max(REQUEST_LIMITS.MAX_DB_METADATA_CHARS).optional(),
+    maskedApiKey: z.string().max(256).optional(),
+    metadata: z
+      .record(z.string().regex(/^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/), z.string().max(REQUEST_LIMITS.MAX_DB_METADATA_CHARS))
+      .optional(),
+    updatedAt: z.string().max(64).optional(),
+  })
+  .transform(({ configured, source, maskedConnectionString, maskedApiKey, metadata, updatedAt }) => {
+    const safeMetadata = Object.fromEntries(
+      Object.entries(metadata ?? {})
+        .filter(([key]) => !/(?:key|token|secret|password|passwd|pwd|uri|url|auth)/i.test(key))
+        .slice(0, 12),
+    );
+
+    return {
+      configured,
+      source,
+      ...(maskedConnectionString?.includes('••••')
+        ? { maskedConnectionString: maskedConnectionString.slice(0, REQUEST_LIMITS.MAX_DB_METADATA_CHARS) }
+        : {}),
+      ...(maskedApiKey?.includes('••••') ? { maskedApiKey: maskedApiKey.slice(0, 256) } : {}),
+      metadata: safeMetadata,
+      ...(updatedAt ? { updatedAt: updatedAt.slice(0, 64) } : {}),
+    };
+  });
+
+const databaseConnectionSchema = z
+  .looseObject({
+    status: databaseStatusSchema.optional(),
+    connected: z.boolean().optional(),
+    selected: z.boolean().optional(),
+  })
+  .transform(({ status, connected, selected }) => ({
+    status,
+    connected: connected ?? status?.configured ?? false,
+    selected: selected ?? false,
+  }));
+
+const SECRET_LIKE_KEY = /(?:apiKeys?|token|secret|password|passwd|pwd|connectionString|mongo(?:db)?Uri|neonApiKey)/i;
+
+/** Chat credentials come from cookies; anything secret-looking in the body is dropped. */
+function stripSecretLikeFields(body: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(body).filter(([key]) => !SECRET_LIKE_KEY.test(key)));
+}
+
 /*
  * Body of POST /api/chat.
  *
@@ -158,6 +214,8 @@ export const chatRequestSchema = z
     agentMode: z.boolean().optional(),
     designScheme: designSchemeSchema.optional(),
     supabase: supabaseSchema.optional(),
+    neon: databaseConnectionSchema.optional(),
+    mongodb: databaseConnectionSchema.optional(),
     maxLLMSteps: z.number().int().min(1).max(REQUEST_LIMITS.MAX_LLM_STEPS).optional(),
     webSearchEnabled: z.boolean().optional(),
     connectorEnabled: z
@@ -167,6 +225,8 @@ export const chatRequestSchema = z
         vercel: z.boolean().optional(),
         netlify: z.boolean().optional(),
         supabase: z.boolean().optional(),
+        neon: z.boolean().optional(),
+        mongodb: z.boolean().optional(),
         browserUseCloud: z.boolean().optional(),
       })
       .optional(),
@@ -185,7 +245,7 @@ export const chatRequestSchema = z
       .max(20)
       .optional(),
   })
-  .transform(({ apiKeys: _discarded, ...rest }) => rest);
+  .transform((body) => stripSecretLikeFields(body) as typeof body);
 
 export type ChatRequest = z.infer<typeof chatRequestSchema>;
 

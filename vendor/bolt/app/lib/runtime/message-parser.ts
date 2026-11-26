@@ -1,4 +1,14 @@
-import type { ActionType, BoltAction, BoltActionData, FileAction, ShellAction, SupabaseAction } from '~/types/actions';
+import type {
+  ActionType,
+  BoltAction,
+  BoltActionData,
+  DatabaseAction,
+  DatabaseOperation,
+  DatabaseProvider,
+  FileAction,
+  ShellAction,
+  SupabaseAction,
+} from '~/types/actions';
 import type { BoltArtifactData } from '~/types/artifact';
 import { createScopedLogger } from '~/utils/logger';
 import { unreachable } from '~/utils/unreachable';
@@ -9,6 +19,9 @@ const ARTIFACT_ACTION_TAG_OPEN = '<boltAction';
 const ARTIFACT_ACTION_TAG_CLOSE = '</boltAction>';
 const BOLT_QUICK_ACTIONS_OPEN = '<bolt-quick-actions>';
 const BOLT_QUICK_ACTIONS_CLOSE = '</bolt-quick-actions>';
+
+const DATABASE_PROVIDERS: DatabaseProvider[] = ['supabase', 'neon', 'mongodb'];
+const DATABASE_OPERATIONS: DatabaseOperation[] = ['migration', 'query', 'import', 'collection'];
 
 const logger = createScopedLogger('MessageParser');
 
@@ -376,6 +389,47 @@ export class StreamingMessageParser {
 
         (actionAttributes as SupabaseAction).filePath = filePath;
       }
+    } else if (actionType === 'database') {
+      const provider = this.#extractAttribute(actionTag, 'provider') as DatabaseProvider;
+      const operation = this.#extractAttribute(actionTag, 'operation') as DatabaseOperation;
+
+      if (!DATABASE_PROVIDERS.includes(provider)) {
+        logger.warn(`Invalid or missing provider for database action: ${provider}`);
+        throw new Error(`Invalid database provider: ${provider}`);
+      }
+
+      if (!DATABASE_OPERATIONS.includes(operation)) {
+        logger.warn(`Invalid or missing operation for database action: ${operation}`);
+        throw new Error(`Invalid database operation: ${operation}`);
+      }
+
+      const databaseAction = actionAttributes as DatabaseAction;
+      databaseAction.provider = provider;
+      databaseAction.operation = operation;
+
+      /*
+       * Only non-secret identifiers are copied from the tag. Connection strings,
+       * API keys and tokens are never accepted as attributes; credentials live
+       * in the server vault and are resolved at apply time.
+       */
+      for (const attribute of ['projectId', 'branchId', 'collection'] as const) {
+        const value = this.#extractAttribute(actionTag, attribute);
+
+        if (value) {
+          databaseAction[attribute] = value.slice(0, 256);
+        }
+      }
+
+      if (operation === 'migration' || operation === 'import') {
+        const filePath = this.#extractAttribute(actionTag, 'filePath');
+
+        if (!filePath) {
+          logger.warn(`${operation} requires a filePath`);
+          throw new Error(`${operation} requires a filePath`);
+        }
+
+        databaseAction.filePath = filePath.slice(0, 1024);
+      }
     } else if (actionType === 'file') {
       const filePath = this.#extractAttribute(actionTag, 'filePath') as string;
 
@@ -395,7 +449,7 @@ export class StreamingMessageParser {
       logger.warn(`Unknown action type '${actionType}'`);
     }
 
-    return actionAttributes as FileAction | ShellAction;
+    return actionAttributes as FileAction | ShellAction | SupabaseAction | DatabaseAction;
   }
 
   #extractAttribute(tag: string, attributeName: string): string | undefined {

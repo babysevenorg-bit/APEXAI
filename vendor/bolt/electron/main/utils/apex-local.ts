@@ -7,17 +7,27 @@
 
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from 'node:crypto';
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { networkInterfaces } from 'node:os';
 import path from 'node:path';
 import { app, safeStorage } from 'electron';
-import { store } from './store';
+import {
+  APEX_DATABASE_ROUTES,
+  DATABASE_LIMITS,
+  assertDatabaseWriteAllowed,
+  databaseMetadataFromInput,
+  isDatabaseConnectorId,
+  isDatabaseOperation,
+  isDatabaseProvider,
+  maskConnectionString,
+  maskSecret,
+  redactDatabaseError,
+  toPublicDatabaseStatus,
+  validateDatabaseCredentialInput,
+  type DatabaseConnectorId,
+  type DatabaseCredentialInput,
+  type DatabaseOperation,
+} from '../../../app/lib/common/databaseConnectors';
 import {
   DEFAULT_APEX_MODEL,
   DEFAULT_NVIDIA_BASE_URL,
@@ -33,6 +43,7 @@ import {
   type ProviderId,
   type RawModel,
 } from './apex-local-contract';
+import { store } from './store';
 
 type CredentialSource = 'user' | 'apex';
 
@@ -160,6 +171,7 @@ function resolveAppSecret(): string {
     const generated = randomBytes(32).toString('hex');
     store.set(APP_SECRET_FIELD, safeStorage.encryptString(generated).toString('base64'));
     cachedAppSecret = generated;
+
     return generated;
   }
 
@@ -173,6 +185,7 @@ function resolveAppSecret(): string {
   const generated = randomBytes(32).toString('hex');
   store.set(APP_SECRET_FALLBACK_FIELD, generated);
   cachedAppSecret = generated;
+
   return generated;
 }
 
@@ -215,11 +228,14 @@ function decryptRecord(record: EncryptedRecord): StoredCredential | null {
   try {
     const decipher = createDecipheriv('aes-256-gcm', vaultKey(), Buffer.from(record.iv, 'base64url'));
     decipher.setAuthTag(Buffer.from(record.tag, 'base64url'));
+
     const decoded = Buffer.concat([
       decipher.update(Buffer.from(record.payload, 'base64url')),
       decipher.final(),
     ]).toString('utf8');
+
     const parsed = JSON.parse(decoded) as StoredCredential;
+
     return parsed && typeof parsed.apiKey === 'string' ? parsed : null;
   } catch {
     return null;
@@ -238,6 +254,7 @@ function storedCredential(provider: ProviderId): StoredCredential | null {
 function saveCredential(provider: ProviderId, apiKey: string, baseUrl: string): StoredCredential {
   const now = new Date().toISOString();
   const previous = storedCredential(provider);
+
   const record: StoredCredential = {
     apiKey,
     baseUrl,
@@ -245,9 +262,11 @@ function saveCredential(provider: ProviderId, apiKey: string, baseUrl: string): 
     createdAt: previous?.createdAt ?? now,
     updatedAt: now,
   };
+
   const vault = readVault();
   vault[recordId(provider)] = encryptRecord(record);
   writeVault(vault);
+
   return record;
 }
 
@@ -327,6 +346,7 @@ function setActiveConfig(value: Omit<ActiveConfig, 'updatedAt'>): ActiveConfig {
   const file = activeProviderFile();
   mkdirSync(path.dirname(file), { recursive: true });
   writeFileSync(file, JSON.stringify(config, null, 2), { mode: 0o600 });
+
   return config;
 }
 
@@ -430,6 +450,192 @@ async function readJson(request: Request): Promise<Record<string, unknown>> {
   }
 }
 
+async function readBoundedJson(request: Request, maxBytes: number): Promise<Record<string, unknown>> {
+  const declared = Number(request.headers.get('content-length'));
+
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    throw new Error('Request body is too large.');
+  }
+
+  const text = await request.text();
+
+  if (text.length > maxBytes) {
+    throw new Error('Request body is too large.');
+  }
+
+  try {
+    const value = JSON.parse(text) as unknown;
+    return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+  } catch {
+    throw new Error('Request body must be a JSON object.');
+  }
+}
+
+interface DatabaseRecord {
+  connectionString?: string;
+  apiKey?: string;
+  metadata: Record<string, string>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+type DatabaseVaultFile = Record<string, EncryptedRecord>;
+
+function databaseCredentialsFile(): string {
+  return path.join(dataDirectory(), 'apex-local-database-credentials.json');
+}
+
+function readDatabaseVault(): DatabaseVaultFile {
+  if (!existsSync(databaseCredentialsFile())) {
+    return {};
+  }
+
+  try {
+    const parsed = JSON.parse(readFileSync(databaseCredentialsFile(), 'utf8')) as DatabaseVaultFile;
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeDatabaseVault(vault: DatabaseVaultFile): void {
+  const file = databaseCredentialsFile();
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, JSON.stringify(vault, null, 2), { mode: 0o600 });
+}
+
+function encryptDatabaseRecord(record: DatabaseRecord): EncryptedRecord {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', vaultKey(), iv);
+  const payload = Buffer.concat([cipher.update(JSON.stringify(record), 'utf8'), cipher.final()]);
+
+  return {
+    iv: iv.toString('base64url'),
+    tag: cipher.getAuthTag().toString('base64url'),
+    payload: payload.toString('base64url'),
+  };
+}
+
+function decryptDatabaseRecord(record: EncryptedRecord): DatabaseRecord | null {
+  try {
+    const decipher = createDecipheriv('aes-256-gcm', vaultKey(), Buffer.from(record.iv, 'base64url'));
+    decipher.setAuthTag(Buffer.from(record.tag, 'base64url'));
+
+    const decoded = Buffer.concat([
+      decipher.update(Buffer.from(record.payload, 'base64url')),
+      decipher.final(),
+    ]).toString('utf8');
+
+    const parsed = JSON.parse(decoded) as DatabaseRecord;
+
+    return parsed && typeof parsed.updatedAt === 'string' && parsed.metadata ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function databaseRecordId(connector: DatabaseConnectorId): string {
+  return `database:${connector}`;
+}
+
+function environmentDatabaseRecord(connector: DatabaseConnectorId): DatabaseRecord | null {
+  const now = new Date().toISOString();
+
+  const connectionString =
+    connector === 'neon'
+      ? process.env.NEON_DATABASE_URL?.trim() || process.env.DATABASE_URL?.trim()
+      : process.env.MONGODB_URI?.trim();
+  const apiKey =
+    connector === 'neon'
+      ? process.env.NEON_API_KEY?.trim()
+      : process.env.MONGODB_API_KEY?.trim() || process.env.MONGODB_DATA_API_KEY?.trim();
+
+  if (!connectionString && !apiKey) {
+    return null;
+  }
+
+  return {
+    ...(connectionString ? { connectionString } : {}),
+    ...(apiKey ? { apiKey } : {}),
+    metadata: databaseMetadataFromInput(connector, {
+      ...(connectionString ? { connectionString } : {}),
+      ...(apiKey ? { apiKey } : {}),
+      ...(connector === 'neon'
+        ? { projectId: process.env.NEON_PROJECT_ID, branchId: process.env.NEON_BRANCH_ID }
+        : { appId: process.env.MONGODB_DATA_APP_ID, baseUrl: process.env.MONGODB_DATA_API_URL }),
+    }),
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+function resolveDatabaseCredential(
+  connector: DatabaseConnectorId,
+): { record: DatabaseRecord; source: 'user' | 'apex' } | null {
+  const stored = readDatabaseVault()[databaseRecordId(connector)];
+  const decrypted = stored ? decryptDatabaseRecord(stored) : null;
+
+  if (decrypted) {
+    return { record: decrypted, source: 'user' };
+  }
+
+  const environment = environmentDatabaseRecord(connector);
+
+  return environment ? { record: environment, source: 'apex' } : null;
+}
+
+function databaseStatus(connector: DatabaseConnectorId) {
+  const resolved = resolveDatabaseCredential(connector);
+
+  if (!resolved) {
+    return toPublicDatabaseStatus({ configured: false, source: null, metadata: {} });
+  }
+
+  const { record, source } = resolved;
+
+  return toPublicDatabaseStatus({
+    configured: true,
+    source,
+    ...(record.connectionString ? { maskedConnectionString: maskConnectionString(record.connectionString) } : {}),
+    ...(record.apiKey ? { maskedApiKey: maskSecret(record.apiKey) } : {}),
+    metadata: record.metadata,
+    updatedAt: record.updatedAt,
+  });
+}
+
+function allDatabaseStatuses() {
+  return Object.fromEntries((['neon', 'mongodb'] as const).map((connector) => [connector, databaseStatus(connector)]));
+}
+
+function saveDatabaseCredential(connector: DatabaseConnectorId, input: DatabaseCredentialInput) {
+  validateDatabaseCredentialInput(connector, input);
+
+  const vault = readDatabaseVault();
+  const previous = resolveDatabaseCredential(connector)?.record;
+  const now = new Date().toISOString();
+
+  const record: DatabaseRecord = {
+    ...(input.connectionString?.trim() ? { connectionString: input.connectionString.trim() } : {}),
+    ...(input.apiKey?.trim() ? { apiKey: input.apiKey.trim() } : {}),
+    metadata: databaseMetadataFromInput(connector, input),
+    createdAt: previous?.createdAt ?? now,
+    updatedAt: now,
+  };
+
+  vault[databaseRecordId(connector)] = encryptDatabaseRecord(record);
+  writeDatabaseVault(vault);
+
+  return databaseStatus(connector);
+}
+
+function deleteDatabaseCredential(connector: DatabaseConnectorId) {
+  const vault = readDatabaseVault();
+  delete vault[databaseRecordId(connector)];
+  writeDatabaseVault(vault);
+
+  return databaseStatus(connector);
+}
+
 interface ExpoDeviceStatus {
   phase: 'idle' | 'installing' | 'starting' | 'running' | 'error';
   expoUrl: string | null;
@@ -445,6 +651,7 @@ interface ExpoDeviceSession extends ExpoDeviceStatus {
 const ANSI_PATTERN = /[\u001b\u009b][[()#;?]*(?:[0-9]{1,4}(?:;[0-9]{0,4})*)?[0-9A-ORZcf-nqry=><]/g;
 const EXPO_URL_PATTERN = /(exp:\/\/[^\s:/\x1b\x07]+:\d+(?:[^\s\x1b\x07]*))/;
 const LOG_TAIL_LIMIT = 12_000;
+
 let expoDeviceSession: ExpoDeviceSession | null = null;
 
 function idleExpoDeviceStatus(): ExpoDeviceStatus {
@@ -572,6 +779,7 @@ function safeExpoEnvironment(): NodeJS.ProcessEnv {
     EXPO_NO_TELEMETRY: '1',
     FORCE_COLOR: '0',
   };
+
   const lanAddress = preferredLanAddress();
 
   if (lanAddress) {
@@ -596,6 +804,7 @@ function runExpoDeviceCommand(session: ExpoDeviceSession, command: string[], cwd
     } catch (error) {
       appendExpoDeviceLog(session, `\n${error instanceof Error ? error.message : String(error)}\n`);
       resolve(1);
+
       return;
     }
 
@@ -677,9 +886,9 @@ async function startExpoDevice(files: Record<string, unknown>): Promise<ExpoDevi
 
   const hasExpo = Boolean(
     parsed.dependencies?.expo ||
-      parsed.devDependencies?.expo ||
-      parsed.dependencies?.['expo-router'] ||
-      parsed.devDependencies?.['expo-router'],
+    parsed.devDependencies?.expo ||
+    parsed.dependencies?.['expo-router'] ||
+    parsed.devDependencies?.['expo-router'],
   );
 
   if (!hasExpo) {
@@ -689,6 +898,7 @@ async function startExpoDevice(files: Record<string, unknown>): Promise<ExpoDevi
   stopExpoDeviceSession();
 
   const directory = path.join(app.getPath('temp'), `apex-expo-device-${randomUUID()}`);
+
   const session: ExpoDeviceSession = {
     ...idleExpoDeviceStatus(),
     phase: 'installing',
@@ -732,6 +942,7 @@ async function startExpoDevice(files: Record<string, unknown>): Promise<ExpoDevi
     if (installCode !== 0) {
       session.phase = 'error';
       session.error = 'Dependency installation failed. Check Apex Terminal output.';
+
       return;
     }
 
@@ -742,9 +953,11 @@ async function startExpoDevice(files: Record<string, unknown>): Promise<ExpoDevi
     session.phase = 'starting';
     appendExpoDeviceLog(session, '\n$ npm start\n');
 
-    const startCommand = process.platform === 'win32' || process.platform === 'darwin'
-      ? ['npm', 'start']
-      : ['script', '-qec', 'npm start', '/dev/null'];
+    const startCommand =
+      process.platform === 'win32' || process.platform === 'darwin'
+        ? ['npm', 'start']
+        : ['script', '-qec', 'npm start', '/dev/null'];
+
     const startCode = await runExpoDeviceCommand(session, startCommand, directory);
 
     if (expoDeviceSession !== session || session.expoUrl) {
@@ -752,9 +965,10 @@ async function startExpoDevice(files: Record<string, unknown>): Promise<ExpoDevi
     }
 
     session.phase = 'error';
-    session.error = startCode === 0
-      ? 'Expo exited before printing a scannable device URL.'
-      : 'Expo failed to start. Check Apex Terminal output.';
+    session.error =
+      startCode === 0
+        ? 'Expo exited before printing a scannable device URL.'
+        : 'Expo failed to start. Check Apex Terminal output.';
   })().catch((error: unknown) => {
     if (expoDeviceSession !== session) {
       return;
@@ -784,6 +998,7 @@ function authHeaders(credential: ResolvedCredential): Record<string, string> {
 
 async function fetchRawModels(credential: ResolvedCredential): Promise<RawModel[]> {
   const baseUrl = credential.baseUrl.replace(/\/+$/, '');
+
   const response = await fetch(`${baseUrl}/models`, {
     headers: authHeaders(credential),
     signal: AbortSignal.timeout(30_000),
@@ -795,11 +1010,13 @@ async function fetchRawModels(credential: ResolvedCredential): Promise<RawModel[
   }
 
   const payload = (await response.json()) as { data?: RawModel[] };
+
   return Array.isArray(payload.data) ? payload.data : [];
 }
 
 async function chatOnce(credential: ResolvedCredential, model: string, timeoutMs = 45_000): Promise<string> {
   const baseUrl = credential.baseUrl.replace(/\/+$/, '');
+
   const response = await fetch(`${baseUrl}/chat/completions`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', ...authHeaders(credential) },
@@ -822,6 +1039,7 @@ async function chatOnce(credential: ResolvedCredential, model: string, timeoutMs
   const payload = (await response.json()) as {
     choices?: Array<{ message?: { content?: string | null } }>;
   };
+
   return payload.choices?.[0]?.message?.content?.trim() ?? '';
 }
 
@@ -904,6 +1122,7 @@ async function proxyChatCompletion(request: Request, body: Record<string, unknow
   }
 
   const requestedModel = typeof body.model === 'string' ? body.model : '';
+
   let credential = runtimeCredential(active);
 
   if (!credential) {
@@ -987,6 +1206,197 @@ async function proxyChatCompletion(request: Request, body: Record<string, unknow
   return jsonResponse({ error: 'Apex chat request failed after 3 attempts.' }, 502, CORS_HEADERS);
 }
 
+const NEON_SQL_ENDPOINT = 'https://console.neon.tech/api/v2/projects';
+const MONGO_DATA_ENDPOINT = 'https://data.mongodb-api.com';
+const MONGO_DATA_ACTIONS = new Set(['findOne', 'insertOne', 'updateOne', 'deleteOne', 'aggregate', 'findMany']);
+
+async function applyDatabaseWrite(
+  connector: DatabaseConnectorId,
+  body: Record<string, unknown>,
+  expectedOperation?: DatabaseOperation,
+): Promise<Response> {
+  const provider = body.provider ?? connector;
+
+  if (!isDatabaseProvider(provider) || provider !== connector) {
+    throw new Error('The action provider does not match the selected connector.');
+  }
+
+  const operation = body.operation ?? expectedOperation;
+
+  if (!isDatabaseOperation(operation) || (expectedOperation && operation !== expectedOperation)) {
+    throw new Error('Unsupported database operation.');
+  }
+
+  assertDatabaseWriteAllowed({
+    provider,
+    operation,
+    payload: typeof body.payload === 'string' ? body.payload : '',
+    confirmDestructive: body.confirmDestructive === true,
+  });
+
+  const resolved = resolveDatabaseCredential(connector);
+
+  if (!resolved) {
+    throw new Error(`Connect ${connector === 'neon' ? 'Neon' : 'MongoDB'} before applying changes.`);
+  }
+
+  const { record } = resolved;
+  const secrets = [record.connectionString, record.apiKey];
+
+  let upstream: Response;
+
+  if (connector === 'neon') {
+    if (!record.apiKey || !record.metadata.projectId || !record.metadata.branchId) {
+      throw new Error('Add a Neon API key, project ID and branch ID before applying changes.');
+    }
+
+    const project = encodeURIComponent(record.metadata.projectId.slice(0, 256));
+    const branch = encodeURIComponent(record.metadata.branchId.slice(0, 256));
+
+    upstream = await fetch(`${NEON_SQL_ENDPOINT}/${project}/branches/${branch}/sql`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${record.apiKey}`,
+        'Content-Type': 'application/json',
+        'User-Agent': 'ApexBySpyroCompanies/1.0',
+      },
+      body: JSON.stringify({ query: body.payload }),
+      signal: AbortSignal.timeout(30_000),
+      cache: 'no-store',
+    });
+  } else {
+    if (!record.apiKey || !record.metadata.appId) {
+      throw new Error('Add a MongoDB Data API key and app ID before applying changes.');
+    }
+
+    let parsed: Record<string, unknown>;
+
+    try {
+      const value = JSON.parse(body.payload as string) as unknown;
+
+      if (!value || typeof value !== 'object' || Array.isArray(value)) {
+        throw new Error('MongoDB operations must be a JSON object.');
+      }
+
+      parsed = value as Record<string, unknown>;
+    } catch (error) {
+      throw error instanceof Error ? error : new Error('MongoDB operations must be a JSON object.');
+    }
+
+    const action =
+      typeof parsed.action === 'string' ? parsed.action : operation === 'collection' ? 'findOne' : 'updateOne';
+
+    if (!MONGO_DATA_ACTIONS.has(action)) {
+      throw new Error(`MongoDB Data API action '${action}' is not allowed.`);
+    }
+
+    const appId = encodeURIComponent(record.metadata.appId.slice(0, 256));
+
+    const data = {
+      dataSource: typeof parsed.dataSource === 'string' ? parsed.dataSource : record.metadata.cluster || 'Cluster0',
+      database: parsed.database ?? record.metadata.database,
+      collection: parsed.collection,
+      ...parsed,
+    };
+
+    if (!data.database || !data.collection) {
+      throw new Error('MongoDB operations need a database and collection name.');
+    }
+
+    upstream = await fetch(
+      `${MONGO_DATA_ENDPOINT}/app/${appId}/endpoint/data/v1/action/${encodeURIComponent(action)}`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Access-Control-Request-Headers': '*',
+          'api-key': record.apiKey,
+          'User-Agent': 'ApexBySpyroCompanies/1.0',
+        },
+        body: JSON.stringify(data),
+        signal: AbortSignal.timeout(30_000),
+        cache: 'no-store',
+      },
+    );
+  }
+
+  if (!upstream.ok) {
+    const detail = await upstream.text().catch(() => '');
+    throw new Error(redactDatabaseError(`Database provider returned ${upstream.status}: ${detail}`, secrets));
+  }
+
+  return jsonResponse(
+    {
+      ok: true,
+      provider,
+      operation,
+      applied: true,
+      message: `Applied ${operation} to ${provider} using ${resolved.source === 'apex' ? 'shared' : 'your'} credentials.`,
+    },
+    200,
+    CORS_HEADERS,
+  );
+}
+
+async function handleDatabaseRoute(request: Request, pathname: string, method: string): Promise<Response> {
+  const databasePrefix = APEX_DATABASE_ROUTES.status.slice(API_PREFIX.length);
+
+  if (pathname === databasePrefix && method === 'GET') {
+    return jsonResponse({ connectors: allDatabaseStatuses() }, 200, CORS_HEADERS);
+  }
+
+  const match = /^\/database\/([^/]+)(?:\/(query|migrate))?$/.exec(pathname);
+
+  if (!match || !isDatabaseConnectorId(match[1])) {
+    return jsonResponse({ error: 'Choose Neon or MongoDB.' }, 400, CORS_HEADERS);
+  }
+
+  const connector = match[1];
+  const action = match[2];
+
+  if (action && method !== 'POST') {
+    return jsonResponse({ error: 'Method not allowed.' }, 405, CORS_HEADERS);
+  }
+
+  if (action === 'query' || action === 'migrate') {
+    try {
+      const body = await readBoundedJson(request, DATABASE_LIMITS.MAX_SQL_CHARS * 2);
+      return await applyDatabaseWrite(connector, body, action === 'migrate' ? 'migration' : undefined);
+    } catch (error) {
+      return jsonResponse({ error: redactDatabaseError(error) }, 400, CORS_HEADERS);
+    }
+  }
+
+  if (method === 'GET') {
+    return jsonResponse({ connector, status: databaseStatus(connector) }, 200, CORS_HEADERS);
+  }
+
+  if (method === 'DELETE') {
+    return jsonResponse({ connector, status: deleteDatabaseCredential(connector) }, 200, CORS_HEADERS);
+  }
+
+  if (method === 'POST') {
+    try {
+      const body = await readBoundedJson(request, DATABASE_LIMITS.MAX_SECRET_CHARS * 4);
+
+      const status = saveDatabaseCredential(connector, {
+        ...(typeof body.connectionString === 'string' ? { connectionString: body.connectionString } : {}),
+        ...(typeof body.apiKey === 'string' ? { apiKey: body.apiKey } : {}),
+        ...(typeof body.projectId === 'string' ? { projectId: body.projectId } : {}),
+        ...(typeof body.branchId === 'string' ? { branchId: body.branchId } : {}),
+        ...(typeof body.appId === 'string' ? { appId: body.appId } : {}),
+        ...(typeof body.cluster === 'string' ? { cluster: body.cluster } : {}),
+      });
+
+      return jsonResponse({ connector, status }, 200, CORS_HEADERS);
+    } catch (error) {
+      return jsonResponse({ error: redactDatabaseError(error) }, 400, CORS_HEADERS);
+    }
+  }
+
+  return jsonResponse({ error: 'Method not allowed.' }, 405, CORS_HEADERS);
+}
+
 async function handleProvidersRoute(request: Request, pathname: string, url: URL, method: string): Promise<Response> {
   if (pathname === '/providers' && method === 'GET') {
     return jsonResponse(providerPayload());
@@ -1010,6 +1420,7 @@ async function handleProvidersRoute(request: Request, pathname: string, url: URL
       typeof body.baseUrl === 'string' && body.baseUrl.trim()
         ? body.baseUrl.trim()
         : PROVIDER_DEFINITIONS[provider].defaultBaseUrl;
+
     const baseUrl = rawBaseUrl.replace(/\/+$/, '');
 
     if (!/^https?:\/\//i.test(baseUrl)) {
@@ -1035,6 +1446,7 @@ async function handleProvidersRoute(request: Request, pathname: string, url: URL
       }
 
       saveCredential(provider, apiKey, baseUrl);
+
       return jsonResponse({ ...providerPayload(), modelCount: models.length });
     } catch (error) {
       return jsonResponse(
@@ -1054,6 +1466,7 @@ async function handleProvidersRoute(request: Request, pathname: string, url: URL
     }
 
     removeCredential(body.provider);
+
     const active = activeConfig();
 
     if (active?.provider === body.provider && !(body.provider === 'nvidia' && sharedCredential())) {
@@ -1284,6 +1697,7 @@ async function handleNvidiaRoute(request: Request, pathname: string, method: str
 
   if (pathname === '/nvidia/v1/active' && method === 'GET') {
     const active = resolveActiveRuntime();
+
     const body =
       active.status === 'ready'
         ? {
@@ -1319,6 +1733,7 @@ async function handleNvidiaRoute(request: Request, pathname: string, method: str
       const rawModels = await fetchRawModels(credential);
       const allowed = new Set(verifiedChatModelIds());
       const sharedNvidia = credential.provider === 'nvidia' && credential.source === 'apex';
+
       const data = rawModels
         .filter((model) => !sharedNvidia || allowed.has(model.id))
         .map((model) => ({
@@ -1384,6 +1799,10 @@ export async function handleApexApi(request: Request): Promise<Response | null> 
 
     if (pathname === '/expo/device/status' && method === 'GET') {
       return jsonResponse(expoDevicePublicStatus(expoDeviceSession));
+    }
+
+    if (pathname === '/database' || pathname.startsWith('/database/')) {
+      return handleDatabaseRoute(request, pathname, method);
     }
 
     if (pathname === '/providers' || pathname.startsWith('/providers/')) {

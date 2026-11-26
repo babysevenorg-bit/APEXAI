@@ -1,7 +1,16 @@
 import type { WebContainer } from '@webcontainer/api';
 import { atom, map, type MapStore } from 'nanostores';
 import type { ActionCallbackData } from './message-parser';
-import type { ActionAlert, BoltAction, DeployAlert, FileHistory, SupabaseAction, SupabaseAlert } from '~/types/actions';
+import type {
+  ActionAlert,
+  BoltAction,
+  DatabaseAction,
+  DatabaseAlert,
+  DeployAlert,
+  FileHistory,
+  SupabaseAction,
+  SupabaseAlert,
+} from '~/types/actions';
 import { createScopedLogger } from '~/utils/logger';
 import { path as nodePath } from '~/utils/path';
 import type { BoltShell } from '~/utils/shell';
@@ -70,6 +79,7 @@ export class ActionRunner {
   actions: ActionsMap = map({});
   onAlert?: (alert: ActionAlert) => void;
   onSupabaseAlert?: (alert: SupabaseAlert) => void;
+  onDatabaseAlert?: (alert: DatabaseAlert) => void;
   onDeployAlert?: (alert: DeployAlert) => void;
   buildOutput?: { path: string; exitCode: number; output: string };
 
@@ -79,12 +89,14 @@ export class ActionRunner {
     onAlert?: (alert: ActionAlert) => void,
     onSupabaseAlert?: (alert: SupabaseAlert) => void,
     onDeployAlert?: (alert: DeployAlert) => void,
+    onDatabaseAlert?: (alert: DatabaseAlert) => void,
   ) {
     this.#webcontainer = webcontainerPromise;
     this.#shellTerminal = getShellTerminal;
     this.onAlert = onAlert;
     this.onSupabaseAlert = onSupabaseAlert;
     this.onDeployAlert = onDeployAlert;
+    this.onDatabaseAlert = onDatabaseAlert;
   }
 
   addAction(data: ActionCallbackData) {
@@ -190,6 +202,19 @@ export class ActionRunner {
             });
 
             // Return early without re-throwing
+            return;
+          }
+          break;
+        }
+        case 'database': {
+          try {
+            await this.handleDatabaseAction(action as DatabaseAction);
+          } catch (error: any) {
+            this.#updateAction(actionId, {
+              status: 'failed',
+              error: error instanceof Error ? error.message : 'Database action failed',
+            });
+
             return;
           }
           break;
@@ -584,6 +609,102 @@ export class ActionRunner {
       default:
         throw new Error(`Unknown operation: ${operation}`);
     }
+  }
+
+  /**
+   * Generalized database actions are review-first: migrations and dumps are
+   * written to the project, and queries/collection operations only raise an
+   * alert. Nothing reaches a database until the user presses Apply in a
+   * database alert component, which calls the server-side vault-backed route.
+   */
+  async handleDatabaseAction(action: DatabaseAction) {
+    const provider = action.provider ?? 'supabase';
+    const operation = action.operation;
+    const content = action.content ?? '';
+    const labels = { supabase: 'Supabase', neon: 'Neon', mongodb: 'MongoDB' } as const;
+    const label = labels[provider];
+
+    if (!content.trim()) {
+      throw new Error(`${label} ${operation} has no content to review.`);
+    }
+
+    if (content.length > 200_000) {
+      throw new Error(`${label} ${operation} content is too large to review.`);
+    }
+
+    /*
+     * Preserve the legacy Supabase Apply UX: its renderer-side connection store
+     * is intentionally unchanged, and the existing SupabaseAlert owns execution.
+     */
+    if (provider === 'supabase') {
+      const title = `${label} ${operation === 'query' ? 'Query' : operation === 'collection' ? 'Collection Operation' : operation === 'import' ? 'Import' : 'Migration'}`;
+
+      this.onSupabaseAlert?.({
+        type: 'info',
+        title,
+        description: `Review this ${operation} before applying it to Supabase.`,
+        content,
+        source: 'supabase',
+      });
+
+      if (operation === 'migration' || operation === 'import') {
+        if (!action.filePath) {
+          throw new Error(`${operation} requires a filePath`);
+        }
+
+        await this.#runFileAction({
+          type: 'file',
+          filePath: action.filePath,
+          content,
+          changeSource: 'supabase',
+        } as any);
+
+        return { success: true, pending: true };
+      }
+
+      return { pending: true };
+    }
+
+    if (operation === 'migration' || operation === 'import') {
+      const filePath = action.filePath;
+
+      if (!filePath) {
+        throw new Error(`${operation} requires a filePath`);
+      }
+
+      this.onDatabaseAlert?.({
+        type: 'info',
+        title: `${label} ${operation === 'import' ? 'Import' : 'Migration'}`,
+        description: `Review the portable ${operation} file before applying it to ${label}.`,
+        content,
+        provider,
+        operation,
+        filePath,
+        source: 'database',
+      });
+
+      await this.#runFileAction({
+        type: 'file',
+        filePath,
+        content,
+        changeSource: 'database',
+      } as any);
+
+      return { success: true, pending: true };
+    }
+
+    this.onDatabaseAlert?.({
+      type: 'info',
+      title: `${label} ${operation === 'collection' ? 'Collection Operation' : 'Query'}`,
+      description: `Review this ${operation} before applying it to ${label}.`,
+      content,
+      provider,
+      operation,
+      filePath: action.filePath,
+      source: 'database',
+    });
+
+    return { pending: true };
   }
 
   // Add this method declaration to the class
