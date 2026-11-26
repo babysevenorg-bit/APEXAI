@@ -100,6 +100,29 @@ declare global {
   // The packaged app serves Apex APIs from main, so no bridge child is needed.
   ensureDefaultApexModel();
 
+  /*
+   * The React Router server build runs inside Electron main and calls the Apex
+   * adapter with `fetch`. There is no real :5173 listener, so resolve those
+   * local API calls in-process instead of letting Node try a closed socket.
+   */
+  const nativeFetch = globalThis.fetch.bind(globalThis);
+  const apexApiOrigins = ['http://localhost:5173', 'http://127.0.0.1:5173'];
+  globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const requestUrl = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    const isApexApi = apexApiOrigins.some((origin) => requestUrl.startsWith(`${origin}/apex-api/`));
+
+    if (isApexApi) {
+      const request = input instanceof Request ? new Request(input, init) : new Request(requestUrl, init);
+      const response = await handleApexApi(request);
+
+      if (response) {
+        return response;
+      }
+    }
+
+    return nativeFetch(input as RequestInfo, init);
+  };
+
   // The workbench itself is served inside the desktop window in packaged builds.
   await startApexWorkbench();
 
