@@ -18,8 +18,10 @@ import { ColorSchemeDialog } from '~/components/ui/ColorSchemeDialog';
 import { IconButton } from '~/components/ui/IconButton';
 import { ExpoQrModal } from '~/components/workbench/ExpoQrModal';
 import type { ElementInfo } from '~/components/workbench/Inspector';
+import { SpiderIntroModal } from '~/components/workbench/SpiderIntroModal';
 import { SpiderPanel } from '~/components/workbench/SpiderPanel';
 import { SPIDER_PLUGIN_ID } from '~/lib/plugins/spider';
+import { APEX_SPIDER_TRY_PROMPT, hasSeenSpiderIntro, markSpiderIntroSeen } from '~/lib/plugins/spiderEvents';
 import { isGitHubConnected } from '~/lib/stores/githubConnection';
 import { isGitLabConnected } from '~/lib/stores/gitlabConnection';
 import { useMCPStore, type ConnectorId } from '~/lib/stores/mcp';
@@ -87,6 +89,9 @@ interface ChatBoxProps {
 
 export const ChatBox: React.FC<ChatBoxProps> = (props) => {
   const [isMcpToolsOpen, setIsMcpToolsOpen] = React.useState(false);
+  const [spiderIntroOpen, setSpiderIntroOpen] = React.useState(false);
+  const [spiderIntroBusy, setSpiderIntroBusy] = React.useState(false);
+  const [spiderIntroError, setSpiderIntroError] = React.useState<string | null>(null);
   const mcpToolsInitialized = useMCPStore((state) => state.isInitialized);
   const mcpSettings = useMCPStore((state) => state.settings);
   const attachedTerminalContexts = useStore(terminalContextAttachments);
@@ -105,6 +110,9 @@ export const ChatBox: React.FC<ChatBoxProps> = (props) => {
   const spiderEnabled = usePluginStore((state) =>
     state.plugins.some((plugin) => plugin.id === SPIDER_PLUGIN_ID && plugin.enabled),
   );
+
+  const pluginsInitialized = usePluginStore((state) => state.initialized);
+  const setPluginEnabled = usePluginStore((state) => state.setEnabled);
 
   const browserUseCloudAvailable = serverTools['browser-use-cloud']?.status === 'available';
 
@@ -182,6 +190,41 @@ export const ChatBox: React.FC<ChatBoxProps> = (props) => {
     supabaseConnected,
     supabaseServerAvailable,
   ]);
+
+  React.useEffect(() => {
+    if (pluginsInitialized && !hasSeenSpiderIntro()) {
+      setSpiderIntroOpen(true);
+    }
+  }, [pluginsInitialized]);
+
+  function dismissSpiderIntro() {
+    markSpiderIntroSeen();
+    setSpiderIntroError(null);
+    setSpiderIntroOpen(false);
+  }
+
+  async function trySpiderFromIntro() {
+    setSpiderIntroBusy(true);
+    setSpiderIntroError(null);
+
+    try {
+      await setPluginEnabled(SPIDER_PLUGIN_ID, true);
+      dismissSpiderIntro();
+      props.setChatMode?.('build');
+      props.setAgentMode?.(true);
+      props.handleInputChange?.({
+        target: { value: APEX_SPIDER_TRY_PROMPT },
+      } as React.ChangeEvent<HTMLTextAreaElement>);
+
+      window.setTimeout(() => {
+        props.textareaRef?.current?.focus();
+      }, 60);
+    } catch (error) {
+      setSpiderIntroError(error instanceof Error ? error.message.slice(0, 240) : 'Could not activate Spider.');
+    } finally {
+      setSpiderIntroBusy(false);
+    }
+  }
 
   return (
     <div
@@ -539,6 +582,13 @@ export const ChatBox: React.FC<ChatBoxProps> = (props) => {
 
           <ExpoQrModal open={props.qrModalOpen} onClose={() => props.setQrModalOpen(false)} />
           <SpiderPanel />
+          <SpiderIntroModal
+            open={spiderIntroOpen}
+            busy={spiderIntroBusy}
+            error={spiderIntroError}
+            onDismiss={dismissSpiderIntro}
+            onTryNow={() => void trySpiderFromIntro()}
+          />
         </div>
       </div>
     </div>

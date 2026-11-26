@@ -21,7 +21,7 @@ const severityClass: Record<SpiderSeverity, string> = {
   info: 'border-bolt-elements-borderColor bg-bolt-elements-background-depth-3 text-bolt-elements-textSecondary',
 };
 
-function SpiderGlyph({ active }: { active: boolean }) {
+export function SpiderGlyph({ active }: { active: boolean }) {
   return (
     <div className={`apex-spider-wrap ${active ? 'is-active' : ''}`} aria-hidden="true">
       <style>{`
