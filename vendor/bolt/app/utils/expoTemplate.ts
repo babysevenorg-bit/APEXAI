@@ -25,7 +25,7 @@ export const APEX_EXPO_TEMPLATE_FILES: ApexTemplateFile[] = [
   "private": true,
   "main": "expo-router/entry",
   "scripts": {
-    "start": "expo start",
+    "start": "CI= expo start",
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",

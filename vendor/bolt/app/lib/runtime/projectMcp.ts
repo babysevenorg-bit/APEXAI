@@ -7,6 +7,7 @@ import { MAX_LIST_RESULTS, PROJECT_TOOL_NAMES, projectToolDefinitions } from './
 export { PROJECT_TOOL_NAMES, projectToolDefinitions } from './projectMcp.shared';
 import { searchWithRipgrep } from './ripgrepClient';
 import { chatId } from '~/lib/persistence/useChatHistory';
+import { expoUrlAtom } from '~/lib/stores/qrCodeStore';
 import { workbenchStore } from '~/lib/stores/workbench';
 import { webcontainer } from '~/lib/webcontainer';
 import { WORK_DIR } from '~/utils/constants';
@@ -16,6 +17,29 @@ import type { ProjectCommands } from '~/utils/projectCommands';
 const MAX_TEXT_BYTES = 256_000;
 const MAX_OUTPUT_CHARS = 32_000;
 const INSTALL_DEPENDENCY_WAIT_MS = 4_000;
+
+/*
+ * WebContainer installs and dev servers can take minutes on a 4 GB machine.
+ * The MCP SDK's 60s default request timeout is too short, so every tool call
+ * gets an explicit five-minute budget.
+ */
+const MCP_REQUEST_TIMEOUT_MS = 300_000;
+
+const EXPO_URL_PATTERN = /(exp:\/\/[^\s\x1b\x07]+)/;
+
+export function detectExpoUrl(output: string) {
+  const match = EXPO_URL_PATTERN.exec(output);
+
+  if (!match) {
+    return;
+  }
+
+  const url = match[1].replace(/[\u001b\u009b][[()#;?]*(?:[0-9]{1,4}(?:;[0-9]{0,4})*)?[0-9A-ORZcf-nqry=><]/g, '');
+
+  if (url.length > 8) {
+    expoUrlAtom.set(url);
+  }
+}
 
 interface ProcessRecord {
   command: string;
@@ -800,6 +824,10 @@ export async function createProjectMcpBridge() {
                 write(chunk) {
                   appendOutput(record, chunk);
 
+                  if (record.purpose === 'run') {
+                    detectExpoUrl(chunk);
+                  }
+
                   if (
                     workbenchStore.projectGeneration.get() === bridgeProjectGeneration &&
                     chatId.get() === bridgeChatId
@@ -968,7 +996,11 @@ export async function createProjectMcpBridge() {
 
       assertProjectCurrent();
 
-      const result = await client.callTool({ name, arguments: args }, undefined, { signal: options?.signal });
+      const result = await client.callTool({ name, arguments: args }, undefined, {
+        signal: options?.signal,
+        timeout: MCP_REQUEST_TIMEOUT_MS,
+        resetTimeoutOnProgress: true,
+      });
       assertProjectCurrent();
 
       return result;
