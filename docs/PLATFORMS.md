@@ -47,14 +47,14 @@ The packaged app now includes both services:
 - `pnpm build:desktop:win` builds a Windows NSIS installer.
 - `pnpm build:image` builds one Docker image exposing bridge `:3001` and workbench `:5173`.
 
-On startup, Electron launches the bundled Next.js standalone bridge on `:3001`,
-waits for `/api/health`, and then opens the workbench inside the desktop window.
-The packaged app does not start a separate `:5173` server; `pnpm dev:all` and the
-Docker image expose the workbench on `:5173`. If no `NVIDIA_API_KEY` environment
-variable is present, the app asks once for a free NVIDIA key, verifies it with
-NVIDIA, and stores it encrypted with Electron `safeStorage`. Users can also open
-**Settings → Apex API Keys** on the bridge dashboard to add NVIDIA or OpenRouter
-keys, pull models, test one, and activate it for the workbench.
+On startup, Electron serves the workbench and its `/apex-api/*` endpoints inside
+one desktop process; no `:3001` or `:5173` listener is started by the installed
+app. `pnpm dev:all` and the Docker image still expose those development services.
+The installed launcher reads runtime credentials from `apps/web/.env.local`; no
+key is baked into the AppImage. Users can open **Apex Settings → API & Keys →
+Manage Apex keys** inside the same window to add NVIDIA or OpenRouter keys, pull
+models, test one, and activate it for the workbench. BYO keys are encrypted with
+AES-256-GCM and only masked previews reach the renderer.
 
 Windows and macOS artifacts still require a matching host or CI runner for
 code signing and notarization. Linux artifacts are produced and smoke-tested on

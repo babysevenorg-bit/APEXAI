@@ -7,18 +7,20 @@ This is the full workbench — chat, file tree, CodeMirror editor, terminal, pre
 ## Architecture
 
 ```text
-Browser (Apex workbench on :5173)
-  │  OpenAI-compatible requests to /v1/models and /v1/chat/completions
+Apex desktop window (http://localhost:5173, served by Electron main)
+  │  same-origin requests to /apex-api/nvidia/v1/...
   ▼
-Apex bridge (Next.js on :3001)
-  /api/nvidia/v1/models
-  /api/nvidia/v1/chat/completions
-  │  injects the shared NVIDIA key server-side
+Electron main local API
+  /apex-api/providers, /apex-api/providers/models, /apex-api/providers/active
+  /apex-api/nvidia/v1/models, /apex-api/nvidia/v1/chat/completions
+  │  injects the shared NVIDIA key in the main process
   ▼
-NVIDIA NIM
+NVIDIA NIM / OpenRouter
 ```
 
-The real NVIDIA key exists only in `apps/web/.env.local` (gitignored). `vendor/bolt/.env.local` contains only a dummy bridge token (`apex-local-bridge`).
+For local development, the workbench can instead use the standalone Next.js bridge on `:3001`; that origin is not used by the packaged app.
+
+The real NVIDIA key exists only in `apps/web/.env.local` (gitignored) and is exported at runtime by the installed launcher. `vendor/bolt/.env.local` contains only a dummy bridge token (`apex-local-bridge`).
 
 ## Start it
 
@@ -43,7 +45,7 @@ Open:
 
 Windows PowerShell equivalents are in `vendor/bolt/README.md`. Full platform matrix: `docs/PLATFORMS.md`.
 
-Packaged builds do not need these two terminals. `pnpm build:bridge` copies a Next.js standalone bridge into `vendor/bolt/resources/bridge/`, and the Electron app starts it automatically on `:3001` before the workbench loads. The first run asks for a free NVIDIA key and stores it encrypted with Electron `safeStorage`; the key is never returned to the renderer.
+Packaged builds do not need these two terminals. Electron main serves the workbench and its `/apex-api/*` endpoints inside one process; no `:3001` listener or external dashboard is started. The installed launcher reads runtime credentials from `apps/web/.env.local`, and BYO keys are encrypted with AES-256-GCM. Only masked key previews are returned to the renderer.
 
 ## Model defaults
 
@@ -106,16 +108,19 @@ These are contracts or legal notices, not product identity.
 | `app/components/chat/BaseChat.tsx` | intro shortcuts for Apex Settings, Apex API Keys, Plugins, and local docs |
 | `app/components/sidebar/Menu.client.tsx` | Apex navigation grid (settings, keys, models, plugins, docs) |
 | `app/components/chat/ModelSelector.tsx` | Apex-specific fallback with an “Open Apex settings” button; displays the internal `OpenAILike` bridge as “Apex” and no longer treats it as a local provider |
-| `app/lib/apex-dashboard.ts` | shared bridge/dashboard URL derivation and the `OpenAILike` → “Apex” display-name mapping |
-| `app/components/@settings/tabs/providers/cloud/CloudProvidersTab.tsx` | pins “Apex” as the main cloud provider card with a secure-by-default description and an “Open Apex API Keys” action; other cloud providers remain individually togglable |
+| `app/lib/apex-dashboard.ts` | same-origin local API URL derivation and the internal `OpenAILike` → “Apex” display-name mapping |
+| `app/components/@settings/tabs/providers/cloud/CloudProvidersTab.tsx` | pins “Apex” as the main cloud provider card with a secure-by-default description and an in-app **Manage Apex keys** action; other cloud providers remain individually togglable |
+| `app/components/@settings/tabs/providers/cloud/ApexConnectionDialog.tsx` | in-app key/model panel: save or remove NVIDIA/OpenRouter keys, pull models, auto-pick, test, and activate without opening a dashboard |
 | `app/components/@settings/tabs/providers/local/LocalProvidersTab.tsx` | hides the `OpenAILike` bridge from Local Providers because it is the Apex cloud bridge, not a local model runtime |
-| `app/lib/modules/llm/providers/openai-like.ts` | uses the shared bridge URL; merges the model activated in Apex API Keys into the workbench model picker; bypasses provider model-list caching so a new activation appears without stale entries; preserves OpenRouter suffixes such as `:free` when parsing explicit model lists |
-| `electron/main/utils/apex-bridge.ts` | auto-starts the bundled standalone bridge, verifies/stores the NVIDIA key encrypted, exposes status IPC, and shuts the bridge down on quit; does not override `NVIDIA_CHAT_MODELS` with an empty string, which would disable the verified default allowlist |
+| `app/lib/modules/llm/providers/openai-like.ts` | uses the same-origin local API URL; merges the model activated in Apex API Keys into the workbench model picker; bypasses provider model-list caching so a new activation appears without stale entries; preserves OpenRouter suffixes such as `:free` when parsing explicit model lists |
+| `electron/main/utils/apex-local.ts` | serves packaged provider/key/model APIs from Electron main, injects keys server-side, encrypts BYO keys with AES-256-GCM, and streams chat completions |
+| `electron/main/utils/apex-local-contract.ts` | pure provider/model contracts shared with unit tests |
 | `electron/main/utils/apex-workbench.ts` | reports workbench status/restart IPC; packaged installs serve the workbench inside the desktop window instead of starting a separate `:5173` server |
-| `electron/main/index.ts` | waits for the bridge before creating the workbench window |
-| `scripts/electron-dev.mjs` | starts the bridge automatically in Electron dev unless one is already healthy |
+| `electron/main/index.ts` | enforces one Apex instance, registers the local API handler, and creates the workbench window |
+| `scripts/electron-dev.mjs` | starts the development bridge automatically in Electron dev unless one is already healthy |
 | `scripts/start-all.mjs` | starts both bridge and workbench from the repo root with one command, reusing healthy services and cleaning up on exit |
-| `electron-builder.yml` | ships the standalone bridge as an extra resource outside ASAR |
+| `scripts/apex-launch.sh` | user-local installed launcher: single-instance lock, runtime key export, and FUSE-free AppImage extraction |
+| `electron-builder.yml` | packages the workbench and Electron main only; no standalone bridge runtime |
 | `apps/web/next.config.ts` | emits standalone Next.js output for the packaged bridge |
 | `scripts/build-bridge-runtime.mjs` | copies the standalone bridge into the Electron app and rejects secret-like strings |
 | `app/lib/.server/llm/project-tool-input.ts` | repair `NoSuchToolError` / `InvalidToolInputError` by mapping legacy tool names (including `create_directory` / `mkdir` / `delete_folder`), `<boltArtifact>` / `<boltAction>` XML, filename-style calls, and raw source text onto only the tools supplied for the current step; default `recursive: true` on loose delete calls so directory cleanup does not fail; normalize loose plans and completion arguments; drop undeclared keys such as a model-authored `description`; return safe schema hints without echoing model input |
@@ -126,6 +131,8 @@ These are contracts or legal notices, not product identity.
 | `app/lib/.server/llm/*.spec.ts`, `app/lib/common/prompts/project-tools.spec.ts` | regression coverage for repair, JSON/XML recovery, plan normalization, pre-plan tool availability, verified missing-call fallback, and undeclared-field removal |
 
 ## Verification
+
+The `curl` examples below exercise the development bridge. In the packaged app, the same contract is available to the renderer under `/apex-api/...` and can be verified in the window with `fetch('/apex-api/nvidia/v1/active')`.
 
 ```bash
 curl http://localhost:3001/api/nvidia/v1/models
@@ -148,9 +155,9 @@ pnpm vitest run app/lib/.server/llm/project-tool-input.spec.ts \
 
 Then run `pnpm typecheck && pnpm lint && pnpm build` in `vendor/bolt` and `pnpm typecheck && pnpm build` at the repository root.
 
-An empty or whitespace-only `NVIDIA_CHAT_MODELS` is treated as unset (`apps/web/lib/server-config.ts`), so a packaged bridge can never silently disable the verified default allowlist.
+An empty or whitespace-only `NVIDIA_CHAT_MODELS` is treated as unset (`apps/web/lib/server-config.ts`), so a bridge can never silently disable the verified default allowlist.
 
-The foundation dashboard now owns provider activation. `Settings → Apex API Keys` posts NVIDIA or OpenRouter credentials to `/api/providers`, pulls `/api/providers/models`, tests with `/api/providers/test`, and activates with `/api/providers/active`. The raw key never leaves the server. `/api/nvidia/v1/chat/completions` treats the activated model as authoritative, so the workbench's baked-in Laguna default is rewritten to the activated provider/model before the upstream request. `/api/nvidia/v1/active` is a secret-free endpoint the workbench uses to show that model in its picker.
+Provider activation is owned by the Apex main process in packaged builds. **Apex Settings → API & Keys → Manage Apex keys** posts NVIDIA or OpenRouter credentials to `/apex-api/providers`, pulls `/apex-api/providers/models`, tests with `/apex-api/providers/test`, and activates with `/apex-api/providers/active`. The raw key never leaves the main process. `/apex-api/nvidia/v1/chat/completions` treats the activated model as authoritative, so the workbench's baked-in Laguna default is rewritten to the activated provider/model before the upstream request. `/apex-api/nvidia/v1/active` is a secret-free endpoint the workbench uses to show that model in its picker.
 
 A provider flow can be smoke-tested against a local OpenAI-compatible mock. Replace the dummy values below with a key you own when testing real services:
 

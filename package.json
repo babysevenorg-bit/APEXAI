@@ -19,10 +19,10 @@
     "chefshot": "node scripts/chefshot.mjs",
     "bridge:copy": "node scripts/build-bridge-runtime.mjs",
     "build:bridge": "pnpm build && pnpm bridge:copy",
-    "build:desktop:linux": "pnpm build:bridge && pnpm --dir vendor/bolt electron:build:linux",
-    "build:desktop:mac": "pnpm build:bridge && pnpm --dir vendor/bolt electron:build:mac",
-    "build:desktop:win": "pnpm build:bridge && pnpm --dir vendor/bolt electron:build:win",
-    "build:desktop:all": "pnpm build:bridge && pnpm --dir vendor/bolt electron:build:dist",
+    "build:desktop:linux": "pnpm --dir vendor/bolt electron:build:linux",
+    "build:desktop:mac": "pnpm --dir vendor/bolt electron:build:mac",
+    "build:desktop:win": "pnpm --dir vendor/bolt electron:build:win",
+    "build:desktop:all": "pnpm --dir vendor/bolt electron:build:dist",
     "build:image": "docker build -t apex-by-spyro-companies:latest -f Dockerfile ."
   },
   "devDependencies": {

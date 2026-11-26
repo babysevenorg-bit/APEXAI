@@ -9,9 +9,9 @@ import { logger } from '~/utils/logger';
  * APEX LOCAL BRIDGE PATCH
  * -----------------------
  * This is still Apex by Spyro Companies's MIT OpenAILike provider, with a small local-only
- * adapter: it points at Apex's OpenAI-compatible bridge on port 3001. The bridge uses the
- * model activated in Apex API Keys (NVIDIA or OpenRouter). Real provider keys never enter
- * this repo, the browser, or this process — Apex injects them server-side.
+ * adapter: it points at Apex's same-origin local API served by Electron main. The API uses
+ * the model activated in Apex API Keys (NVIDIA or OpenRouter). Real provider keys never
+ * enter this repo, the browser, or this process — Apex injects them in the main process.
  */
 const apexEnv = import.meta.env as Record<string, string | undefined>;
 

@@ -6,7 +6,7 @@ import log from 'electron-log';
 import path from 'node:path';
 import * as pkg from '../../package.json';
 import { setupAutoUpdater } from './utils/auto-update';
-import { startApexBridge } from './utils/apex-bridge';
+import { ensureDefaultApexModel, handleApexApi } from './utils/apex-local';
 import { startApexWorkbench } from './utils/apex-workbench';
 import { isDev, DEFAULT_PORT } from './utils/constants';
 import { initViteServer, viteServer } from './utils/vite-server';
@@ -66,6 +66,28 @@ const keys: Parameters<typeof app.getPath>[number][] = ['home', 'appData', 'user
 keys.forEach((key) => console.log(`${key}:`, app.getPath(key)));
 console.log('start whenReady');
 
+// One Apex process owns the local API and the window. A second launch focuses
+// the existing window instead of racing for the same origin and key stores.
+const gotApexLock = app.requestSingleInstanceLock();
+
+if (!gotApexLock) {
+  console.log('Another Apex instance is already running. Exiting this launch.');
+  app.quit();
+  process.exit(0);
+}
+
+app.on('second-instance', () => {
+  const [existingWindow] = BrowserWindow.getAllWindows();
+
+  if (existingWindow) {
+    if (existingWindow.isMinimized()) {
+      existingWindow.restore();
+    }
+
+    existingWindow.focus();
+  }
+});
+
 declare global {
   // eslint-disable-next-line no-var, @typescript-eslint/naming-convention
   var __electron__: typeof electron;
@@ -75,10 +97,10 @@ declare global {
   await app.whenReady();
   console.log('App is ready');
 
-  // Start the bundled Apex bridge before the workbench can issue model calls.
-  await startApexBridge();
+  // The packaged app serves Apex APIs from main, so no bridge child is needed.
+  ensureDefaultApexModel();
 
-  // Also start the workbench server on :5173 so both Apex services are live.
+  // The workbench itself is served inside the desktop window in packaged builds.
   await startApexWorkbench();
 
   // Load any existing cookies from ElectronStore, set as cookie
@@ -88,6 +110,12 @@ declare global {
 
   protocol.handle('http', async (req) => {
     console.log('Handling request for:', req.url);
+
+    const apexResponse = await handleApexApi(req);
+
+    if (apexResponse) {
+      return apexResponse;
+    }
 
     if (isDev) {
       console.log('Dev mode: forwarding to vite server');

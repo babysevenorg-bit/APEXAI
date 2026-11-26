@@ -7,8 +7,8 @@ import { FaCloud, FaBrain } from 'react-icons/fa';
 import { SiGoogle, SiGithub, SiHuggingface, SiPerplexity } from 'react-icons/si';
 import { TbBrain, TbCloudComputing } from 'react-icons/tb';
 import { toast } from 'react-toastify';
+import ApexConnectionDialog from './ApexConnectionDialog';
 import { Switch } from '~/components/ui/Switch';
-import { APEX_DASHBOARD_URL } from '~/lib/apex-dashboard';
 import { useSettings } from '~/lib/hooks/useSettings';
 import { logStore } from '~/lib/stores/logs';
 import { URL_CONFIGURABLE_PROVIDERS } from '~/lib/stores/settings';
@@ -65,6 +65,7 @@ const CloudProvidersTab = () => {
   const [editingProvider, setEditingProvider] = useState<string | null>(null);
   const [filteredProviders, setFilteredProviders] = useState<IProviderConfig[]>([]);
   const [categoryEnabled, setCategoryEnabled] = useState<boolean>(false);
+  const [apexSettingsOpen, setApexSettingsOpen] = useState(false);
 
   // Load and filter providers
   useEffect(() => {
@@ -193,8 +194,8 @@ const CloudProvidersTab = () => {
                   </span>
                 </div>
                 <p className="text-xs text-bolt-elements-textSecondary mt-0.5">
-                  Free NVIDIA NIM models through the Apex bridge. Keys stay encrypted on the Apex server; choose the
-                  active model in Apex API Keys.
+                  Free NVIDIA NIM models built into Apex. Keys stay encrypted on this device; choose the active model
+                  here in Apex API Keys.
                 </p>
               </div>
             </div>
@@ -205,10 +206,10 @@ const CloudProvidersTab = () => {
                 'shrink-0 sm:ml-auto flex items-center justify-center gap-1.5 rounded-lg border border-purple-500/40',
                 'px-3 py-2 text-xs font-medium text-purple-500 hover:bg-purple-500/10 transition-colors',
               )}
-              onClick={() => window.open(APEX_DASHBOARD_URL, '_blank', 'noopener,noreferrer')}
+              onClick={() => setApexSettingsOpen(true)}
             >
               <span className="i-ph:key text-sm" aria-hidden="true" />
-              Open Apex API Keys
+              Manage Apex keys
             </button>
           </motion.div>
 
@@ -346,6 +347,8 @@ const CloudProvidersTab = () => {
           ))}
         </div>
       </motion.div>
+
+      <ApexConnectionDialog open={apexSettingsOpen} onClose={() => setApexSettingsOpen(false)} />
     </div>
   );
 };

@@ -31,9 +31,9 @@ See `THIRD_PARTY_NOTICES.md` for exact boundaries.
 - The spec is rendered by deterministic blueprints: website, dashboard, or Python API.
 - A verification stage checks generated files and records a build trace.
 - An Apex-branded workbench inside the Apex UI: file tree, editable code view, static preview, diff review, exact-match patching, and action timeline.
-- The **full Apex-branded frontend** runs locally at `http://localhost:5173` from `vendor/bolt/`, using Apex as an OpenAI-compatible NVIDIA bridge. See `docs/LOCAL_BOLT.md`.
+- The **full Apex-branded frontend** runs locally at `http://localhost:5173` from `vendor/bolt/`, using Apex's same-origin local API in the desktop app. See `docs/LOCAL_BOLT.md`.
 - A separate **Apex Light** GUI runs in one Node process at `http://127.0.0.1:4173` for 4 GB RAM HDD/SSD PCs. It keeps the Apex look and build engine without Electron, Next.js, React, or WebContainers. `pnpm start:apex` scans the PC and recommends Light or Max before launching. See `docs/LIGHT_MODE.md`.
-- Packaged desktop apps auto-start the bridge/core on `:3001` and serve the full workbench inside the desktop window; the Docker image exposes both bridge/core on `:3001` and the workbench on `:5173`. Desktop installs ask once for a free NVIDIA key and store it encrypted with Electron `safeStorage`.
+- Packaged desktop apps are one Apex process: the full workbench and its model/key APIs are served inside the desktop window, with no external `:3001` dashboard or renderer call to `localhost:3001`. The Docker image still exposes bridge/core on `:3001` and the workbench on `:5173`. A local launcher reads runtime credentials from `apps/web/.env.local`; BYO keys are encrypted with AES-256-GCM and only masked previews reach the renderer.
 - Generation through the bridge was verified end to end with the free `poolside/laguna-xs-2.1` model: files were edited, install/lint/build ran in the WebContainer, and the preview rendered the generated landing page.
 - Apex core now exposes dyad-inspired snapshots/rollback and an expanded chef-inspired agent loop through `packages/hybrid`, `/api/hybrid`, and a Workbench **Hybrid** tab. The port includes a backend-aware prompt, view/edit/verify tools, install/docs/env/deploy helpers, prompt budgets, and repeated-error tracking — with Convex control-plane code excluded.
 - The Hybrid tab also has OpenCode-inspired capability modes (`build`, `plan`, `review`), server-enforced tool permissions, reusable `@skills`, slash commands (`/plan`, `/review`, `/verify`, `/fix`, `/compact`), and structured context summaries. Generated apps receive their own `AGENTS.md` working rules. Modes are scoped to a project/session and cannot be relaxed by browser-supplied tool text.
@@ -81,10 +81,9 @@ It scans RAM, CPU, and storage, explains whether **Apex Light** or **Apex Max**
 fits the machine, then starts that edition. Light opens at
 `http://127.0.0.1:4173`; Max starts the existing `:3001` and `:5173` services.
 
-Open `http://localhost:3001` for the Apex bridge/core UI, and
-`http://localhost:5173` for the full Apex workbench.
+In development, open `http://localhost:3001` for the standalone Apex bridge/core UI and `http://localhost:5173` for the full Apex workbench. The installed desktop app needs neither URL: click the Apex icon and use **Apex Settings → API & Keys → Manage Apex keys** inside the same window.
 
-If `NVIDIA_API_KEY` is set, users do not need to bring a key. If it is absent, or if they prefer OpenRouter, open **Settings → Apex API Keys** on `http://localhost:3001` and paste a key. Apex pulls the model catalog and auto-picks the first model that replies; the user can then test and activate any other model from the full catalog. If a pasted key can list models but cannot answer chat requests, Apex falls back to the free shared key where available. Activation is server-side and applies to the full workbench at `http://localhost:5173`.
+If `NVIDIA_API_KEY` is set, users do not need to bring a key. If it is absent, or if they prefer OpenRouter, paste a key into the in-app **Apex API Keys** panel. Apex verifies it, pulls the model catalog, and can auto-pick the first model that replies; the user can then test and activate any other model from the full catalog. If a pasted key can list models but cannot answer chat requests, Apex falls back to the free shared key where available. Activation happens in the app's main process and applies immediately to workbench chats.
 
 ## Commands
 
@@ -105,7 +104,7 @@ cd vendor/bolt && pnpm dev   # Start only the full Apex workbench (port 5173)
 
 ```bash
 pnpm build:bridge           # Production core + standalone bridge copied into vendor/bolt
-pnpm build:desktop:linux    # Linux AppImage and .deb installers
+pnpm build:desktop:linux    # Linux AppImage and .deb installers (no bridge runtime)
 pnpm build:desktop:mac      # macOS DMG (build on macOS for signing/notarization)
 pnpm build:desktop:win      # Windows NSIS installer
 pnpm build:image            # Single Docker image with bridge :3001 and workbench :5173
@@ -117,7 +116,7 @@ For Docker Compose, set `NVIDIA_API_KEY` and `APP_KEY_SECRET` in the environment
 docker compose -f docker-compose.full.yml up --build
 ```
 
-Never bake a real NVIDIA key into an image or installer. The desktop app collects it on first run; Docker reads it from the runtime environment.
+Never bake a real NVIDIA key into an image or installer. The installed desktop launcher reads runtime credentials from the gitignored `apps/web/.env.local`; Docker reads them from its runtime environment. Desktop builds verify that no `nvapi-...` value is packaged.
 
 ## Repository structure
 
