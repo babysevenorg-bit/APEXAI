@@ -6,7 +6,7 @@ import log from 'electron-log';
 import path from 'node:path';
 import * as pkg from '../../package.json';
 import { setupAutoUpdater } from './utils/auto-update';
-import { ensureDefaultApexModel, handleApexApi } from './utils/apex-local';
+import { ensureDefaultApexModel, handleApexApi, stopExpoDeviceSession } from './utils/apex-local';
 import { startApexWorkbench } from './utils/apex-workbench';
 import { isDev, DEFAULT_PORT } from './utils/constants';
 import { initViteServer, viteServer } from './utils/vite-server';
@@ -252,6 +252,10 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {
     app.quit();
   }
+});
+
+app.on('before-quit', () => {
+  stopExpoDeviceSession();
 });
 
 reloadOnChange();

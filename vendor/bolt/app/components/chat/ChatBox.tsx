@@ -22,6 +22,7 @@ import { isGitHubConnected } from '~/lib/stores/githubConnection';
 import { isGitLabConnected } from '~/lib/stores/gitlabConnection';
 import { useMCPStore, type ConnectorId } from '~/lib/stores/mcp';
 import { netlifyConnection } from '~/lib/stores/netlify';
+import { expoUrlAtom } from '~/lib/stores/qrCodeStore';
 import { LOCAL_PROVIDERS } from '~/lib/stores/settings';
 import {
   checkSupabaseServerCredential,
@@ -95,6 +96,7 @@ export const ChatBox: React.FC<ChatBoxProps> = (props) => {
   const gitlabConnected = useStore(isGitLabConnected);
   const vercelConnected = !!useStore(vercelConnection).user;
   const netlifyConnected = !!useStore(netlifyConnection).user;
+  const expoUrl = useStore(expoUrlAtom);
   const browserUseCloudAvailable = serverTools['browser-use-cloud']?.status === 'available';
 
   const connectors = (
@@ -517,6 +519,10 @@ export const ChatBox: React.FC<ChatBoxProps> = (props) => {
               <div className={`i-ph:caret-${props.isModelSettingsCollapsed ? 'right' : 'down'} text-lg`} />
             </IconButton>
           </div>
+          {expoUrl && (
+            <IconButton icon="i-ph:qr-code" onClick={() => props.setQrModalOpen(true)} title="Show Expo Go QR" />
+          )}
+
           <ExpoQrModal open={props.qrModalOpen} onClose={() => props.setQrModalOpen(false)} />
         </div>
       </div>

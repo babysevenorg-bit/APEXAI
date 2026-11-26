@@ -4,7 +4,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { numberProjectLines, replaceProjectLines, replaceProjectText } from './projectFilePatch';
 import { getFileRevision, validateProjectSource } from './projectFileValidation';
 import { MAX_LIST_RESULTS, PROJECT_TOOL_NAMES, projectToolDefinitions } from './projectMcp.shared';
-export { PROJECT_TOOL_NAMES, projectToolDefinitions } from './projectMcp.shared';
+export { APEX_EXPO_DEVICE_QR_TOOL, PROJECT_TOOL_NAMES, projectToolDefinitions } from './projectMcp.shared';
 import { searchWithRipgrep } from './ripgrepClient';
 import { chatId } from '~/lib/persistence/useChatHistory';
 import { expoUrlAtom } from '~/lib/stores/qrCodeStore';
@@ -25,16 +25,26 @@ const INSTALL_DEPENDENCY_WAIT_MS = 4_000;
  */
 const MCP_REQUEST_TIMEOUT_MS = 300_000;
 
-const EXPO_URL_PATTERN = /(exp:\/\/[^\s\x1b\x07]+)/;
+const EXPO_URL_PATTERN = /(exp:\/\/[^\s:/\x1b\x07]+:\d+(?:[^\s\x1b\x07]*))/;
+const ANSI_PATTERN = /[\u001b\u009b][[()#;?]*(?:[0-9]{1,4}(?:;[0-9]{0,4})*)?[0-9A-ORZcf-nqry=><]/g;
+const MAX_EXPO_SCAN_WINDOW = 64_000;
 
 export function detectExpoUrl(output: string) {
-  const match = EXPO_URL_PATTERN.exec(output);
+  /*
+   * Terminal chunks can split an ANSI sequence or URL across reads, so scan a
+   * rolling window instead of assuming one chunk contains the complete line.
+   */
+  const match = EXPO_URL_PATTERN.exec(output.slice(-MAX_EXPO_SCAN_WINDOW));
 
   if (!match) {
     return;
   }
 
-  const url = match[1].replace(/[\u001b\u009b][[()#;?]*(?:[0-9]{1,4}(?:;[0-9]{0,4})*)?[0-9A-ORZcf-nqry=><]/g, '');
+  const url = match[1].replace(ANSI_PATTERN, '');
+
+  if (/^exp:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/i.test(url)) {
+    return;
+  }
 
   if (url.length > 8) {
     expoUrlAtom.set(url);
@@ -829,9 +839,7 @@ export async function createProjectMcpBridge() {
                 write(chunk) {
                   appendOutput(record, chunk);
 
-                  if (record.purpose === 'run') {
-                    detectExpoUrl(chunk);
-                  }
+                  detectExpoUrl(record.output);
 
                   if (
                     workbenchStore.projectGeneration.get() === bridgeProjectGeneration &&
@@ -898,6 +906,8 @@ export async function createProjectMcpBridge() {
 
       await waitForProcess(record, 1000);
       assertProjectCurrent();
+
+      detectExpoUrl(record.output);
 
       return processResult(processId, record);
     },

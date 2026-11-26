@@ -48,6 +48,8 @@ export function withDevelopmentCommentaryWorkstyle(systemPrompt: string): string
   - If the user asks for documentation study output, write the Markdown file with project_write_file.
   - When you create files, include the exact created file path(s) in your final response so users can find them immediately.
   - If the user asks to build/run an app, start it with project_run_command so the preview can run.
+  - For native Expo/React Native projects, Apex handles the physical-device QR path. After the app files are written, call apex_start_expo_device_qr (it takes no arguments) and tell the user to scan the QR code in the Apex popup. Do not start Expo with project_run_command for the phone path, and do not generate, draw, host, or describe your own QR code.
+  - Never use expokr.com, qrcode-terminal, external QR services, ASCII QR art, a QR image file, or a QR payload containing localhost, 127.0.0.1, a WebContainer hostname, or a guessed exp:// address or port. A localhost QR cannot work on a phone.
   - Keep runtime load lightweight in WebContainer:
     - Avoid \`npm run build\` unless the user explicitly asks for a production build.
     - Only run install commands when dependencies changed or when \`node_modules\` is missing.

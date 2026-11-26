@@ -32,11 +32,18 @@ import { executeTextUtility, getPluginToolName, isSupportedAdapter } from '~/lib
 import { pluginDatabase } from '~/lib/plugins/database';
 import type { PluginManifest } from '~/lib/plugins/schema';
 import { pluginManifestSchema } from '~/lib/plugins/schema';
-import { callProjectMcpTool, PROJECT_TOOL_NAMES, startRestoredProject } from '~/lib/runtime/projectMcp';
+import { isExpoProjectFiles, projectFilesForExpo, startExpoDeviceQr } from '~/lib/runtime/expoDeviceQr';
+import {
+  APEX_EXPO_DEVICE_QR_TOOL,
+  callProjectMcpTool,
+  PROJECT_TOOL_NAMES,
+  startRestoredProject,
+} from '~/lib/runtime/projectMcp';
 import { chatStore } from '~/lib/stores/chat';
 import { logStore } from '~/lib/stores/logs';
 import { useMCPStore } from '~/lib/stores/mcp';
 import { usePluginStore } from '~/lib/stores/plugins';
+import { expoUrlAtom } from '~/lib/stores/qrCodeStore';
 import { streamingState } from '~/lib/stores/streaming';
 import { supabaseConnection } from '~/lib/stores/supabase';
 import { clearTerminalContext, terminalContextAttachments } from '~/lib/stores/terminalContext';
@@ -385,6 +392,31 @@ export const ChatImpl = memo(
           })();
         }
 
+        /*
+         * Apex owns the phone QR path. If the user asked to scan/open the Expo
+         * app and the model did not call the device tool, start it here from the
+         * real project files instead of letting the model invent a QR code.
+         */
+        const latestUserText = getMessageText(userMessages[userMessages.length - 1] ?? message);
+
+        if (/qr|expo go|scan|phone|device|mobile/i.test(latestUserText) && !expoUrlAtom.get()) {
+          void (async () => {
+            await workbenchStore.waitForExecutionQueue();
+
+            const files = projectFilesForExpo(workbenchStore.files.get());
+
+            if (!isExpoProjectFiles(files)) {
+              return;
+            }
+
+            try {
+              await startExpoDeviceQr(files);
+            } catch (error) {
+              toast.error(error instanceof Error ? error.message : 'Apex could not start Expo device preview.');
+            }
+          })();
+        }
+
         console.log('Chat response completed');
         logStore.logProvider('Chat response completed', {
           component: 'Chat',
@@ -582,6 +614,50 @@ export const ChatImpl = memo(
 
         const abortController = new AbortController();
         projectToolControllersRef.current.set(toolCallId, abortController);
+
+        if (tool === APEX_EXPO_DEVICE_QR_TOOL) {
+          void startExpoDeviceQr(projectFilesForExpo(workbenchStore.files.get()), { signal: abortController.signal })
+            .then((status) => {
+              if (abortController.signal.aborted) {
+                return;
+              }
+
+              addToolOutput({
+                tool,
+                toolCallId,
+                output: {
+                  content: [
+                    {
+                      type: 'text',
+                      text: `Apex is running the Expo project and opened the real Expo Go QR popup. Device URL: ${status.expoUrl}. Tell the user to scan the Apex popup. Do not create or describe another QR code.`,
+                    },
+                  ],
+                  structuredContent: status,
+                },
+              });
+            })
+            .catch((error: unknown) => {
+              if (abortController.signal.aborted) {
+                return;
+              }
+
+              addToolOutput({
+                tool,
+                toolCallId,
+                output: {
+                  isError: true,
+                  error: error instanceof Error ? error.message : 'Apex could not start Expo device preview.',
+                },
+              });
+            })
+            .finally(() => {
+              executingProjectCallsRef.current.delete(toolCallId);
+              projectToolControllersRef.current.delete(toolCallId);
+            });
+
+          return;
+        }
+
         void callProjectMcpTool(tool, input as Record<string, unknown>, {
           signal: abortController.signal,
           generation: executionContext?.generation,

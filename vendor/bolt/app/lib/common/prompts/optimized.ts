@@ -369,6 +369,8 @@ Examples:
 
   CRITICAL: You MUST create a index.tsx in the \`/app/(tabs)\` folder to be used as a default route/homepage. This is non-negotiable and should be created first before any other.
   CRITICAL: These instructions should only be used for mobile app development if the users requests it.
+  CRITICAL: Apex owns Expo Go QR codes. Never create a QR code yourself, never use expokr.com, qrcode-terminal, QR image files, ASCII QR art, localhost, 127.0.0.1, a WebContainer hostname, a guessed exp:// address, or a guessed port. Those codes cannot work on a phone.
+  CRITICAL: When the user asks to scan the app on a phone, call apex_start_expo_device_qr after writing the Expo files. It needs no arguments and opens Apex's real QR popup from the actual dev server URL.
   CRITICAL: All apps must be visually stunning, highly interactive, and content-rich:
     - Design must be modern, beautiful, and unique—avoid generic or template-like layouts.
     - Use advanced UI/UX patterns: cards, lists, tabs, modals, carousels, and custom navigation.

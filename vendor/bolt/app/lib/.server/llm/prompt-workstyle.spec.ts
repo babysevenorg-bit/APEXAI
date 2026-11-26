@@ -32,4 +32,13 @@ describe('withDevelopmentCommentaryWorkstyle', () => {
     expect(prompt).toContain('You may include replacementReason');
     expect(prompt).toContain('Reuse a live preview server on follow-ups');
   });
+
+  it('forbids fabricated Expo QR codes and requires Apex device QR tool', () => {
+    const prompt = withDevelopmentCommentaryWorkstyle('Build the requested app.');
+
+    expect(prompt).toContain('apex_start_expo_device_qr');
+    expect(prompt).toContain('Never use expokr.com, qrcode-terminal');
+    expect(prompt).toContain('ASCII QR art');
+    expect(prompt).toContain('A localhost QR cannot work on a phone');
+  });
 });

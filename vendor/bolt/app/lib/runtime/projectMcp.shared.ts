@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 export const MAX_LIST_RESULTS = 500;
+export const APEX_EXPO_DEVICE_QR_TOOL = 'apex_start_expo_device_qr';
 
 const projectPath = z.string().min(1).describe('Path relative to the active project root.');
 const optionalSearchPath = z.string().describe('Project-relative path. Omit it or use "." for the root.').optional();
@@ -138,6 +139,11 @@ export const projectToolDefinitions = {
   project_stop_process: {
     description: 'Stop a running project command.',
     inputSchema: z.strictObject({ processId }),
+  },
+  [APEX_EXPO_DEVICE_QR_TOOL]: {
+    description:
+      'Apex-only: run the current Expo project on the host machine, detect its real LAN exp:// URL, and open the scannable Expo Go QR popup. Call this after the native Expo files are written when the user wants to scan on a phone. Takes no arguments; Apex reads the current project files.',
+    inputSchema: z.strictObject({}),
   },
   web_search: {
     description: 'Search the public web and return sourced result snippets.',

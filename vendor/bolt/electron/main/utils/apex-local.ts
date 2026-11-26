@@ -5,8 +5,16 @@
  * renderer. BYO keys are encrypted with AES-256-GCM before touching disk.
  */
 
-import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from 'node:crypto';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { networkInterfaces } from 'node:os';
 import path from 'node:path';
 import { app, safeStorage } from 'electron';
 import { store } from './store';
@@ -420,6 +428,297 @@ async function readJson(request: Request): Promise<Record<string, unknown>> {
   } catch {
     return {};
   }
+}
+
+interface ExpoDeviceStatus {
+  phase: 'idle' | 'installing' | 'starting' | 'running' | 'error';
+  expoUrl: string | null;
+  error: string | null;
+  logTail: string;
+}
+
+interface ExpoDeviceSession extends ExpoDeviceStatus {
+  directory?: string;
+  processes: ChildProcess[];
+}
+
+const ANSI_PATTERN = /[\u001b\u009b][[()#;?]*(?:[0-9]{1,4}(?:;[0-9]{0,4})*)?[0-9A-ORZcf-nqry=><]/g;
+const EXPO_URL_PATTERN = /(exp:\/\/[^\s:/\x1b\x07]+:\d+(?:[^\s\x1b\x07]*))/;
+const LOG_TAIL_LIMIT = 12_000;
+let expoDeviceSession: ExpoDeviceSession | null = null;
+
+function idleExpoDeviceStatus(): ExpoDeviceStatus {
+  return { phase: 'idle', expoUrl: null, error: null, logTail: '' };
+}
+
+function expoDevicePublicStatus(session: ExpoDeviceSession | null): ExpoDeviceStatus {
+  if (!session) {
+    return idleExpoDeviceStatus();
+  }
+
+  return {
+    phase: session.phase,
+    expoUrl: session.expoUrl,
+    error: session.error,
+    logTail: session.logTail,
+  };
+}
+
+function appendExpoDeviceLog(session: ExpoDeviceSession, chunk: string) {
+  session.logTail = `${session.logTail}${chunk}`.slice(-LOG_TAIL_LIMIT);
+
+  const match = EXPO_URL_PATTERN.exec(session.logTail);
+
+  if (!match) {
+    return;
+  }
+
+  const candidate = match[1].replace(ANSI_PATTERN, '');
+
+  if (/^exp:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/i.test(candidate)) {
+    session.error = 'Expo printed a localhost-only URL. Apex needs a LAN or tunnel URL for a phone.';
+    return;
+  }
+
+  if (/^exp:\/\/[^\s:/]+:\d+/.test(candidate)) {
+    session.expoUrl = candidate;
+    session.phase = 'running';
+    session.error = null;
+  }
+}
+
+function stopExpoDeviceProcesses(session: ExpoDeviceSession | null) {
+  for (const process of session?.processes ?? []) {
+    if (process.exitCode === null && !process.killed) {
+      try {
+        process.kill('SIGTERM');
+      } catch {
+        /* process already exited */
+      }
+    }
+  }
+}
+
+export function stopExpoDeviceSession() {
+  const session = expoDeviceSession;
+  expoDeviceSession = null;
+
+  stopExpoDeviceProcesses(session);
+
+  const directory = session?.directory;
+
+  if (directory) {
+    setTimeout(() => {
+      try {
+        rmSync(directory, { recursive: true, force: true });
+      } catch {
+        /* temporary project cleanup is best effort */
+      }
+    }, 2_000).unref();
+  }
+}
+
+function preferredLanAddress(): string | undefined {
+  const addresses = Object.values(networkInterfaces())
+    .flatMap((entries) => entries ?? [])
+    .filter((entry) => entry.family === 'IPv4' && !entry.internal && !entry.address.startsWith('169.254.'))
+    .map((entry) => entry.address);
+
+  const score = (address: string) => {
+    if (/^192\.168\./.test(address)) {
+      return 0;
+    }
+
+    if (/^10\./.test(address)) {
+      return 1;
+    }
+
+    if (/^172\.(1[6-9]|2\d|3[01])\./.test(address)) {
+      return 2;
+    }
+
+    if (/^100\./.test(address)) {
+      return 3;
+    }
+
+    return 4;
+  };
+
+  return addresses.sort((left, right) => score(left) - score(right))[0];
+}
+
+function safeExpoEnvironment(): NodeJS.ProcessEnv {
+  const environment: NodeJS.ProcessEnv = {};
+
+  for (const [key, value] of Object.entries(process.env)) {
+    if (value === undefined) {
+      continue;
+    }
+
+    if (/(KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL|NVAPI|AUTH)/i.test(key)) {
+      continue;
+    }
+
+    if (/:\/\/[^/\s:@]+:[^/\s@]+@/.test(value)) {
+      continue;
+    }
+
+    environment[key] = value;
+  }
+
+  const safeEnvironment: NodeJS.ProcessEnv = {
+    ...environment,
+    CI: '0',
+    EXPO_NO_TELEMETRY: '1',
+    FORCE_COLOR: '0',
+  };
+  const lanAddress = preferredLanAddress();
+
+  if (lanAddress) {
+    safeEnvironment.REACT_NATIVE_PACKAGER_HOSTNAME = lanAddress;
+  } else {
+    delete safeEnvironment.REACT_NATIVE_PACKAGER_HOSTNAME;
+  }
+
+  return safeEnvironment;
+}
+
+function runExpoDeviceCommand(session: ExpoDeviceSession, command: string[], cwd: string) {
+  return new Promise<number>((resolve) => {
+    const child = spawn(command[0], command.slice(1), {
+      cwd,
+      env: safeExpoEnvironment(),
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+
+    session.processes.push(child);
+
+    const consume = (chunk: Buffer | string) => {
+      const text = chunk.toString();
+      appendExpoDeviceLog(session, text);
+      console.debug('[apex expo device]', text.replace(/\s+/g, ' ').trim());
+    };
+
+    child.stdout?.on('data', consume);
+    child.stderr?.on('data', consume);
+
+    child.on('error', (error) => {
+      appendExpoDeviceLog(session, `\n${error.message}\n`);
+      resolve(1);
+    });
+
+    child.on('close', (code) => resolve(code ?? 1));
+  });
+}
+
+async function startExpoDevice(files: Record<string, unknown>): Promise<ExpoDeviceStatus> {
+  const packageJson = files['package.json'];
+
+  if (typeof packageJson !== 'string') {
+    throw new Error('The active project has no package.json.');
+  }
+
+  let parsed: { dependencies?: Record<string, unknown>; devDependencies?: Record<string, unknown> };
+
+  try {
+    parsed = JSON.parse(packageJson) as typeof parsed;
+  } catch {
+    throw new Error('The active project has an invalid package.json.');
+  }
+
+  const hasExpo = Boolean(
+    parsed.dependencies?.expo ||
+      parsed.devDependencies?.expo ||
+      parsed.dependencies?.['expo-router'] ||
+      parsed.devDependencies?.['expo-router'],
+  );
+
+  if (!hasExpo) {
+    throw new Error('The active project is not an Expo React Native project.');
+  }
+
+  stopExpoDeviceSession();
+
+  const directory = path.join(app.getPath('temp'), `apex-expo-device-${randomUUID()}`);
+  const session: ExpoDeviceSession = {
+    ...idleExpoDeviceStatus(),
+    phase: 'installing',
+    directory,
+    processes: [],
+  };
+
+  expoDeviceSession = session;
+  mkdirSync(directory, { recursive: true });
+
+  try {
+    let fileCount = 0;
+
+    for (const [relativePath, content] of Object.entries(files)) {
+      if (typeof content !== 'string') {
+        continue;
+      }
+
+      const normalized = relativePath.replace(/\\/g, '/').replace(/^\/+/, '');
+
+      if (!normalized || normalized.startsWith('../') || normalized.includes('/../') || path.isAbsolute(normalized)) {
+        continue;
+      }
+
+      const target = path.join(directory, normalized);
+
+      if (!target.startsWith(directory + path.sep)) {
+        continue;
+      }
+
+      mkdirSync(path.dirname(target), { recursive: true });
+      writeFileSync(target, content, 'utf8');
+      fileCount += 1;
+    }
+
+    if (!fileCount) {
+      throw new Error('The active project has no text files Apex can run.');
+    }
+  } catch (error) {
+    stopExpoDeviceSession();
+    throw error instanceof Error ? error : new Error('Apex could not write the Expo project.');
+  }
+
+  void (async () => {
+    const installCode = await runExpoDeviceCommand(session, ['npm', 'install'], directory);
+
+    if (expoDeviceSession !== session) {
+      return;
+    }
+
+    if (installCode !== 0) {
+      session.phase = 'error';
+      session.error = 'Dependency installation failed. Check Apex Terminal output.';
+      return;
+    }
+
+    if (session.expoUrl) {
+      return;
+    }
+
+    session.phase = 'starting';
+    appendExpoDeviceLog(session, '\n$ npm start\n');
+
+    const startCommand = process.platform === 'win32' || process.platform === 'darwin'
+      ? ['npm', 'start']
+      : ['script', '-qec', 'npm start', '/dev/null'];
+    const startCode = await runExpoDeviceCommand(session, startCommand, directory);
+
+    if (expoDeviceSession !== session || session.expoUrl) {
+      return;
+    }
+
+    session.phase = 'error';
+    session.error = startCode === 0
+      ? 'Expo exited before printing a scannable device URL.'
+      : 'Expo failed to start. Check Apex Terminal output.';
+  })();
+
+  return expoDevicePublicStatus(session);
 }
 
 function authHeaders(credential: ResolvedCredential): Record<string, string> {
@@ -1023,6 +1322,20 @@ export async function handleApexApi(request: Request): Promise<Response | null> 
         phase: 'foundation',
         encryptedCredentialStorage: encryptionAvailable(),
       });
+    }
+
+    if (pathname === '/expo/device' && method === 'POST') {
+      const body = await readJson(request);
+
+      if (!body.files || typeof body.files !== 'object' || Array.isArray(body.files)) {
+        return jsonResponse({ error: 'Apex needs the project files to start Expo.' }, 400);
+      }
+
+      return jsonResponse(await startExpoDevice(body.files as Record<string, unknown>));
+    }
+
+    if (pathname === '/expo/device/status' && method === 'GET') {
+      return jsonResponse(expoDevicePublicStatus(expoDeviceSession));
     }
 
     if (pathname === '/providers' || pathname.startsWith('/providers/')) {
