@@ -5,6 +5,8 @@ export const MAX_LIST_RESULTS = 500;
 export const APEX_EXPO_DEVICE_QR_TOOL = 'apex_start_expo_device_qr';
 export const APEX_ENABLE_LOCAL_DATABASE_TOOL = 'apex_enable_local_database';
 export const APEX_OPEN_DATABASE_VIEWER_TOOL = 'apex_open_database_viewer';
+export const APEX_DATABASE_SCHEMA_TOOL = 'apex_database_schema';
+export const APEX_DATABASE_QUERY_TOOL = 'apex_database_query';
 export { APEX_SHELL_WATCH_TOOL } from '~/lib/common/shellWatch';
 
 const projectPath = z.string().min(1).describe('Path relative to the active project root.');
@@ -161,8 +163,18 @@ export const projectToolDefinitions = {
   },
   [APEX_OPEN_DATABASE_VIEWER_TOOL]: {
     description:
-      'Apex-only: open the real Apex database viewer popup for the generated app. No arguments. Requires a ready preview on port 5544 from the local database sidecar; Apex does not invent a SQL console. Call apex_enable_local_database and start the database first.',
+      'Apex-only: open the real Apex database console popup for the generated app. No arguments. Requires a ready preview on port 5544 from the local database sidecar; Apex does not invent a SQL console. Call apex_enable_local_database and start the database first.',
     inputSchema: z.strictObject({}),
+  },
+  [APEX_DATABASE_SCHEMA_TOOL]: {
+    description:
+      'Apex-only: read the real schema of the running local PGlite database from its ready port 5544 preview. Returns tables, columns, types, nullability, primary keys, defaults and foreign-key relationships. No arguments. Use this before writing persistence code or queries so Apex understands the actual database.',
+    inputSchema: z.strictObject({}),
+  },
+  [APEX_DATABASE_QUERY_TOOL]: {
+    description:
+      'Apex-only: run one read-only SQL query against the running local PGlite database through its ready port 5544 preview. Only SELECT, WITH, SHOW, EXPLAIN and VALUES are accepted; Apex rejects writes and multi-statement SQL. Use apex_database_schema first to learn the real tables and columns.',
+    inputSchema: z.strictObject({ sql: z.string().min(1).max(4000) }),
   },
   web_search: {
     description: 'Search the public web and return sourced result snippets.',

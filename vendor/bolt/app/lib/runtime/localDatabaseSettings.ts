@@ -24,6 +24,66 @@ export interface LocalDatabaseMigration {
   path: string;
 }
 
+export interface ApexDatabaseSchemaColumn {
+  name: string;
+  dataType: string;
+  isNullable: boolean;
+  isPrimaryKey: boolean;
+  columnDefault: string | null;
+  foreignKeys: Array<{ table: string; column: string; constraint: string }>;
+}
+
+export interface ApexDatabaseSchemaTable {
+  name: string;
+  columns: ApexDatabaseSchemaColumn[];
+}
+
+/** The Supabase-style surface Apex exposes. Only the implemented areas are marked live. */
+export const DATABASE_CONSOLE_AREAS = [
+  {
+    id: 'table-editor',
+    label: 'Table editor',
+    status: 'live',
+    detail: 'Editable row grid with reviewed INSERT, UPDATE and DELETE changes.',
+  },
+  {
+    id: 'sql-editor',
+    label: 'SQL editor',
+    status: 'live',
+    detail: 'One read-only statement at a time against the real database preview.',
+  },
+  {
+    id: 'erd',
+    label: 'Relationships / ERD',
+    status: 'live',
+    detail: 'Tables, primary keys and foreign-key links read from the live schema.',
+  },
+  {
+    id: 'auth',
+    label: 'Auth / users',
+    status: 'connectable',
+    detail: 'Recognised Apex console area; implementation is deferred, no user data is invented.',
+  },
+  {
+    id: 'storage',
+    label: 'Storage buckets',
+    status: 'connectable',
+    detail: 'Recognised Apex console area; implementation is deferred, no buckets are invented.',
+  },
+  {
+    id: 'functions',
+    label: 'SMTP & functions',
+    status: 'connectable',
+    detail: 'Recognised Apex console area; implementation is deferred, no endpoints are invented.',
+  },
+  {
+    id: 'settings',
+    label: 'Settings & backups',
+    status: 'live',
+    detail: 'Project files, indexes and a real SQL dump from the running PGlite database.',
+  },
+] as const;
+
 export interface LocalDatabaseSettingsState {
   provisioned: boolean;
   ready: boolean;
@@ -99,6 +159,38 @@ export function localDatabaseUrls(
     healthUrl: `${apiBaseUrl}/health`,
     dumpUrl: `${apiBaseUrl}/dump`,
   };
+}
+
+/** Fetch a JSON endpoint from the ready database preview. The URL is never guessed. */
+export async function fetchLocalDatabaseApi<T>(
+  previews: readonly PreviewInfo[] | undefined,
+  path: '/schema' | '/query',
+  init?: RequestInit,
+): Promise<T> {
+  const readyPreview = previews?.find((preview) => preview.port === APEX_DATABASE_PORT && preview.ready);
+  const { apiBaseUrl } = localDatabaseUrls(readyPreview);
+
+  if (!apiBaseUrl) {
+    throw new Error(
+      'The local database is not ready. Start it with npm run apex:db and wait for port ' + APEX_DATABASE_PORT + '.',
+    );
+  }
+
+  let response: Response;
+
+  try {
+    response = await fetch(`${apiBaseUrl}${path}`, init);
+  } catch {
+    throw new Error('Could not reach the local database preview.');
+  }
+
+  const body = (await response.json()) as T & { error?: string };
+
+  if (!response.ok || body.error) {
+    throw new Error(body.error || `Apex database request failed (${response.status}).`);
+  }
+
+  return body;
 }
 
 export function describeLocalDatabase(

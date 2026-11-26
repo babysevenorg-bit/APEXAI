@@ -5,6 +5,8 @@ import { numberProjectLines, replaceProjectLines, replaceProjectText } from './p
 import { getFileRevision, validateProjectSource } from './projectFileValidation';
 import { MAX_LIST_RESULTS, PROJECT_TOOL_NAMES, projectToolDefinitions } from './projectMcp.shared';
 export {
+  APEX_DATABASE_QUERY_TOOL,
+  APEX_DATABASE_SCHEMA_TOOL,
   APEX_ENABLE_LOCAL_DATABASE_TOOL,
   APEX_EXPO_DEVICE_QR_TOOL,
   APEX_OPEN_DATABASE_VIEWER_TOOL,

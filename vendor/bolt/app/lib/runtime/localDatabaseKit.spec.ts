@@ -46,10 +46,16 @@ describe('localDatabaseKit', () => {
     expect(server).toContain(APEX_DATABASE_VIEWER_PATH);
     expect(server).toContain('/api/health');
     expect(server).toContain('/api/tables');
+    expect(server).toContain('/api/schema');
     expect(server).toContain('/api/rows');
     expect(server).toContain('/api/query');
+    expect(server).toContain('/api/mutate');
     expect(server).toContain('/api/dump');
+    expect(server).toContain('requiresConfirmation');
+    expect(server).toContain('information_schema.key_column_usage');
+    expect(client).toContain('export async function apexDbSchema');
     expect(client).toContain('export async function apexDbQuery');
+    expect(client).toContain('export async function apexDbMutate');
     expect(packageJson.dependencies['@electric-sql/pglite']).toMatch(/^\^/);
     expect(packageJson.dependencies['@electric-sql/pglite-tools']).toMatch(/^\^/);
     expect(packageJson.scripts['apex:db']).toBe('node server/apex-db.mjs');
@@ -125,6 +131,34 @@ describe('localDatabaseKit', () => {
     expect(nextPlan.addedGitignoreEntries).toEqual([]);
     expect(nextPlan.preserved).toContain('.gitignore');
     expect(nextPlan.writes.some((write) => write.path.endsWith('.gitignore'))).toBe(false);
+  });
+
+  it('requires an exact review fingerprint before applying row mutations', () => {
+    const server = planLocalDatabaseKit({}).writes.find((write) => write.path.endsWith('server/apex-db.mjs'))!.content;
+    const guard = 'if (body.confirmation !== plan.confirmation || body.fingerprint !== plan.fingerprint)';
+    const apply = 'await pg.query(item.statement, item.params)';
+
+    expect(server).toContain(guard);
+    expect(server.indexOf(guard)).toBeLessThan(server.indexOf(apply));
+    expect(server).toContain("['INSERT', 'UPDATE', 'DELETE']");
+    expect(server).toContain('createHash');
+    expect(server).toContain('body.operations');
+    expect(server).toContain('operationCount');
+    expect(server).toContain('list.length > 50');
+  });
+
+  it('exposes the full console surface without faking deferred areas', () => {
+    const server = planLocalDatabaseKit({}).writes.find((write) => write.path.endsWith('server/apex-db.mjs'))!.content;
+
+    expect(server).toContain('id="consoleNav"');
+    expect(server).toContain('id="erdPanel"');
+    expect(server).toContain('id="rowsPanel"');
+    expect(server).toContain('id="sqlPanel"');
+    expect(server).toContain('id="authPanel"');
+    expect(server).toContain('id="storagePanel"');
+    expect(server).toContain('id="functionsPanel"');
+    expect(server).toContain('id="settingsPanel"');
+    expect(server).toContain('Implementation is deferred');
   });
 
   it('generates syntactically valid server and client modules', () => {

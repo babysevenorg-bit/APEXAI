@@ -49,7 +49,10 @@ import { SPIDER_PLUGIN_ID } from '~/lib/plugins/spider';
 import { APEX_SPIDER_SEND_TO_APEX_EVENT, type ApexSpiderSendDetail } from '~/lib/plugins/spiderEvents';
 import { isExpoProjectFiles, projectFilesForExpo, startExpoDeviceQr } from '~/lib/runtime/expoDeviceQr';
 import { applyLocalDatabaseKit } from '~/lib/runtime/localDatabaseKit';
+import { fetchLocalDatabaseApi } from '~/lib/runtime/localDatabaseSettings';
 import {
+  APEX_DATABASE_QUERY_TOOL,
+  APEX_DATABASE_SCHEMA_TOOL,
   APEX_ENABLE_LOCAL_DATABASE_TOOL,
   APEX_EXPO_DEVICE_QR_TOOL,
   APEX_OPEN_DATABASE_VIEWER_TOOL,
@@ -858,6 +861,111 @@ export const ChatImpl = memo(
               structuredContent: { opened: true, ...viewer },
             },
           });
+
+          return;
+        }
+
+        if (tool === APEX_DATABASE_SCHEMA_TOOL) {
+          void fetchLocalDatabaseApi<{ tables: unknown[] }>(workbenchStore.previews.get(), '/schema')
+            .then((schema) => {
+              if (abortController.signal.aborted) {
+                return;
+              }
+
+              addToolOutput({
+                tool,
+                toolCallId,
+                output: {
+                  content: [
+                    {
+                      type: 'text',
+                      text: `Apex read the real local database schema from the ready port 5544 preview. Use these tables, columns, keys and relationships in generated code; do not guess the schema.`,
+                    },
+                  ],
+                  structuredContent: schema,
+                },
+              });
+            })
+            .catch((error: unknown) => {
+              if (abortController.signal.aborted) {
+                return;
+              }
+
+              addToolOutput({
+                tool,
+                toolCallId,
+                output: {
+                  isError: true,
+                  error: error instanceof Error ? error.message : 'Apex could not read the local database schema.',
+                },
+              });
+            })
+            .finally(() => {
+              executingProjectCallsRef.current.delete(toolCallId);
+              projectToolControllersRef.current.delete(toolCallId);
+            });
+
+          return;
+        }
+
+        if (tool === APEX_DATABASE_QUERY_TOOL) {
+          const rawSql = (input as { sql?: unknown })?.sql;
+          const sql = typeof rawSql === 'string' ? rawSql.trim() : '';
+
+          if (!sql) {
+            addToolOutput({
+              tool,
+              toolCallId,
+              output: { isError: true, error: 'Supply a read-only SQL query.' },
+            });
+            executingProjectCallsRef.current.delete(toolCallId);
+            projectToolControllersRef.current.delete(toolCallId);
+
+            return;
+          }
+
+          void fetchLocalDatabaseApi<{ columns: string[]; rows: unknown[] }>(workbenchStore.previews.get(), '/query', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ sql }),
+          })
+            .then((result) => {
+              if (abortController.signal.aborted) {
+                return;
+              }
+
+              addToolOutput({
+                tool,
+                toolCallId,
+                output: {
+                  content: [
+                    {
+                      type: 'text',
+                      text: `Apex ran one read-only query against the real local database preview. ${result.rows.length} row(s) returned. Use the structured result; do not invent database output.`,
+                    },
+                  ],
+                  structuredContent: result,
+                },
+              });
+            })
+            .catch((error: unknown) => {
+              if (abortController.signal.aborted) {
+                return;
+              }
+
+              addToolOutput({
+                tool,
+                toolCallId,
+                output: {
+                  isError: true,
+                  error: error instanceof Error ? error.message : 'Apex could not run the local database query.',
+                },
+              });
+            })
+            .finally(() => {
+              executingProjectCallsRef.current.delete(toolCallId);
+              projectToolControllersRef.current.delete(toolCallId);
+            });
 
           return;
         }

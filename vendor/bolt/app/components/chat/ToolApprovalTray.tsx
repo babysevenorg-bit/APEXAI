@@ -137,7 +137,8 @@ function approvalDetail(name: string, rawInput: unknown): string | undefined {
   const query = typeof input.query === 'string' ? input.query : undefined;
   const command = typeof input.command === 'string' ? input.command : undefined;
   const url = typeof input.url === 'string' ? input.url : undefined;
-  const detail = path || query || command || url;
+  const sql = typeof input.sql === 'string' ? input.sql : undefined;
+  const detail = path || query || command || url || sql;
 
   return detail ? `${name === 'project_run_command' ? '$ ' : ''}${detail}` : undefined;
 }

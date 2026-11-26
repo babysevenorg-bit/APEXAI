@@ -49,6 +49,8 @@ describe('withDevelopmentCommentaryWorkstyle', () => {
     expect(prompt).toContain('keep existing db/migrations and db/seed.sql files');
     expect(prompt).toContain('install, poll, run, poll steps exactly');
     expect(prompt).toContain('call apex_open_database_viewer (no arguments)');
+    expect(prompt).toContain('call apex_database_schema (no arguments)');
+    expect(prompt).toContain('apex_database_query');
     expect(prompt).toContain('Do not generate a separate SQL console UI');
   });
 });

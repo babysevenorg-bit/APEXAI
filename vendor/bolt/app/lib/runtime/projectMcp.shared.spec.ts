@@ -2,6 +2,8 @@ import { asSchema, isStepCount, simulateReadableStream, streamText, toUIMessageS
 import { MockLanguageModelV4 } from 'ai/test';
 import { describe, expect, it } from 'vitest';
 import {
+  APEX_DATABASE_QUERY_TOOL,
+  APEX_DATABASE_SCHEMA_TOOL,
   APEX_ENABLE_LOCAL_DATABASE_TOOL,
   APEX_OPEN_DATABASE_VIEWER_TOOL,
   APEX_SHELL_WATCH_TOOL,
@@ -32,6 +34,8 @@ describe('getProjectToolNames', () => {
     expect(tools).toContain(APEX_SHELL_WATCH_TOOL);
     expect(tools).toContain(APEX_ENABLE_LOCAL_DATABASE_TOOL);
     expect(tools).toContain(APEX_OPEN_DATABASE_VIEWER_TOOL);
+    expect(tools).toContain(APEX_DATABASE_SCHEMA_TOOL);
+    expect(tools).toContain(APEX_DATABASE_QUERY_TOOL);
   });
 });
 
@@ -44,6 +48,16 @@ describe('project tool input validation', () => {
       expect(() => schema.parse({ path: 'src/App.tsx' })).toThrow();
       expect(projectToolDefinitions[name].description).toContain('Apex-only');
     }
+  });
+
+  it('validates the read-only database query tool input', () => {
+    const schema = projectToolDefinitions[APEX_DATABASE_QUERY_TOOL].inputSchema;
+
+    expect(schema.parse({ sql: 'SELECT * FROM apex_notes;' })).toEqual({ sql: 'SELECT * FROM apex_notes;' });
+    expect(() => schema.parse({})).toThrow();
+    expect(() => schema.parse({ sql: 'SELECT 1;', table: 'apex_notes' })).toThrow();
+    expect(projectToolDefinitions[APEX_DATABASE_QUERY_TOOL].description).toContain('read-only');
+    expect(projectToolDefinitions[APEX_DATABASE_SCHEMA_TOOL].description).toContain('Apex-only');
   });
 
   it('publishes the numbered edit arguments as required top-level schema fields', async () => {

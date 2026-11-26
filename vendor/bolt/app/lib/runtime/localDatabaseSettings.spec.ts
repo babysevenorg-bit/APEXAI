@@ -1,8 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { APEX_DATABASE_PORT, APEX_DATABASE_SEED, type ProjectFileMap } from './localDatabaseKit';
 import {
+  DATABASE_CONSOLE_AREAS,
   describeLocalDatabase,
   EXTERNAL_ACCESS_COPY,
+  fetchLocalDatabaseApi,
   localDatabaseUrls,
   nextMigrationPath,
 } from './localDatabaseSettings';
@@ -85,5 +87,40 @@ describe('localDatabaseSettings', () => {
     expect(json).not.toMatch(/nvapi-[A-Za-z0-9_-]+/);
     expect(json).not.toMatch(/password/i);
     expect(json).not.toMatch(/api[_-]?key/i);
+  });
+
+  it('describes every console area without pretending deferred areas are implemented', () => {
+    const ids = DATABASE_CONSOLE_AREAS.map((area) => area.id);
+
+    expect(ids).toEqual(['table-editor', 'sql-editor', 'erd', 'auth', 'storage', 'functions', 'settings']);
+    expect(DATABASE_CONSOLE_AREAS.filter((area) => area.status === 'live').map((area) => area.id)).toEqual([
+      'table-editor',
+      'sql-editor',
+      'erd',
+      'settings',
+    ]);
+    expect(DATABASE_CONSOLE_AREAS.filter((area) => area.status === 'connectable')).toHaveLength(3);
+  });
+
+  it('fetches schema and query results only from the ready preview API', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ tables: [{ name: 'apex_notes', columns: [] }] }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    try {
+      const body = await fetchLocalDatabaseApi<{ tables: Array<{ name: string }> }>([readyPreview], '/schema');
+
+      expect(body.tables[0].name).toBe('apex_notes');
+      expect(fetchMock).toHaveBeenCalledWith(
+        'https://example.local-credentialless.webcontainer-api.io/_apex/db/api/schema',
+        undefined,
+      );
+
+      await expect(fetchLocalDatabaseApi(undefined, '/schema')).rejects.toThrow('not ready');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

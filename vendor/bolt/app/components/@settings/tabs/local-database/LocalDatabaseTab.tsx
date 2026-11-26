@@ -1,6 +1,7 @@
 import { useStore } from '@nanostores/react';
 import { useMemo, useState } from 'react';
 import { toast } from 'react-toastify';
+import { CloudConsolePanel, ConsoleAreasPanel, LocalConsolePanel } from './DatabaseConsolePanels';
 import { Button } from '~/components/ui/Button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '~/components/ui/Card';
 import { openApexSettings } from '~/lib/apex-navigation';
@@ -20,6 +21,7 @@ import { WORK_DIR } from '~/utils/constants';
 import { path } from '~/utils/path';
 
 const cloudConnectorIds: DatabaseConnectorId[] = ['neon', 'mongodb'];
+type DatabaseSource = 'local' | DatabaseConnectorId;
 
 function StatusDot({ active }: { active: boolean }) {
   return (
@@ -35,6 +37,7 @@ export default function LocalDatabaseTab() {
   const previews = useStore(workbenchStore.previews);
   const connectorStatuses = useStore(databaseConnectorStatuses);
   const [busy, setBusy] = useState(false);
+  const [source, setSource] = useState<DatabaseSource>('local');
 
   const state = useMemo(() => describeLocalDatabase(files, previews), [files, previews]);
   const plan = useMemo(() => planLocalDatabaseKit(files), [files]);
@@ -133,6 +136,7 @@ export default function LocalDatabaseTab() {
     ? [
         `curl ${state.healthUrl}`,
         `curl ${state.apiBaseUrl}/tables`,
+        `curl ${state.apiBaseUrl}/schema`,
         `curl "${state.apiBaseUrl}/rows?table=apex_notes"`,
         `curl -X POST ${state.apiBaseUrl}/query \\`,
         `  -H 'content-type: application/json' \\`,
@@ -143,234 +147,282 @@ export default function LocalDatabaseTab() {
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-xl font-semibold">Local Database</h2>
+        <h2 className="text-xl font-semibold">Apex Database Console</h2>
         <p className="mt-1 text-sm text-bolt-elements-textSecondary">
-          This project&apos;s own PGlite database. Apex shows the real files, endpoints, and viewer — no cloud account
-          and no invented console.
+          One console for this project&apos;s local PGlite database and your connected cloud databases. Apex reads the
+          real schema in real time, keeps row writes review-first, and never shows invented data or raw secrets.
         </p>
       </div>
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-lg">Status</CardTitle>
-          <CardDescription>Live state for the current project only.</CardDescription>
+          <CardTitle className="text-lg">Database source</CardTitle>
+          <CardDescription>Switch between the local database and server-held cloud connectors.</CardDescription>
         </CardHeader>
-        <CardContent className="grid gap-3 sm:grid-cols-2">
-          <div className="rounded-md border border-bolt-elements-borderColor p-3">
-            <div className="flex items-center gap-2 text-sm font-medium">
-              <StatusDot active={state.provisioned} /> Database kit
-            </div>
-            <p className="mt-1 text-xs text-bolt-elements-textSecondary">
-              {state.provisioned ? `${state.kitFiles.length} kit files present` : 'Not added to this project yet'}
-            </p>
-          </div>
-          <div className="rounded-md border border-bolt-elements-borderColor p-3">
-            <div className="flex items-center gap-2 text-sm font-medium">
-              <StatusDot active={state.ready} /> Sidecar
-            </div>
-            <p className="mt-1 text-xs text-bolt-elements-textSecondary">
-              {state.ready ? `Ready on port ${state.port}` : `Waiting for port ${state.port}`}
-            </p>
-          </div>
-          <div className="rounded-md border border-bolt-elements-borderColor p-3">
-            <div className="text-sm font-medium">Engine</div>
-            <p className="mt-1 text-xs text-bolt-elements-textSecondary">PGlite · Postgres-compatible</p>
-          </div>
-          <div className="rounded-md border border-bolt-elements-borderColor p-3">
-            <div className="text-sm font-medium">Data directory</div>
-            <p className="mt-1 text-xs text-bolt-elements-textSecondary">
-              <code>{state.dataDirectory}</code> · ignored from git
-            </p>
-          </div>
-        </CardContent>
-        <CardContent className="flex flex-wrap gap-2 pt-0">
-          <Button size="sm" onClick={handleOpenViewer} disabled={!state.ready}>
-            Open viewer
+        <CardContent className="flex flex-wrap gap-2">
+          <Button size="sm" variant={source === 'local' ? 'default' : 'outline'} onClick={() => setSource('local')}>
+            <span className="flex items-center gap-2">
+              <StatusDot active={state.ready} /> Local · PGlite
+            </span>
           </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => void copyValue(state.viewerUrl, 'Viewer URL')}
-            disabled={!state.ready}
-          >
-            Copy viewer URL
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => void copyValue(state.apiBaseUrl, 'API base URL')}
-            disabled={!state.ready}
-          >
-            Copy API base URL
-          </Button>
-          {state.dumpUrl && (
-            <a
-              href={state.dumpUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex h-8 items-center rounded-md border border-bolt-elements-borderColor px-3 text-xs hover:bg-bolt-elements-background-depth-2"
+          {cloudConnectorIds.map((connector) => (
+            <Button
+              key={connector}
+              size="sm"
+              variant={source === connector ? 'default' : 'outline'}
+              onClick={() => setSource(connector)}
             >
-              Download SQL dump
-            </a>
-          )}
-          <Button size="sm" variant="ghost" onClick={() => closeDatabaseViewer()}>
-            Close viewer popup
-          </Button>
+              <span className="flex items-center gap-2">
+                <StatusDot active={!!connectorStatuses[connector]?.configured} />
+                {DATABASE_CONNECTOR_LABELS[connector]}
+              </span>
+            </Button>
+          ))}
         </CardContent>
       </Card>
 
-      {!state.provisioned ? (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-lg">Create this project&apos;s database</CardTitle>
-            <CardDescription>
-              Apex writes a deterministic, text-only kit. Existing migrations, seed files, and kit files are preserved.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3 text-sm">
-            <div>
-              <div className="font-medium">Files to add</div>
-              <ul className="mt-1 space-y-1 text-xs text-bolt-elements-textSecondary">
-                {plan.writes
-                  .filter((write) => write.created)
-                  .map((write) => (
-                    <li key={write.path}>
-                      <code>{path.relative(WORK_DIR, write.path)}</code>
-                    </li>
-                  ))}
-              </ul>
-            </div>
-            <p className="text-xs text-bolt-elements-textSecondary">
-              Dependencies: {plan.addedDependencies.join(', ') || 'already present'} · Scripts:{' '}
-              {plan.addedScripts.join(', ') || 'already present'} · Ignore:{' '}
-              {plan.addedGitignoreEntries.join(', ') || 'already present'}
-            </p>
-            <Button size="sm" onClick={() => void handleProvision()} disabled={busy}>
-              {busy ? 'Adding local database…' : 'Add local database kit'}
-            </Button>
-          </CardContent>
-        </Card>
+      {source === 'local' ? (
+        <>
+          <LocalConsolePanel previews={previews} onOpenConsole={handleOpenViewer} />
+        </>
       ) : (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-lg">Manage schema and data</CardTitle>
-            <CardDescription>
-              Schema changes are files you can review. The viewer only runs read-only queries.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div>
-              <div className="text-sm font-medium">Migrations</div>
-              <div className="mt-1 space-y-1">
-                {state.migrations.length === 0 ? (
-                  <p className="text-xs text-bolt-elements-textSecondary">No SQL migrations yet.</p>
-                ) : (
-                  state.migrations.map((migration) => (
-                    <button
-                      key={migration.path}
-                      type="button"
-                      onClick={() => workbenchStore.setSelectedFile(migration.path)}
-                      className="block text-left text-xs text-bolt-elements-textSecondary hover:text-bolt-elements-textPrimary"
-                    >
-                      <code>{path.relative(WORK_DIR, migration.path)}</code>
-                    </button>
-                  ))
-                )}
-              </div>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <Button size="sm" onClick={() => void handleCreateMigration()} disabled={busy}>
-                New migration
-              </Button>
-              <Button size="sm" variant="outline" onClick={() => void handleEditSeed()} disabled={busy}>
-                Edit seed file
-              </Button>
-            </div>
-            <p className="text-xs text-bolt-elements-textSecondary">
-              Start the sidecar with <code>{APEX_DATABASE_SCRIPT}</code>, then poll the process until port {state.port}{' '}
-              is ready. Apex opens the viewer from that real preview only.
-            </p>
-          </CardContent>
-        </Card>
+        <CloudConsolePanel
+          connector={source}
+          status={connectorStatuses[source]}
+          onManage={() => openApexSettings('connectors')}
+        />
       )}
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-lg">Local API</CardTitle>
-          <CardDescription>
-            These URLs come from the running database preview. Point the generated app&apos;s client at the API base URL
-            when it is served from a different port.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          <div className="space-y-1 text-xs">
-            <div>
-              View: <code>{state.viewerUrl || 'waiting for preview…'}</code>
-            </div>
-            <div>
-              Health: <code>{state.healthUrl || 'waiting for preview…'}</code>
-            </div>
-            <div>
-              API: <code>{state.apiBaseUrl || 'waiting for preview…'}</code>
-            </div>
-          </div>
-          <pre className="overflow-x-auto rounded-md border border-bolt-elements-borderColor bg-bolt-elements-background-depth-2 p-3 text-xs">
-            <code>{apiExample}</code>
-          </pre>
-          <p className="text-xs text-bolt-elements-textSecondary">
-            <code>/api/query</code> accepts one read-only statement. Schema changes belong in numbered migrations.
-          </p>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-lg">External access</CardTitle>
-          <CardDescription>{EXTERNAL_ACCESS_COPY.status}</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-3 text-sm">
-          <p className="text-bolt-elements-textSecondary">{EXTERNAL_ACCESS_COPY.detail}</p>
-          <p className="text-xs text-bolt-elements-textSecondary">
-            No password, API key, or public URL is stored in this tab.
-          </p>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-lg">Backend for this app</CardTitle>
-          <CardDescription>Local dev server first; cloud targets use the same review-first flow.</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-3 text-sm">
-          <p className="text-bolt-elements-textSecondary">{EXTERNAL_ACCESS_COPY.backend}</p>
-          <pre className="overflow-x-auto rounded-md border border-bolt-elements-borderColor bg-bolt-elements-background-depth-2 p-3 text-xs">
-            <code>{`npm install\nnpm run dev\nnpm run apex:db`}</code>
-          </pre>
-          <div className="space-y-2">
-            {cloudConnectorIds.map((connector) => {
-              const status = connectorStatuses[connector];
-
-              return (
-                <div
-                  key={connector}
-                  className="flex items-center justify-between rounded-md border border-bolt-elements-borderColor p-3"
-                >
-                  <div className="flex items-center gap-2 text-sm">
-                    <StatusDot active={!!status?.configured} />
-                    {DATABASE_CONNECTOR_LABELS[connector]}
-                  </div>
-                  <span className="text-xs text-bolt-elements-textSecondary">
-                    {status?.configured ? 'Configured' : 'Not connected'}
-                  </span>
+      {source === 'local' && (
+        <>
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-lg">Status</CardTitle>
+              <CardDescription>Live state for the current project only.</CardDescription>
+            </CardHeader>
+            <CardContent className="grid gap-3 sm:grid-cols-2">
+              <div className="rounded-md border border-bolt-elements-borderColor p-3">
+                <div className="flex items-center gap-2 text-sm font-medium">
+                  <StatusDot active={state.provisioned} /> Database kit
                 </div>
-              );
-            })}
-          </div>
-          <Button size="sm" variant="outline" onClick={() => openApexSettings('connectors')}>
-            Manage cloud database connectors
-          </Button>
-        </CardContent>
-      </Card>
+                <p className="mt-1 text-xs text-bolt-elements-textSecondary">
+                  {state.provisioned ? `${state.kitFiles.length} kit files present` : 'Not added to this project yet'}
+                </p>
+              </div>
+              <div className="rounded-md border border-bolt-elements-borderColor p-3">
+                <div className="flex items-center gap-2 text-sm font-medium">
+                  <StatusDot active={state.ready} /> Sidecar
+                </div>
+                <p className="mt-1 text-xs text-bolt-elements-textSecondary">
+                  {state.ready ? `Ready on port ${state.port}` : `Waiting for port ${state.port}`}
+                </p>
+              </div>
+              <div className="rounded-md border border-bolt-elements-borderColor p-3">
+                <div className="text-sm font-medium">Engine</div>
+                <p className="mt-1 text-xs text-bolt-elements-textSecondary">PGlite · Postgres-compatible</p>
+              </div>
+              <div className="rounded-md border border-bolt-elements-borderColor p-3">
+                <div className="text-sm font-medium">Data directory</div>
+                <p className="mt-1 text-xs text-bolt-elements-textSecondary">
+                  <code>{state.dataDirectory}</code> · ignored from git
+                </p>
+              </div>
+            </CardContent>
+            <CardContent className="flex flex-wrap gap-2 pt-0">
+              <Button size="sm" onClick={handleOpenViewer} disabled={!state.ready}>
+                Open visual console
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => void copyValue(state.viewerUrl, 'Viewer URL')}
+                disabled={!state.ready}
+              >
+                Copy viewer URL
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => void copyValue(state.apiBaseUrl, 'API base URL')}
+                disabled={!state.ready}
+              >
+                Copy API base URL
+              </Button>
+              {state.dumpUrl && (
+                <a
+                  href={state.dumpUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex h-8 items-center rounded-md border border-bolt-elements-borderColor px-3 text-xs hover:bg-bolt-elements-background-depth-2"
+                >
+                  Download SQL dump
+                </a>
+              )}
+              <Button size="sm" variant="ghost" onClick={() => closeDatabaseViewer()}>
+                Close viewer popup
+              </Button>
+            </CardContent>
+          </Card>
+
+          {!state.provisioned ? (
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-lg">Create this project&apos;s database</CardTitle>
+                <CardDescription>
+                  Apex writes a deterministic, text-only kit. Existing migrations, seed files, and kit files are
+                  preserved.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-3 text-sm">
+                <div>
+                  <div className="font-medium">Files to add</div>
+                  <ul className="mt-1 space-y-1 text-xs text-bolt-elements-textSecondary">
+                    {plan.writes
+                      .filter((write) => write.created)
+                      .map((write) => (
+                        <li key={write.path}>
+                          <code>{path.relative(WORK_DIR, write.path)}</code>
+                        </li>
+                      ))}
+                  </ul>
+                </div>
+                <p className="text-xs text-bolt-elements-textSecondary">
+                  Dependencies: {plan.addedDependencies.join(', ') || 'already present'} · Scripts:{' '}
+                  {plan.addedScripts.join(', ') || 'already present'} · Ignore:{' '}
+                  {plan.addedGitignoreEntries.join(', ') || 'already present'}
+                </p>
+                <Button size="sm" onClick={() => void handleProvision()} disabled={busy}>
+                  {busy ? 'Adding local database…' : 'Add local database kit'}
+                </Button>
+              </CardContent>
+            </Card>
+          ) : (
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-lg">Manage schema and data</CardTitle>
+                <CardDescription>
+                  Schema changes are files you can review. Queries stay read-only and row edits require explicit review.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div>
+                  <div className="text-sm font-medium">Migrations</div>
+                  <div className="mt-1 space-y-1">
+                    {state.migrations.length === 0 ? (
+                      <p className="text-xs text-bolt-elements-textSecondary">No SQL migrations yet.</p>
+                    ) : (
+                      state.migrations.map((migration) => (
+                        <button
+                          key={migration.path}
+                          type="button"
+                          onClick={() => workbenchStore.setSelectedFile(migration.path)}
+                          className="block text-left text-xs text-bolt-elements-textSecondary hover:text-bolt-elements-textPrimary"
+                        >
+                          <code>{path.relative(WORK_DIR, migration.path)}</code>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Button size="sm" onClick={() => void handleCreateMigration()} disabled={busy}>
+                    New migration
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={() => void handleEditSeed()} disabled={busy}>
+                    Edit seed file
+                  </Button>
+                </div>
+                <p className="text-xs text-bolt-elements-textSecondary">
+                  Start the sidecar with <code>{APEX_DATABASE_SCRIPT}</code>, then poll the process until port{' '}
+                  {state.port} is ready. Apex opens the console from that real preview only.
+                </p>
+              </CardContent>
+            </Card>
+          )}
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-lg">Local API</CardTitle>
+              <CardDescription>
+                These URLs come from the running database preview. Point the generated app&apos;s client at the API base
+                URL when it is served from a different port.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <div className="space-y-1 text-xs">
+                <div>
+                  View: <code>{state.viewerUrl || 'waiting for preview…'}</code>
+                </div>
+                <div>
+                  Health: <code>{state.healthUrl || 'waiting for preview…'}</code>
+                </div>
+                <div>
+                  API: <code>{state.apiBaseUrl || 'waiting for preview…'}</code>
+                </div>
+              </div>
+              <pre className="overflow-x-auto rounded-md border border-bolt-elements-borderColor bg-bolt-elements-background-depth-2 p-3 text-xs">
+                <code>{apiExample}</code>
+              </pre>
+              <p className="text-xs text-bolt-elements-textSecondary">
+                <code>/api/schema</code> returns the live structure and <code>/api/query</code> accepts one read-only
+                statement. Row changes use <code>/api/mutate</code> with an exact fingerprint and explicit confirmation;
+                schema changes belong in numbered migrations.
+              </p>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-lg">External access</CardTitle>
+              <CardDescription>{EXTERNAL_ACCESS_COPY.status}</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3 text-sm">
+              <p className="text-bolt-elements-textSecondary">{EXTERNAL_ACCESS_COPY.detail}</p>
+              <p className="text-xs text-bolt-elements-textSecondary">
+                No password, API key, or public URL is stored in this tab.
+              </p>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-lg">Backend for this app</CardTitle>
+              <CardDescription>Local dev server first; cloud targets use the same review-first flow.</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3 text-sm">
+              <p className="text-bolt-elements-textSecondary">{EXTERNAL_ACCESS_COPY.backend}</p>
+              <pre className="overflow-x-auto rounded-md border border-bolt-elements-borderColor bg-bolt-elements-background-depth-2 p-3 text-xs">
+                <code>{`npm install\nnpm run dev\nnpm run apex:db`}</code>
+              </pre>
+              <div className="space-y-2">
+                {cloudConnectorIds.map((connector) => {
+                  const status = connectorStatuses[connector];
+
+                  return (
+                    <div
+                      key={connector}
+                      className="flex items-center justify-between rounded-md border border-bolt-elements-borderColor p-3"
+                    >
+                      <div className="flex items-center gap-2 text-sm">
+                        <StatusDot active={!!status?.configured} />
+                        {DATABASE_CONNECTOR_LABELS[connector]}
+                      </div>
+                      <span className="text-xs text-bolt-elements-textSecondary">
+                        {status?.configured ? 'Configured' : 'Not connected'}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+              <Button size="sm" variant="outline" onClick={() => openApexSettings('connectors')}>
+                Manage cloud database connectors
+              </Button>
+            </CardContent>
+          </Card>
+        </>
+      )}
+
+      <ConsoleAreasPanel />
     </div>
   );
 }

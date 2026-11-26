@@ -30,6 +30,8 @@ describe('native tool prompt', () => {
     expect(prompt).toContain('db/migrations/*.sql');
     expect(prompt).toContain('npm run apex:db');
     expect(prompt).toContain('apex_open_database_viewer');
+    expect(prompt).toContain('apex_database_schema');
+    expect(prompt).toContain('apex_database_query');
     expect(prompt).toContain('port 5544 preview is ready');
     expect(prompt).toContain('Do not build, sketch, or describe a separate SQL console');
     expect(prompt).toContain('configured connection and selected project are still required');

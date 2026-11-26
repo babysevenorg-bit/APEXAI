@@ -10,8 +10,8 @@ describe('local database settings tab', () => {
   });
 
   it('has consistent labels, descriptions and icons everywhere', () => {
-    expect(TAB_LABELS['local-database']).toBe('Local Database');
-    expect(SHARED_TAB_LABELS['local-database']).toBe('Local Database');
+    expect(TAB_LABELS['local-database']).toBe('Database Console');
+    expect(SHARED_TAB_LABELS['local-database']).toBe('Database Console');
     expect(TAB_DESCRIPTIONS['local-database']).toContain('PGlite');
     expect(TAB_ICONS['local-database']).toBeDefined();
   });
