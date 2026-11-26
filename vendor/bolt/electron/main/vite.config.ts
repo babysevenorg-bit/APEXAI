@@ -22,6 +22,7 @@ export default defineConfig({
 
         // Add all Node.js built-in modules as external
         'node:fs',
+        'node:os',
         'node:path',
         'node:url',
         'node:util',
