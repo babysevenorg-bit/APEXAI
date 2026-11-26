@@ -1,8 +1,39 @@
 import type { FileMap } from '~/lib/stores/files';
 import { expoUrlAtom } from '~/lib/stores/qrCodeStore';
+import { WORK_DIR } from '~/utils/constants';
 
 const REQUEST_TIMEOUT_MS = 600_000;
 const POLL_INTERVAL_MS = 1_000;
+const WORK_DIR_PREFIX = `${WORK_DIR.replace(/\/+$/, '')}/`;
+const WORK_DIR_PREFIX_NO_ROOT = WORK_DIR_PREFIX.replace(/^\/+/, '');
+
+function relativeExpoPath(filePath: string): string | undefined {
+  const normalized = filePath.replace(/\\/g, '/');
+
+  let relativePath: string;
+
+  if (normalized.startsWith(WORK_DIR_PREFIX)) {
+    relativePath = normalized.slice(WORK_DIR_PREFIX.length);
+  } else if (normalized.startsWith(WORK_DIR_PREFIX_NO_ROOT)) {
+    relativePath = normalized.slice(WORK_DIR_PREFIX_NO_ROOT.length);
+  } else if (normalized.startsWith('/')) {
+    return undefined;
+  } else {
+    relativePath = normalized.replace(/^\.\//, '');
+  }
+
+  if (
+    !relativePath ||
+    relativePath.endsWith('/') ||
+    relativePath.startsWith('../') ||
+    relativePath.includes('/../') ||
+    relativePath.includes('/./')
+  ) {
+    return undefined;
+  }
+
+  return relativePath;
+}
 
 export interface ExpoDeviceStatus {
   phase: 'idle' | 'installing' | 'starting' | 'running' | 'error';
@@ -15,8 +46,10 @@ export function projectFilesForExpo(fileMap: FileMap): Record<string, string> {
   const files: Record<string, string> = {};
 
   for (const [filePath, entry] of Object.entries(fileMap)) {
-    if (entry?.type === 'file' && !entry.isBinary) {
-      files[filePath] = entry.content;
+    const relativePath = relativeExpoPath(filePath);
+
+    if (relativePath && entry?.type === 'file' && !entry.isBinary) {
+      files[relativePath] = entry.content;
     }
   }
 

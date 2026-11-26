@@ -611,8 +611,49 @@ function runExpoDeviceCommand(session: ExpoDeviceSession, command: string[], cwd
   });
 }
 
+const APEX_WORK_DIR_PREFIX = '/home/project/';
+const APEX_WORK_DIR_PREFIX_NO_ROOT = APEX_WORK_DIR_PREFIX.replace(/^\/+/, '');
+
+function normalizeExpoDevicePath(filePath: string): string | undefined {
+  const normalized = filePath.replace(/\\/g, '/');
+
+  let relativePath: string;
+
+  if (normalized.startsWith(APEX_WORK_DIR_PREFIX)) {
+    relativePath = normalized.slice(APEX_WORK_DIR_PREFIX.length);
+  } else if (normalized.startsWith(APEX_WORK_DIR_PREFIX_NO_ROOT)) {
+    relativePath = normalized.slice(APEX_WORK_DIR_PREFIX_NO_ROOT.length);
+  } else if (normalized.startsWith('/')) {
+    return undefined;
+  } else {
+    relativePath = normalized.replace(/^\.\//, '');
+  }
+
+  if (
+    !relativePath ||
+    relativePath.endsWith('/') ||
+    relativePath.startsWith('../') ||
+    relativePath.includes('/../') ||
+    relativePath.includes('/./')
+  ) {
+    return undefined;
+  }
+
+  return relativePath;
+}
+
 async function startExpoDevice(files: Record<string, unknown>): Promise<ExpoDeviceStatus> {
-  const packageJson = files['package.json'];
+  const normalizedFiles = new Map<string, string>();
+
+  for (const [filePath, content] of Object.entries(files)) {
+    const relativePath = normalizeExpoDevicePath(filePath);
+
+    if (relativePath && typeof content === 'string') {
+      normalizedFiles.set(relativePath, content);
+    }
+  }
+
+  const packageJson = normalizedFiles.get('package.json');
 
   if (typeof packageJson !== 'string') {
     throw new Error('The active project has no package.json.');
@@ -653,18 +694,8 @@ async function startExpoDevice(files: Record<string, unknown>): Promise<ExpoDevi
   try {
     let fileCount = 0;
 
-    for (const [relativePath, content] of Object.entries(files)) {
-      if (typeof content !== 'string') {
-        continue;
-      }
-
-      const normalized = relativePath.replace(/\\/g, '/').replace(/^\/+/, '');
-
-      if (!normalized || normalized.startsWith('../') || normalized.includes('/../') || path.isAbsolute(normalized)) {
-        continue;
-      }
-
-      const target = path.join(directory, normalized);
+    for (const [relativePath, content] of normalizedFiles) {
+      const target = path.join(directory, relativePath);
 
       if (!target.startsWith(directory + path.sep)) {
         continue;
