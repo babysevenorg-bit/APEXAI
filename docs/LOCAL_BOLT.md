@@ -134,7 +134,7 @@ These are contracts or legal notices, not product identity.
 | `electron/main/index.ts` | enforces one Apex instance, registers the local API handler, and creates the workbench window |
 | `scripts/electron-dev.mjs` | starts the development bridge automatically in Electron dev unless one is already healthy |
 | `scripts/start-all.mjs` | starts both bridge and workbench from the repo root with one command, reusing healthy services and cleaning up on exit |
-| `scripts/apex-launch.sh` | user-local installed launcher: single-instance lock, runtime key export, and FUSE-free AppImage extraction |
+| `scripts/apex-launch.sh` | user-local installed launcher: single-instance lock, stale-runtime handoff on updates, runtime key export, and FUSE-free AppImage extraction |
 | `electron-builder.yml` | packages the workbench and Electron main only; no standalone bridge runtime |
 | `apps/web/next.config.ts` | emits standalone Next.js output for the packaged bridge |
 | `scripts/build-bridge-runtime.mjs` | copies the standalone bridge into the Electron app and rejects secret-like strings |
