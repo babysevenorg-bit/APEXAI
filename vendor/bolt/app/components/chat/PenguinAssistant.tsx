@@ -2,8 +2,8 @@ import Cookies from 'js-cookie';
 import { useRef, useState } from 'react';
 import { toast } from 'react-toastify';
 import { Button } from '~/components/ui/Button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '~/components/ui/Card';
 import { openApexDatabaseTab } from '~/lib/apex-navigation';
+import { usePenguinDatabase } from '~/lib/hooks/usePenguinDatabase';
 import {
   DATABASE_ASSISTANT_SYSTEM_PROMPT,
   buildDatabaseAssistantContext,
@@ -22,9 +22,7 @@ import {
   fetchLocalDatabaseApi,
   nextMigrationPath,
   type ApexDatabaseSchemaTable,
-  type LocalDatabaseSettingsState,
 } from '~/lib/runtime/localDatabaseSettings';
-import type { PreviewInfo } from '~/lib/stores/previews';
 import { workbenchStore } from '~/lib/stores/workbench';
 import { DEFAULT_MODEL, DEFAULT_PROVIDER, WORK_DIR } from '~/utils/constants';
 import { path } from '~/utils/path';
@@ -43,15 +41,14 @@ interface AssistantMessage {
   role: 'user' | 'assistant';
   text: string;
   plan?: DatabaseAssistantPlan;
-  error?: boolean;
 }
 
 const QUICK_PROMPTS = [
-  'Set up my local database',
-  'Create a learning table',
-  'Add sample seed data',
+  'Set up Penguin DB',
+  'Switch to serverless mode',
+  'Create a private bucket',
   'Explain my tables',
-  'Open the preview in an Apex tab',
+  'Open the Penguin console',
 ];
 
 function redact(value: string): string {
@@ -65,6 +62,10 @@ function actionDetail(action: DatabaseAssistantAction): string | undefined {
     return action.reason;
   }
 
+  if (action.type === 'configure_penguin') {
+    return action.explanation;
+  }
+
   if (action.type === 'write_migration' || action.type === 'write_seed' || action.type === 'run_query') {
     return action.explanation;
   }
@@ -73,6 +74,10 @@ function actionDetail(action: DatabaseAssistantAction): string | undefined {
 }
 
 function actionCode(action: DatabaseAssistantAction): string | undefined {
+  if (action.type === 'configure_penguin') {
+    return JSON.stringify(action.config, null, 2);
+  }
+
   if (action.type === 'write_migration' || action.type === 'write_seed' || action.type === 'run_query') {
     return action.sql;
   }
@@ -80,25 +85,24 @@ function actionCode(action: DatabaseAssistantAction): string | undefined {
   return undefined;
 }
 
-/** A small, click-gated assistant embedded in the Database Console. */
-export function DatabaseAssistantPanel({
-  state,
-  previews,
-  busy,
-  onProvision,
-  onRunCommand,
+/**
+ * User-opened Penguin side chat. It is mounted only after an explicit click and
+ * never inserts itself into the main Apex program chat.
+ */
+export function PenguinAssistant({
+  controller,
+  onClose,
 }: {
-  state: LocalDatabaseSettingsState;
-  previews: readonly PreviewInfo[];
-  busy: boolean;
-  onProvision: () => Promise<void>;
-  onRunCommand: (command: string, purpose: 'install' | 'run') => Promise<void>;
+  controller: ReturnType<typeof usePenguinDatabase>;
+  onClose: () => void;
 }) {
+  const { busy, config, previews, savePenguinSettings, state } = controller;
+
   const [messages, setMessages] = useState<AssistantMessage[]>([
     {
       id: 0,
       role: 'assistant',
-      text: 'Hi — I am the Apex Database Assistant. I can set up the local database, write a beginner-friendly table, explain the live schema, and open the real console in an Apex tab. Nothing is applied until you click an action.',
+      text: 'Hi — I am the Penguin DB assistant. I can set up the database, explain tables in plain language, manage buckets and permissions, and open the real console in an Apex tab. I only apply an action after you click it.',
     },
   ]);
 
@@ -118,6 +122,7 @@ export function DatabaseAssistantPanel({
       migrationCount: state.migrations.length,
       nextMigrationPath: nextMigrationPath(workbenchStore.files.get()),
       schemaTables: schema,
+      config,
     };
   }
 
@@ -145,7 +150,7 @@ export function DatabaseAssistantPanel({
     setMessages((current) => [
       ...current,
       { id: userId, role: 'user', text },
-      { id: placeholderId, role: 'assistant', text: 'Apex is thinking…' },
+      { id: placeholderId, role: 'assistant', text: 'Penguin is thinking…' },
     ]);
     setInput('');
     setThinking(true);
@@ -163,7 +168,7 @@ export function DatabaseAssistantPanel({
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
-          system: `${DATABASE_ASSISTANT_SYSTEM_PROMPT}\n\nApex database state:\n${buildDatabaseAssistantContext(context(schema))}`,
+          system: `${DATABASE_ASSISTANT_SYSTEM_PROMPT}\n\nPenguin DB state:\n${buildDatabaseAssistantContext(context(schema))}`,
           message: `${text}\n\nReply with JSON only. Keep the message short and plain-language.`,
           model,
           provider: { name: providerName },
@@ -182,7 +187,7 @@ export function DatabaseAssistantPanel({
     }
 
     const finalPlan = plan ?? suggestDatabaseAssistantPlan(text, context());
-    const prefix = usedFallback ? 'Apex used its local database guide because the model was unavailable.\n\n' : '';
+    const prefix = usedFallback ? 'Penguin used its local setup guide because the model was unavailable.\n\n' : '';
 
     setMessages((current) =>
       current.map((message) =>
@@ -204,14 +209,18 @@ export function DatabaseAssistantPanel({
     try {
       switch (action.type) {
         case 'setup_local_database':
-          await onProvision();
+          await controller.provision();
+          break;
+        case 'configure_penguin':
+          await savePenguinSettings(action.config);
+          setActionResult(`${action.config.name} saved in ${action.config.mode} mode.`);
           break;
         case 'run_command':
           if (!isAllowedDatabaseCommand(action.command)) {
             throw new Error('Apex only runs an allowlisted database command.');
           }
 
-          await onRunCommand(action.command, action.purpose);
+          await controller.runCommand(action.command, action.purpose);
           break;
         case 'write_migration': {
           if (!isSafeMigrationPath(action.path)) {
@@ -267,73 +276,86 @@ export function DatabaseAssistantPanel({
           break;
         case 'open_database_tab':
           if (!state.ready) {
-            throw new Error('Start the database sidecar before opening the preview.');
+            throw new Error('Start the Penguin server before opening the preview.');
           }
 
           openApexDatabaseTab();
           break;
       }
     } catch (error) {
-      setActionError(error instanceof Error ? error.message : 'Apex could not apply that action.');
+      setActionError(error instanceof Error ? error.message : 'Penguin could not apply that action.');
     } finally {
       setPendingAction(null);
     }
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="text-lg">Database assistant</CardTitle>
-        <CardDescription>
-          Ask in plain language. Apex explains each step, proposes files or commands, and waits for your click before
-          applying anything.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-3">
-        <div className="max-h-96 space-y-2 overflow-y-auto pr-1">
-          {messages.map((message) => (
-            <div
-              key={message.id}
-              className={`rounded-md border p-3 text-sm ${
-                message.role === 'user'
-                  ? 'border-accent-500/30 bg-accent-500/10'
-                  : 'border-bolt-elements-borderColor bg-bolt-elements-background-depth-2'
-              } ${message.error ? 'text-red-500' : ''}`}
-            >
-              <div className="mb-1 text-[10px] uppercase tracking-wide text-bolt-elements-textSecondary">
-                {message.role === 'user' ? 'You' : 'Apex Database Assistant'}
-              </div>
-              <pre className="whitespace-pre-wrap font-sans text-xs leading-relaxed">{redact(message.text)}</pre>
-              {message.plan?.actions.map((action, index) => (
-                <div
-                  key={`${message.id}-${index}`}
-                  className="mt-2 rounded-md border border-bolt-elements-borderColor p-2"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs font-medium">{describeDatabaseAssistantAction(action)}</span>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={busy || !!pendingAction}
-                      onClick={() => void applyAction(action)}
-                    >
-                      {pendingAction === action.type ? 'Applying…' : 'Review & apply'}
-                    </Button>
-                  </div>
-                  {actionDetail(action) && (
-                    <p className="mt-1 text-xs text-bolt-elements-textSecondary">{redact(actionDetail(action)!)}</p>
-                  )}
-                  {actionCode(action) && (
-                    <pre className="mt-2 overflow-x-auto rounded bg-bolt-elements-background-depth-1 p-2 text-[11px]">
-                      {redact(actionCode(action)!)}
-                    </pre>
-                  )}
-                </div>
-              ))}
-            </div>
-          ))}
+    <aside
+      aria-label="Penguin DB assistant side chat"
+      className="flex h-full w-full max-w-[420px] flex-col border-l border-bolt-elements-borderColor bg-bolt-elements-background-depth-1 shadow-2xl"
+    >
+      <div className="flex items-start justify-between gap-3 border-b border-bolt-elements-borderColor p-4">
+        <div>
+          <h2 className="text-base font-semibold text-bolt-elements-textPrimary">Penguin DB assistant</h2>
+          <p className="mt-1 text-xs text-bolt-elements-textSecondary">
+            Side chat only. Commands stay allowlisted; nothing is applied without your click.
+          </p>
         </div>
+        <button
+          type="button"
+          aria-label="Close Penguin DB assistant"
+          onClick={onClose}
+          className="rounded-md border border-bolt-elements-borderColor px-2 py-1 text-sm text-bolt-elements-textSecondary hover:text-bolt-elements-textPrimary"
+        >
+          ✕
+        </button>
+      </div>
 
+      <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-4">
+        {messages.map((message) => (
+          <div
+            key={message.id}
+            className={`rounded-md border p-3 text-sm ${
+              message.role === 'user'
+                ? 'border-accent-500/30 bg-accent-500/10'
+                : 'border-bolt-elements-borderColor bg-bolt-elements-background-depth-2'
+            }`}
+          >
+            <div className="mb-1 text-[10px] uppercase tracking-wide text-bolt-elements-textSecondary">
+              {message.role === 'user' ? 'You' : 'Penguin assistant'}
+            </div>
+            <pre className="whitespace-pre-wrap font-sans text-xs leading-relaxed">{redact(message.text)}</pre>
+            {message.plan?.actions.map((action, index) => (
+              <div
+                key={`${message.id}-${index}`}
+                className="mt-2 rounded-md border border-bolt-elements-borderColor p-2"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-medium">{describeDatabaseAssistantAction(action)}</span>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy || !!pendingAction}
+                    onClick={() => void applyAction(action)}
+                  >
+                    {pendingAction === action.type ? 'Applying…' : 'Review & apply'}
+                  </Button>
+                </div>
+                {actionDetail(action) && (
+                  <p className="mt-1 text-xs text-bolt-elements-textSecondary">{redact(actionDetail(action)!)}</p>
+                )}
+                {actionCode(action) && (
+                  <pre className="mt-2 overflow-x-auto rounded bg-bolt-elements-background-depth-1 p-2 text-[11px]">
+                    {redact(actionCode(action)!)}
+                  </pre>
+                )}
+              </div>
+            ))}
+          </div>
+        ))}
+      </div>
+
+      <div className="space-y-3 border-t border-bolt-elements-borderColor p-4">
         <div className="flex flex-wrap gap-2">
           {QUICK_PROMPTS.map((prompt) => (
             <button
@@ -347,10 +369,9 @@ export function DatabaseAssistantPanel({
             </button>
           ))}
         </div>
-
         <div className="flex gap-2">
           <textarea
-            aria-label="Ask the Apex Database Assistant"
+            aria-label="Ask the Penguin DB assistant"
             value={input}
             onChange={(event) => setInput(event.target.value)}
             onKeyDown={(event) => {
@@ -359,24 +380,23 @@ export function DatabaseAssistantPanel({
                 void sendPrompt(input);
               }
             }}
-            placeholder="Ask Apex to set up, explain, or write a table…"
+            placeholder="Ask about setup, buckets, permissions or tables…"
             className="min-h-16 flex-1 rounded-md border border-bolt-elements-borderColor bg-bolt-elements-background-depth-2 p-2 text-xs"
           />
           <Button size="sm" disabled={thinking || busy || !input.trim()} onClick={() => void sendPrompt(input)}>
-            {thinking ? 'Thinking…' : 'Ask Apex'}
+            {thinking ? 'Thinking…' : 'Ask'}
           </Button>
         </div>
-
-        <p className="text-xs text-bolt-elements-textSecondary">
-          Commands run in the Apex terminal, previews open in an Apex tab, and cloud credentials are never shown here.
+        <p className="text-[11px] text-bolt-elements-textSecondary">
+          No key fields live here. Cloud credentials stay encrypted on the Apex server.
         </p>
         {actionError && <p className="text-xs text-red-500">{actionError}</p>}
         {actionResult && (
-          <pre className="max-h-48 overflow-auto rounded-md border border-bolt-elements-borderColor bg-bolt-elements-background-depth-2 p-2 text-xs">
+          <pre className="max-h-32 overflow-auto rounded-md border border-bolt-elements-borderColor bg-bolt-elements-background-depth-2 p-2 text-xs">
             {redact(actionResult)}
           </pre>
         )}
-      </CardContent>
-    </Card>
+      </div>
+    </aside>
   );
 }

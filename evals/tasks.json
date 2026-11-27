@@ -18,6 +18,22 @@
       "kind": "api",
       "prompt": "A Python API for a book club with books, members, meetings, and reviews",
       "checks": ["build", "pytest", "has-health", "has-crud"]
+    },
+    {
+      "id": "penguin-fullstack-001",
+      "kind": "fullstack",
+      "prompt": "A full-stack Penguin DB demo with local server, browser UI, real relationships, review-first writes, storage buckets and a serverless-ready handler",
+      "checks": [
+        "build",
+        "penguin-config",
+        "penguin-serverless",
+        "penguin-fullstack-server",
+        "penguin-browser-ui",
+        "penguin-relations",
+        "penguin-review-first",
+        "penguin-storage",
+        "no-raw-secrets"
+      ]
     }
   ]
 }

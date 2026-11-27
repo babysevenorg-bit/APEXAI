@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "name": "Penguin Demo",
+  "mode": "server",
+  "location": "local-project",
+  "permissions": {
+    "rowOwnership": true,
+    "privateBucketsByDefault": true,
+    "allowAnonymousRead": false
+  },
+  "buckets": [
+    {
+      "name": "uploads",
+      "private": true
+    },
+    {
+      "name": "lesson-files",
+      "private": true
+    },
+    {
+      "name": "review-docs",
+      "private": true
+    }
+  ]
+}

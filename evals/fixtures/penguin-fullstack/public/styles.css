@@ -1,0 +1,44 @@
+:root {
+  color-scheme: light dark;
+  font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --bg: #f6f5fb;
+  --panel: #ffffff;
+  --ink: #1d1b2b;
+  --muted: #66647a;
+  --line: #dedbea;
+  --accent: #6d28d9;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #14131c;
+    --panel: #1f1d2b;
+    --ink: #f4f2fa;
+    --muted: #b8b5c9;
+    --line: #39364a;
+  }
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); }
+.hero, main { max-width: 1080px; margin: 0 auto; padding: 24px; }
+.hero { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; }
+.eyebrow { color: var(--accent); font-size: 12px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; margin: 0 0 4px; }
+h1 { font-size: 32px; margin: 0 0 8px; }
+h2 { font-size: 18px; margin: 0 0 12px; }
+.lede, .muted { color: var(--muted); }
+.lede { max-width: 680px; margin: 0; line-height: 1.5; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px; margin-bottom: 16px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+.button, button { border: 1px solid var(--accent); border-radius: 8px; background: var(--accent); color: white; padding: 8px 12px; cursor: pointer; text-decoration: none; font: inherit; }
+button.secondary { background: transparent; color: var(--ink); border-color: var(--line); }
+label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+input, textarea, select { width: 100%; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--ink); padding: 8px; font: inherit; }
+.stack { display: grid; gap: 10px; margin-top: 14px; }
+.inline-form { display: flex; gap: 8px; margin: 12px 0; }
+.row-buttons { display: flex; gap: 8px; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; margin: 10px 0; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+pre { overflow-x: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 12px; font-size: 12px; }
+.status { color: #c02626; white-space: pre-wrap; }
+a { color: var(--accent); }

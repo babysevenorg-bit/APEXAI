@@ -53,7 +53,7 @@ describe('withDevelopmentCommentaryWorkstyle', () => {
     expect(prompt).toContain('Poll that database process at most 10 times');
     expect(prompt).toContain('If either database tool fails, report the exact error once');
     expect(prompt).toContain(
-      "call apex_open_database_viewer (no arguments) to open Apex's real database console in a native Apex tab",
+      'call apex_open_database_viewer (no arguments) to open the real Penguin DB console in a native Apex tab',
     );
     expect(prompt).toContain('call apex_database_schema (no arguments)');
     expect(prompt).toContain('apex_database_query');

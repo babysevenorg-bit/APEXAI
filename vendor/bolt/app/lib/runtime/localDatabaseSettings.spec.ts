@@ -97,9 +97,14 @@ describe('localDatabaseSettings', () => {
       'table-editor',
       'sql-editor',
       'erd',
+      'storage',
       'settings',
     ]);
-    expect(DATABASE_CONSOLE_AREAS.filter((area) => area.status === 'connectable')).toHaveLength(3);
+    expect(DATABASE_CONSOLE_AREAS.filter((area) => area.status === 'connectable').map((area) => area.id)).toEqual([
+      'auth',
+      'functions',
+    ]);
+    expect(DATABASE_CONSOLE_AREAS.find((area) => area.id === 'storage')?.detail).toContain('penguin_buckets');
   });
 
   it('prefers the same-origin Apex proxy for the ready preview API', async () => {

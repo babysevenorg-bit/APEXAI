@@ -7,6 +7,7 @@
 
 export const APEX_OPEN_SETTINGS_EVENT = 'apex-open-settings';
 export const APEX_OPEN_DATABASE_TAB_EVENT = 'apex-open-database-tab';
+export const APEX_OPEN_PENGUIN_ASSISTANT_EVENT = 'apex-open-penguin-assistant';
 
 export type ApexSettingsTab =
   | 'settings'
@@ -42,4 +43,13 @@ export function openApexDatabaseTab(): void {
   }
 
   window.dispatchEvent(new CustomEvent(APEX_OPEN_DATABASE_TAB_EVENT));
+}
+
+/** Open the user-clicked Penguin assistant side chat. It never inserts itself into the main chat flow. */
+export function openPenguinAssistant(): void {
+  if (typeof window === 'undefined') {
+    return;
+  }
+
+  window.dispatchEvent(new CustomEvent(APEX_OPEN_PENGUIN_ASSISTANT_EVENT));
 }

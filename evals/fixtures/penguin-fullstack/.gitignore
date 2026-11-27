@@ -1,0 +1,5 @@
+# Apex generated project
+
+# Penguin DB runtime state
+.apex-db/
+node_modules/

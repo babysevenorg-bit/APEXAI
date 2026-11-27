@@ -1,3 +1,10 @@
+import {
+  DEFAULT_PENGUIN_CONFIG,
+  PENGUIN_CONFIG_PATH,
+  PENGUIN_SERVERLESS_PATH,
+  formatPenguinConfig,
+  type PenguinSetup,
+} from './penguinDatabase';
 import { WORK_DIR } from '~/utils/constants';
 import { path } from '~/utils/path';
 
@@ -15,6 +22,8 @@ export const APEX_DATABASE_VIEWER_PATH = '/_apex/db';
 export const APEX_DATABASE_SCRIPT = 'npm run apex:db';
 export const APEX_DATABASE_MIGRATION = 'db/migrations/0001_init.sql';
 export const APEX_DATABASE_SEED = 'db/seed.sql';
+export const PENGUIN_DATABASE_CONFIG_PATH = PENGUIN_CONFIG_PATH;
+export const PENGUIN_DATABASE_SERVERLESS_PATH = PENGUIN_SERVERLESS_PATH;
 
 export const APEX_DATABASE_DEPENDENCIES: Record<string, string> = {
   '@electric-sql/pglite': '^0.6.0',
@@ -60,14 +69,14 @@ export interface LocalDatabaseKitResult extends LocalDatabasePlan {
 
 const APEX_DB_SERVER = `import http from 'node:http';
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, readdir } from 'node:fs/promises';
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PGlite } from '@electric-sql/pglite';
 import { pgDump } from '@electric-sql/pglite-tools/pg_dump';
 
 /*
- * Apex local database sidecar: one PGlite (Postgres-compatible) database,
+ * Penguin DB sidecar: one PGlite (Postgres-compatible) database,
  * a real database console at /_apex/db, and review-first HTTP APIs for the
  * generated app. Query endpoints stay read-only; row writes require explicit
  * confirmation. No credentials are needed; data stays in .apex-db.
@@ -77,9 +86,12 @@ const PORT = Number(process.env.APEX_DB_PORT || 5544);
 const VIEWER_PATH = '/_apex/db';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DATA_DIR = path.resolve(ROOT, process.env.APEX_DB_DATA_DIR || '.apex-db/pgdata');
+const STORAGE_DIR = path.resolve(ROOT, '.apex-db/storage');
 const MAX_BODY_BYTES = 20000;
 const DEFAULT_ROW_LIMIT = 100;
 const MAX_ROW_LIMIT = 500;
+const MAX_UPLOAD_BYTES = 2 * 1024 * 1024;
+const DEFAULT_PENGUIN_CONFIG = ${JSON.stringify(DEFAULT_PENGUIN_CONFIG, null, 2)};
 
 const CORS_HEADERS = {
   'access-control-allow-origin': '*',
@@ -126,6 +138,95 @@ function safeIdentifier(value) {
   return '"' + value + '"';
 }
 
+let penguinConfig = JSON.parse(JSON.stringify(DEFAULT_PENGUIN_CONFIG));
+
+async function loadPenguinConfig() {
+  const content = await readFile(path.join(ROOT, 'penguin.config.json'), 'utf8').catch(() => '');
+
+  if (!content.trim()) {
+    return;
+  }
+
+  try {
+    const parsed = JSON.parse(content);
+
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return;
+    }
+
+    const permissions = parsed.permissions && typeof parsed.permissions === 'object' ? parsed.permissions : {};
+    const buckets = Array.isArray(parsed.buckets)
+      ? parsed.buckets
+          .filter((bucket) => bucket && typeof bucket.name === 'string' && /^[a-z][a-z0-9-]{1,47}$/.test(bucket.name))
+          .map((bucket) => ({ name: bucket.name, private: bucket.private !== false }))
+      : [];
+
+    penguinConfig = {
+      version: 1,
+      name: typeof parsed.name === 'string' && /^[A-Za-z][A-Za-z0-9 _-]{1,47}$/.test(parsed.name.trim())
+        ? parsed.name.trim()
+        : DEFAULT_PENGUIN_CONFIG.name,
+      mode: parsed.mode === 'serverless' ? 'serverless' : 'server',
+      location: 'local-project',
+      permissions: {
+        rowOwnership: permissions.rowOwnership !== false,
+        privateBucketsByDefault: permissions.privateBucketsByDefault !== false,
+        allowAnonymousRead: permissions.allowAnonymousRead === true,
+      },
+      buckets: buckets.length ? buckets.slice(0, 10) : JSON.parse(JSON.stringify(DEFAULT_PENGUIN_CONFIG.buckets)),
+    };
+  } catch {
+    // A broken config never replaces the safe default.
+  }
+}
+
+function sanitizedPenguinConfig() {
+  return JSON.parse(JSON.stringify(penguinConfig));
+}
+
+async function savePenguinConfig(next) {
+  penguinConfig = next;
+  await writeFile(path.join(ROOT, 'penguin.config.json'), JSON.stringify(sanitizedPenguinConfig(), null, 2) + '\\n', 'utf8');
+}
+
+async function syncPenguinBuckets() {
+  for (const bucket of penguinConfig.buckets) {
+    await pg.query(
+      'INSERT INTO penguin_buckets (name, is_private) VALUES ($1, $2) ON CONFLICT (name) DO UPDATE SET is_private = EXCLUDED.is_private',
+      [bucket.name, bucket.private],
+    );
+  }
+}
+
+function safeObjectName(value) {
+  if (typeof value !== 'string' || !value.trim() || value.length > 180) {
+    throw new Error('Supply a file name under 180 characters.');
+  }
+
+  const name = value.trim().replace(/^\\/+/, '');
+
+  if (name.includes('\\\\') || name.includes('..') || !/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(name)) {
+    throw new Error('Use a simple relative file name such as notes/hello.txt.');
+  }
+
+  return name;
+}
+
+function objectPath(bucket, name) {
+  if (typeof bucket !== 'string' || !/^[a-z][a-z0-9-]{1,47}$/.test(bucket)) {
+    throw new Error('Use a bucket name created in Penguin DB.');
+  }
+
+  const root = path.resolve(STORAGE_DIR, bucket);
+  const target = path.resolve(root, safeObjectName(name));
+
+  if (!target.startsWith(root + path.sep)) {
+    throw new Error('The object path is not inside the bucket.');
+  }
+
+  return target;
+}
+
 function readOnlyQuery(sql) {
   if (typeof sql !== 'string' || !sql.trim()) {
     throw new Error('Supply a SQL query.');
@@ -145,6 +246,8 @@ function readOnlyQuery(sql) {
 
 async function initialize() {
   await pg.exec('CREATE TABLE IF NOT EXISTS apex_migrations (name TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())');
+  await loadPenguinConfig();
+  await mkdir(STORAGE_DIR, { recursive: true });
 
   const migrationDir = path.join(ROOT, 'db', 'migrations');
   const migrationNames = await readdir(migrationDir).catch(() => []);
@@ -168,6 +271,8 @@ async function initialize() {
     await pg.exec(seed);
     await pg.query('INSERT INTO apex_migrations (name) VALUES ($1)', [seedName]);
   }
+
+  await syncPenguinBuckets();
 }
 
 async function listTables() {
@@ -324,7 +429,7 @@ const VIEWER_HTML = \`<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Apex database console</title>
+<title>Penguin DB console</title>
 <style>
   :root { color-scheme: light dark; font-family: ui-sans-serif, system-ui, sans-serif; }
   body { margin: 0; padding: 24px; background: #f7f7fb; color: #1f1f2e; }
@@ -366,14 +471,14 @@ const VIEWER_HTML = \`<!doctype html>
 </style>
 </head>
 <body>
-<h1>Apex database console</h1>
-<p>Real PGlite tables, relationships and rows. Queries are read-only; row changes need explicit review. Schema changes live in <code>db/migrations</code>.</p>
+<h1>Penguin DB console</h1>
+<p id="penguinSummary">Apex-managed PGlite tables, relationships, rows and storage. Queries are read-only; row changes need explicit review.</p>
 <nav id="consoleNav">
   <button data-target="erdPanel">Relationships</button>
   <button data-target="rowsPanel">Table editor</button>
   <button data-target="sqlPanel">SQL editor</button>
   <button data-target="authPanel">Auth</button>
-  <button data-target="storagePanel">Storage</button>
+  <button data-target="storagePanel">Penguin Storage</button>
   <button data-target="functionsPanel">Functions</button>
   <button data-target="settingsPanel">Settings &amp; backups</button>
 </nav>
@@ -403,9 +508,21 @@ const VIEWER_HTML = \`<!doctype html>
   <strong>Auth / users</strong>
   <p>Recognised Apex console area. Implementation is deferred; Apex does not invent users or credentials.</p>
 </div>
-<div class="panel deferred" id="storagePanel">
-  <strong>Storage buckets</strong>
-  <p>Recognised Apex console area. Implementation is deferred; Apex does not invent buckets or files.</p>
+<div class="panel" id="storagePanel">
+  <strong>Penguin Storage</strong>
+  <p>Local buckets and files are real. Files live under <code>.apex-db/storage</code>; bucket metadata lives in <code>penguin_buckets</code>.</p>
+  <div class="toolbar">
+    <input id="bucketName" aria-label="New bucket name" placeholder="new-bucket" style="max-width:180px">
+    <button id="createBucket">Create private bucket</button>
+  </div>
+  <div class="toolbar">
+    <input id="objectBucket" aria-label="Bucket" placeholder="uploads" style="max-width:140px">
+    <input id="objectName" aria-label="Object name" placeholder="notes/hello.txt" style="max-width:220px">
+    <input id="objectText" aria-label="Object text" placeholder="File contents" style="max-width:260px">
+    <button id="uploadObject">Save file</button>
+  </div>
+  <div id="buckets"></div>
+  <div id="objects"></div>
 </div>
 <div class="panel deferred" id="functionsPanel">
   <strong>SMTP &amp; functions</strong>
@@ -811,14 +928,121 @@ const VIEWER_HTML = \`<!doctype html>
     window.location.href = '/_apex/db/api/dump';
   };
 
+  async function loadPenguinSummary() {
+    try {
+      var config = await getJson('/_apex/db/api/penguin/config');
+      var summary = document.getElementById('penguinSummary');
+      summary.textContent = config.name + ' · ' + (config.mode === 'serverless' ? 'serverless-ready handler, local preview' : 'local server on port ' + config.port)
+        + ' · ' + config.buckets.length + ' bucket(s) · ' + (config.permissions.rowOwnership ? 'owner fields enabled' : 'owner fields optional');
+    } catch (error) {
+      showError(document.getElementById('penguinSummary'), String(error));
+    }
+  }
+
+  function renderBuckets(buckets) {
+    var target = document.getElementById('buckets');
+    target.textContent = '';
+    if (!buckets.length) {
+      target.textContent = 'No buckets yet. Create one above.';
+      return;
+    }
+    renderTable(target, ['name', 'is_private', 'created_at'], buckets);
+  }
+
+  function renderObjects(objects) {
+    var target = document.getElementById('objects');
+    target.textContent = '';
+    if (!objects.length) {
+      target.textContent = 'No files in this bucket yet.';
+      return;
+    }
+    renderTable(target, ['object_name', 'size_bytes', 'owner', 'created_at', 'download'], objects.map(function (item) {
+      return {
+        object_name: item.object_name,
+        size_bytes: item.size_bytes,
+        owner: item.owner,
+        created_at: item.created_at,
+        download: item.object_name
+      };
+    }));
+    Array.prototype.forEach.call(target.querySelectorAll('td:last-child'), function (cell, index) {
+      var link = document.createElement('a');
+      link.textContent = 'Download';
+      link.href = '/_apex/db/api/penguin/objects/download?bucket=' + encodeURIComponent(objects[index].bucket)
+        + '&name=' + encodeURIComponent(objects[index].object_name);
+      cell.textContent = '';
+      cell.appendChild(link);
+    });
+  }
+
+  async function loadPenguinStorage() {
+    try {
+      var body = await getJson('/_apex/db/api/penguin/buckets');
+      renderBuckets(body.buckets);
+      var bucketInput = document.getElementById('objectBucket');
+      if (!bucketInput.value && body.buckets.length) {
+        bucketInput.value = body.buckets[0].name;
+      }
+      if (bucketInput.value) {
+        var objects = await getJson('/_apex/db/api/penguin/objects?bucket=' + encodeURIComponent(bucketInput.value));
+        renderObjects(objects.objects);
+      }
+    } catch (error) {
+      showError(document.getElementById('buckets'), String(error));
+    }
+  }
+
+  function toBase64(value) {
+    var bytes = new TextEncoder().encode(value);
+    var binary = '';
+    bytes.forEach(function (byte) { binary += String.fromCharCode(byte); });
+    return btoa(binary);
+  }
+
+  document.getElementById('createBucket').onclick = async function () {
+    try {
+      await postJson('/_apex/db/api/penguin/buckets', { name: document.getElementById('bucketName').value });
+      document.getElementById('bucketName').value = '';
+      await loadPenguinStorage();
+      await loadPenguinSummary();
+    } catch (error) {
+      showError(document.getElementById('buckets'), String(error));
+    }
+  };
+
+  document.getElementById('uploadObject').onclick = async function () {
+    try {
+      await postJson('/_apex/db/api/penguin/objects', {
+        bucket: document.getElementById('objectBucket').value,
+        name: document.getElementById('objectName').value,
+        contentType: 'text/plain; charset=utf-8',
+        contentBase64: toBase64(document.getElementById('objectText').value)
+      });
+      document.getElementById('objectName').value = '';
+      document.getElementById('objectText').value = '';
+      await loadPenguinStorage();
+    } catch (error) {
+      showError(document.getElementById('objects'), String(error));
+    }
+  };
+
+  document.getElementById('objectBucket').onchange = function () { void loadPenguinStorage(); };
+
   void loadSchema();
+  void loadPenguinSummary();
+  void loadPenguinStorage();
 })();
 </script>
 </body>
 </html>\`;
 
-const server = http.createServer(async (request, response) => {
+const penguinReady = initialize();
+
+/** Shared request handler. The local sidecar and a serverless adapter both use it. */
+export async function penguinHandler(request, response) {
   try {
+    await penguinReady;
+
     if (request.method === 'OPTIONS') {
       response.writeHead(204, CORS_HEADERS);
       response.end();
@@ -840,7 +1064,113 @@ const server = http.createServer(async (request, response) => {
     }
 
     if (pathname === VIEWER_PATH + '/api/health' || pathname === '/api/health') {
-      sendJson(response, 200, { ok: true, engine: 'PGlite', port: PORT, viewer: VIEWER_PATH });
+      sendJson(response, 200, {
+        ok: true,
+        engine: 'PGlite',
+        product: 'Penguin DB',
+        name: penguinConfig.name,
+        mode: penguinConfig.mode,
+        port: PORT,
+        viewer: VIEWER_PATH,
+      });
+      return;
+    }
+
+    if (pathname === VIEWER_PATH + '/api/penguin/config') {
+      sendJson(response, 200, { ...sanitizedPenguinConfig(), port: PORT, viewer: VIEWER_PATH });
+      return;
+    }
+
+    if (pathname === VIEWER_PATH + '/api/penguin/buckets' && request.method === 'GET') {
+      const result = await pg.query('SELECT name, is_private, created_at FROM penguin_buckets ORDER BY name');
+      sendJson(response, 200, { buckets: result.rows });
+      return;
+    }
+
+    if (pathname === VIEWER_PATH + '/api/penguin/buckets' && request.method === 'POST') {
+      const body = JSON.parse(await readBody(request));
+      const name = typeof body.name === 'string' ? body.name.trim().toLowerCase() : '';
+
+      if (!/^[a-z][a-z0-9-]{1,47}$/.test(name)) {
+        throw new Error('Use a bucket name of 2-48 lowercase letters, digits or dashes.');
+      }
+
+      await pg.query(
+        'INSERT INTO penguin_buckets (name, is_private) VALUES ($1, $2) ON CONFLICT (name) DO UPDATE SET is_private = EXCLUDED.is_private',
+        [name, penguinConfig.permissions.privateBucketsByDefault],
+      );
+      await mkdir(path.resolve(STORAGE_DIR, name), { recursive: true });
+
+      if (!penguinConfig.buckets.some((bucket) => bucket.name === name)) {
+        await savePenguinConfig({
+          ...sanitizedPenguinConfig(),
+          buckets: [...penguinConfig.buckets, { name, private: penguinConfig.permissions.privateBucketsByDefault }],
+        });
+      }
+
+      sendJson(response, 200, { bucket: { name, private: penguinConfig.permissions.privateBucketsByDefault } });
+      return;
+    }
+
+    if (pathname === VIEWER_PATH + '/api/penguin/objects' && request.method === 'GET') {
+      const bucket = url.searchParams.get('bucket');
+      const result = await pg.query(
+        'SELECT bucket, object_name, content_type, size_bytes, owner, created_at FROM penguin_objects WHERE bucket = $1 ORDER BY object_name',
+        [bucket],
+      );
+      sendJson(response, 200, { objects: result.rows });
+      return;
+    }
+
+    if (pathname === VIEWER_PATH + '/api/penguin/objects/download' && request.method === 'GET') {
+      const bucket = url.searchParams.get('bucket');
+      const target = objectPath(bucket || '', url.searchParams.get('name') || '');
+      const content = await readFile(target);
+      const metadata = await pg.query(
+        'SELECT content_type FROM penguin_objects WHERE bucket = $1 AND object_name = $2',
+        [bucket, safeObjectName(url.searchParams.get('name') || '')],
+      );
+      const contentType = typeof metadata.rows[0]?.content_type === 'string'
+        ? metadata.rows[0].content_type
+        : 'application/octet-stream';
+      response.writeHead(200, { 'content-type': contentType, 'cache-control': 'no-store', ...CORS_HEADERS });
+      response.end(content);
+      return;
+    }
+
+    if (pathname === VIEWER_PATH + '/api/penguin/objects' && request.method === 'POST') {
+      const body = JSON.parse(await readBody(request));
+      const bucket = typeof body.bucket === 'string' ? body.bucket.trim() : '';
+      const name = safeObjectName(body.name);
+      const exists = await pg.query('SELECT 1 FROM penguin_buckets WHERE name = $1', [bucket]);
+
+      if (!exists.rows.length) {
+        throw new Error('Create the bucket before uploading a file.');
+      }
+
+      if (typeof body.contentBase64 !== 'string' || !body.contentBase64.trim() || !/^[A-Za-z0-9+/=]+$/.test(body.contentBase64)) {
+        throw new Error('Supply base64 file contents.');
+      }
+
+      const content = Buffer.from(body.contentBase64, 'base64');
+
+      if (!content.length || content.length > MAX_UPLOAD_BYTES) {
+        throw new Error('Files must be between 1 byte and 2 MB.');
+      }
+
+      const target = objectPath(bucket, name);
+      await mkdir(path.dirname(target), { recursive: true });
+      await writeFile(target, content);
+      const contentType = typeof body.contentType === 'string' && /^[\\w.+-]+\\/[\\w.+-]+$/.test(body.contentType)
+        ? body.contentType
+        : 'application/octet-stream';
+      const owner = typeof body.owner === 'string' && /^[A-Za-z0-9_-]{1,48}$/.test(body.owner) ? body.owner : 'local';
+
+      await pg.query(
+        'INSERT INTO penguin_objects (bucket, object_name, content_type, size_bytes, owner) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (bucket, object_name) DO UPDATE SET content_type = EXCLUDED.content_type, size_bytes = EXCLUDED.size_bytes, owner = EXCLUDED.owner, created_at = now()',
+        [bucket, name, contentType, content.length, owner],
+      );
+      sendJson(response, 200, { object: { bucket, name, sizeBytes: content.length, contentType, owner } });
       return;
     }
 
@@ -912,28 +1242,47 @@ const server = http.createServer(async (request, response) => {
       return;
     }
 
-    sendJson(response, 404, { error: 'Not found. Open ' + VIEWER_PATH + ' for the Apex database viewer.' });
+    sendJson(response, 404, { error: 'Not found. Open ' + VIEWER_PATH + ' for the Penguin DB console.' });
   } catch (error) {
     sendJson(response, 400, { error: error instanceof Error ? error.message : String(error) });
   }
-});
+}
 
-await initialize();
-server.listen(PORT, () => {
-  console.log('Apex local database ready: http://localhost:' + PORT + VIEWER_PATH);
-});
+const invokedPath = process.argv[1] ? path.resolve(process.argv[1]) : '';
+const isMainModule = invokedPath === fileURLToPath(import.meta.url);
 
-for (const signal of ['SIGINT', 'SIGTERM']) {
-  process.on(signal, async () => {
-    server.close();
-    await pg.close();
-    process.exit(0);
+if (isMainModule) {
+  await penguinReady;
+  const server = http.createServer(penguinHandler);
+  server.listen(PORT, () => {
+    console.log(penguinConfig.name + ' ready: http://localhost:' + PORT + VIEWER_PATH);
   });
+
+  for (const signal of ['SIGINT', 'SIGTERM']) {
+    process.on(signal, async () => {
+      server.close();
+      await pg.close();
+      process.exit(0);
+    });
+  }
 }
 `;
 
+const APEX_DB_SERVERLESS = `/*
+ * Penguin DB serverless adapter (Apex-owned).
+ * Deploy this handler to a Node-compatible serverless runtime. Cloud hosting,
+ * secrets and provisioned databases are Connectable until a provider is set up;
+ * local development uses the real PGlite sidecar on port 5544.
+ */
+import { penguinHandler } from './apex-db.mjs';
+
+export const handler = penguinHandler;
+export default handler;
+export const config = { runtime: 'nodejs20.x' };
+`;
+
 const APEX_DB_CLIENT = `/*
- * Apex local database client. The HTTP API is served by the sidecar in
+ * Penguin DB client. The HTTP API is served by the sidecar in
  * server/apex-db.mjs. Set VITE_APEX_DB_URL to its preview URL when the
  * generated app is served from a different port, or use configureApexDb().
  * No credentials belong in this file.
@@ -974,7 +1323,7 @@ function endpoint(name: string) {
 async function readJson<T>(response: Response): Promise<T> {
   const body = (await response.json()) as T & { error?: string };
   if (!response.ok || body.error) {
-    throw new Error(body.error || 'Apex database request failed (' + response.status + ').');
+    throw new Error(body.error || 'Penguin DB request failed (' + response.status + ').');
   }
   return body;
 }
@@ -1054,9 +1403,81 @@ export async function apexDbMutate<T extends Record<string, unknown>>(mutation: 
     | { applied: true; operationCount: number; operation: string; table: string; rows: T[]; fingerprint: string }
   >(response);
 }
+
+export interface PenguinConfigResponse {
+  version: 1;
+  name: string;
+  mode: 'server' | 'serverless';
+  location: 'local-project';
+  permissions: { rowOwnership: boolean; privateBucketsByDefault: boolean; allowAnonymousRead: boolean };
+  buckets: Array<{ name: string; private: boolean }>;
+  port: number;
+  viewer: string;
+}
+
+export interface PenguinBucket {
+  name: string;
+  is_private: boolean;
+  created_at: string;
+}
+
+export interface PenguinObject {
+  id: number;
+  bucket: string;
+  object_name: string;
+  content_type: string;
+  size_bytes: number;
+  owner: string;
+  created_at: string;
+}
+
+export async function apexPenguinConfig() {
+  const response = await fetch(endpoint('/api/penguin/config'));
+  return readJson<PenguinConfigResponse>(response);
+}
+
+export async function apexPenguinBuckets() {
+  const response = await fetch(endpoint('/api/penguin/buckets'));
+  return readJson<{ buckets: PenguinBucket[] }>(response);
+}
+
+export async function apexPenguinObjects(bucket: string) {
+  const query = new URLSearchParams({ bucket });
+  const response = await fetch(endpoint('/api/penguin/objects?' + query.toString()));
+  return readJson<{ objects: PenguinObject[] }>(response);
+}
+
+export async function apexPenguinUpload(options: {
+  bucket: string;
+  name: string;
+  content: string;
+  contentType?: string;
+  owner?: string;
+}) {
+  const bytes = new TextEncoder().encode(options.content);
+  let binary = '';
+  bytes.forEach((byte) => { binary += String.fromCharCode(byte); });
+  const response = await fetch(endpoint('/api/penguin/objects'), {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      bucket: options.bucket,
+      name: options.name,
+      contentType: options.contentType || 'text/plain; charset=utf-8',
+      owner: options.owner || 'local',
+      contentBase64: btoa(binary)
+    })
+  });
+  return readJson<{ object: { bucket: string; name: string; sizeBytes: number; contentType: string; owner: string } }>(response);
+}
+
+export function apexPenguinDownloadUrl(bucket: string, name: string) {
+  const query = new URLSearchParams({ bucket, name });
+  return endpoint('/api/penguin/objects/download?' + query.toString());
+}
 `;
 
-const APEX_DB_MIGRATION_SQL = `-- Apex local database starter schema.
+const APEX_DB_MIGRATION_SQL = `-- Penguin DB starter schema.
 -- Add project-specific migrations as new numbered files in db/migrations;
 -- never rewrite a migration that has already shipped.
 CREATE TABLE IF NOT EXISTS apex_notes (
@@ -1065,48 +1486,80 @@ CREATE TABLE IF NOT EXISTS apex_notes (
   body TEXT NOT NULL DEFAULT '',
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+CREATE TABLE IF NOT EXISTS penguin_buckets (
+  name TEXT PRIMARY KEY,
+  is_private BOOLEAN NOT NULL DEFAULT true,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS penguin_objects (
+  id SERIAL PRIMARY KEY,
+  bucket TEXT NOT NULL REFERENCES penguin_buckets(name) ON DELETE CASCADE,
+  object_name TEXT NOT NULL,
+  content_type TEXT NOT NULL DEFAULT 'application/octet-stream',
+  size_bytes INTEGER NOT NULL DEFAULT 0,
+  owner TEXT NOT NULL DEFAULT 'local',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (bucket, object_name)
+);
 `;
 
-const APEX_DB_SEED_SQL = `-- Apex local database sample data. Safe to rerun; the sidecar applies it once.
+const APEX_DB_SEED_SQL = `-- Penguin DB sample data. Safe to rerun; the sidecar applies it once.
 INSERT INTO apex_notes (title, body) VALUES
-  ('Welcome to Apex', 'This row came from db/seed.sql in your local PGlite database.')
+  ('Welcome to Penguin DB', 'This row came from db/seed.sql in your local PGlite database.')
 ON CONFLICT (title) DO NOTHING;
 `;
 
-const APEX_DB_README = `# Apex local database
+const APEX_DB_README = `# Penguin DB
 
-Apex provisioned a deterministic local PGlite (Postgres-compatible) database. It needs no cloud account and no secrets.
+Apex provisioned Penguin DB: a deterministic local-first PGlite (Postgres-compatible) database with a real console, serverless-ready handler and local object storage. It needs no cloud account and no secrets.
 
 ## Commands
 
-- \`${APEX_DATABASE_SCRIPT}\` — start the database sidecar on port ${APEX_DATABASE_PORT}.
-- Open the Apex database console from the chat toolbar, Settings → Database Console, or visit \`${APEX_DATABASE_VIEWER_PATH}\` on the database preview.
-- \`GET ${APEX_DATABASE_VIEWER_PATH}/api/health\` confirms the sidecar is ready.
-- \`GET ${APEX_DATABASE_VIEWER_PATH}/api/schema\` returns tables, columns, keys and relationships for Apex and the generated app.
+- \`${APEX_DATABASE_SCRIPT}\` — start the local server sidecar on port ${APEX_DATABASE_PORT}.
+- Open the Penguin DB console from the chat toolbar, Settings → Penguin DB, or visit \`${APEX_DATABASE_VIEWER_PATH}\` on the database preview.
+- \`GET ${APEX_DATABASE_VIEWER_PATH}/api/health\` confirms the sidecar is ready and reports the configured Penguin name and mode.
+- \`GET ${APEX_DATABASE_VIEWER_PATH}/api/schema\` returns tables, columns, keys and relationships for Penguin and the generated app.
+- \`GET ${APEX_DATABASE_VIEWER_PATH}/api/penguin/config\` returns the secret-free setup config.
 
 ## Files
 
-- \`server/apex-db.mjs\` — PGlite sidecar with health, console, schema, tables, rows, read-only query, review-first row mutation and dump APIs.
-- \`src/apexDb.ts\` — typed client for the HTTP API, including \`apexDbSchema()\` and \`apexDbMutate()\`. Point it at the database preview URL with \`VITE_APEX_DB_URL\` or \`configureApexDb({ baseUrl })\` when the app runs on another port.
+- \`penguin.config.json\` — secret-free setup: name, server/serverless mode, local location, permissions and buckets.
+- \`server/apex-db.mjs\` — PGlite sidecar with health, console, schema, tables, rows, read-only query, review-first row mutation, bucket/file APIs and dump endpoints. It also exports \`penguinHandler\` for serverless use.
+- \`server/penguin-serverless.mjs\` — Node-compatible serverless handler adapter. Hosting is Connectable until a provider is configured.
+- \`src/apexDb.ts\` — typed client for the HTTP API, including \`apexDbSchema()\`, \`apexDbMutate()\` and \`apexPenguinUpload()\`. Point it at the database preview URL with \`VITE_APEX_DB_URL\` or \`configureApexDb({ baseUrl })\` when the app runs on another port.
 - \`db/migrations/*.sql\` — schema. Add new numbered files; do not rewrite existing migrations.
 - \`db/seed.sql\` — sample data, applied once.
 - \`.env.example\` — non-secret local overrides.
 
-Data lives in \`.apex-db/pgdata\`. Apex adds \`.apex-db/\` to the generated project's \`.gitignore\` so runtime state is never treated as a portable artifact.
+Data lives in \`.apex-db/pgdata\` and uploaded objects live in \`.apex-db/storage\`. Apex adds \`.apex-db/\` to the generated project's \`.gitignore\` so runtime state is never treated as a portable artifact.
 
 Queries are read-only. Row changes require an exact fingerprint and an explicit confirmation in the console; Apex never auto-applies them. Schema changes belong in migration files, not in the console.
 `;
 
-const APEX_DB_ENV_EXAMPLE = `# Apex local database — no secrets required.
+const APEX_DB_ENV_EXAMPLE = `# Penguin DB — no secrets required.
 APEX_DB_PORT=5544
 APEX_DB_DATA_DIR=.apex-db/pgdata
 # Set this in the app's local env when it is served from a different port:
 # VITE_APEX_DB_URL=https://your-database-preview.local-credentialless.webcontainer-api.io
 `;
 
+function penguinConfigContent(setup?: PenguinSetup): string {
+  return formatPenguinConfig({
+    ...DEFAULT_PENGUIN_CONFIG,
+    ...setup,
+    version: 1,
+    permissions: { ...DEFAULT_PENGUIN_CONFIG.permissions, ...(setup?.permissions || {}) },
+    buckets: setup?.buckets || DEFAULT_PENGUIN_CONFIG.buckets,
+  });
+}
+
 const KIT_TEXT_FILES: ReadonlyArray<{ path: string; content: string }> = [
   { path: 'server/apex-db.mjs', content: APEX_DB_SERVER },
+  { path: PENGUIN_SERVERLESS_PATH, content: APEX_DB_SERVERLESS },
   { path: 'src/apexDb.ts', content: APEX_DB_CLIENT },
+  { path: PENGUIN_CONFIG_PATH, content: penguinConfigContent() },
   { path: APEX_DATABASE_MIGRATION, content: APEX_DB_MIGRATION_SQL },
   { path: APEX_DATABASE_SEED, content: APEX_DB_SEED_SQL },
   { path: 'db/README.md', content: APEX_DB_README },
@@ -1193,9 +1646,9 @@ function patchGitignore(content: string | undefined) {
 
   const prefix = content && content.trim() ? content.replace(/\s*$/, '') : '# Apex generated project';
 
-  const contentWithComment = prefix.includes('Apex local database runtime state')
+  const contentWithComment = prefix.includes('Penguin DB runtime state')
     ? prefix
-    : `${prefix}\n\n# Apex local database runtime state`;
+    : `${prefix}\n\n# Penguin DB runtime state`;
 
   return {
     content: `${contentWithComment}\n${added.join('\n')}\n`,
@@ -1204,13 +1657,18 @@ function patchGitignore(content: string | undefined) {
 }
 
 /** Compute the exact deterministic writes for the local database kit. */
-export function planLocalDatabaseKit(files: ProjectFileMap, root = WORK_DIR): LocalDatabasePlan {
+export function planLocalDatabaseKit(files: ProjectFileMap, root = WORK_DIR, setup?: PenguinSetup): LocalDatabasePlan {
   const existing = new Set(existingRelativeFiles(files, root));
   const migrations = [...existing].filter((name) => name.startsWith('db/migrations/') && name.endsWith('.sql'));
   const writes: LocalDatabaseWrite[] = [];
   const preserved: string[] = [];
 
-  for (const file of KIT_TEXT_FILES) {
+  for (const baseFile of KIT_TEXT_FILES) {
+    const file =
+      setup && baseFile.path === PENGUIN_CONFIG_PATH
+        ? { path: baseFile.path, content: penguinConfigContent(setup) }
+        : baseFile;
+
     const target = existing.has(file.path);
 
     if (!target) {
@@ -1269,8 +1727,9 @@ export async function applyLocalDatabaseKit(options: {
   files: ProjectFileMap;
   writeFile: (absolutePath: string, content: string) => Promise<unknown> | unknown;
   root?: string;
+  setup?: PenguinSetup;
 }): Promise<LocalDatabaseKitResult> {
-  const plan = planLocalDatabaseKit(options.files, options.root);
+  const plan = planLocalDatabaseKit(options.files, options.root, options.setup);
 
   for (const write of plan.writes) {
     await options.writeFile(write.path, write.content);

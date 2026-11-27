@@ -17,10 +17,10 @@ export const DatabaseViewerModal: React.FC = () => {
         <div className="flex h-full flex-col gap-3 p-4 bg-bolt-elements-background-depth-2 rounded-md">
           <div>
             <DialogTitle className="text-bolt-elements-textPrimary text-lg font-semibold">
-              Apex database viewer
+              Penguin DB viewer
             </DialogTitle>
             <DialogDescription>
-              Live tables, rows and read-only queries from this project&apos;s local PGlite database.
+              Live tables, rows, buckets and read-only queries from this project&apos;s Penguin DB sidecar.
             </DialogDescription>
           </div>
           {viewer && (

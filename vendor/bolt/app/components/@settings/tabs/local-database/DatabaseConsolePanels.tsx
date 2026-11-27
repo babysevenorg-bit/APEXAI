@@ -292,7 +292,7 @@ export function CloudConsolePanel({
   );
 }
 
-/** The full Supabase-style surface, with deferred areas clearly labelled. */
+/** The full Penguin DB console surface, with deferred areas clearly labelled. */
 export function ConsoleAreasPanel() {
   return (
     <Card>

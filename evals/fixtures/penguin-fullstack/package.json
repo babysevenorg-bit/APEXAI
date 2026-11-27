@@ -1,0 +1,16 @@
+{
+  "name": "penguin-fullstack-demo",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server/fullstack.mjs",
+    "dev": "node server/fullstack.mjs",
+    "fullstack": "node server/fullstack.mjs",
+    "apex:db": "node server/apex-db.mjs"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "^0.6.0",
+    "@electric-sql/pglite-tools": "^0.5.0"
+  }
+}

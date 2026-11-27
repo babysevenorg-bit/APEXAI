@@ -158,12 +158,12 @@ export const projectToolDefinitions = {
   },
   [APEX_ENABLE_LOCAL_DATABASE_TOOL]: {
     description:
-      'Apex-only: provision the deterministic local PGlite database kit when no cloud database is connected. No arguments. Apex writes the text-only schema, seed, sidecar and client files into the active project, preserves existing migrations and seed files, and returns the exact install, poll, run and poll steps. Call this before writing persistence code.',
+      'Apex-only: provision Penguin DB, the deterministic local-first PGlite kit, when no cloud database is connected. No arguments. Apex writes secret-free config, schema, seed, sidecar, serverless handler, bucket storage and typed client files into the active project, preserves existing migrations and seed files, and returns the exact install, poll, run and poll steps. Call this before writing persistence code.',
     inputSchema: z.strictObject({}),
   },
   [APEX_OPEN_DATABASE_VIEWER_TOOL]: {
     description:
-      'Apex-only: open the real Apex database console in a native Apex tab for the generated app. No arguments. Requires a ready preview on port 5544 from the local database sidecar; Apex does not invent a SQL console. Call apex_enable_local_database and start the database first.',
+      'Apex-only: open the real Penguin DB console in a native Apex tab for the generated app. No arguments. Requires a ready preview on port 5544 from the local database sidecar; Apex does not invent a SQL console. Call apex_enable_local_database and start the database first.',
     inputSchema: z.strictObject({}),
   },
   [APEX_DATABASE_SCHEMA_TOOL]: {

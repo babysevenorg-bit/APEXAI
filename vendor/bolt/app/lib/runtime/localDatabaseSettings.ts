@@ -66,9 +66,10 @@ export const DATABASE_CONSOLE_AREAS = [
   },
   {
     id: 'storage',
-    label: 'Storage buckets',
-    status: 'connectable',
-    detail: 'Recognised Apex console area; implementation is deferred, no buckets are invented.',
+    label: 'Penguin Storage buckets',
+    status: 'live',
+    detail:
+      'Real local buckets and files under .apex-db/storage, with metadata in penguin_buckets and penguin_objects.',
   },
   {
     id: 'functions',

@@ -1,5 +1,5 @@
 import { useStore } from '@nanostores/react';
-import { openApexSettings } from '~/lib/apex-navigation';
+import { openApexSettings, openPenguinAssistant } from '~/lib/apex-navigation';
 import { databaseViewerUrl, selectReadyDatabasePreview } from '~/lib/stores/databaseViewer';
 import { workbenchStore } from '~/lib/stores/workbench';
 
@@ -17,20 +17,29 @@ export function DatabaseConsoleTab() {
     <div className="flex h-full flex-col gap-3 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="text-lg font-semibold text-bolt-elements-textPrimary">Apex Database Console</h2>
+          <h2 className="text-lg font-semibold text-bolt-elements-textPrimary">Penguin DB console</h2>
           <p className="text-xs text-bolt-elements-textSecondary">
             {viewerUrl
               ? `Live PGlite preview on port ${preview?.port}. Tables, rows and queries are read from the running sidecar.`
               : 'Waiting for the real database preview. Start npm run apex:db in this project.'}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => openApexSettings('local-database')}
-          className="rounded-md border border-bolt-elements-borderColor px-2 py-1 text-xs hover:text-bolt-elements-textPrimary"
-        >
-          Database settings
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={openPenguinAssistant}
+            className="rounded-md border border-bolt-elements-borderColor px-2 py-1 text-xs hover:text-bolt-elements-textPrimary"
+          >
+            Penguin side chat
+          </button>
+          <button
+            type="button"
+            onClick={() => openApexSettings('local-database')}
+            className="rounded-md border border-bolt-elements-borderColor px-2 py-1 text-xs hover:text-bolt-elements-textPrimary"
+          >
+            Penguin settings
+          </button>
+        </div>
       </div>
 
       {viewerUrl ? (
@@ -46,15 +55,15 @@ export function DatabaseConsoleTab() {
           <div className="i-ph:database text-3xl text-bolt-elements-textSecondary" />
           <p className="text-sm text-bolt-elements-textPrimary">No database preview is ready yet.</p>
           <p className="max-w-md text-xs text-bolt-elements-textSecondary">
-            Open Settings → Database Console and ask the Apex Database Assistant to set up the local database. Apex will
-            show each file and command before applying it.
+            Open Penguin settings to set up the local database, then ask the Penguin side chat for help. Apex shows each
+            file and command before applying it.
           </p>
           <button
             type="button"
-            onClick={() => openApexSettings('local-database')}
+            onClick={openPenguinAssistant}
             className="rounded-md bg-accent-500 px-3 py-1.5 text-xs text-white"
           >
-            Open Database Assistant
+            Open Penguin side chat
           </button>
         </div>
       )}

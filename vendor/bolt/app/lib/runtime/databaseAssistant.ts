@@ -1,8 +1,10 @@
 import { APEX_DATABASE_SEED } from './localDatabaseKit';
 import type { ApexDatabaseSchemaTable } from './localDatabaseSettings';
+import { parsePenguinSetup, type PenguinDatabaseConfig, type PenguinSetup } from './penguinDatabase';
 
 export type DatabaseAssistantAction =
   | { type: 'setup_local_database' }
+  | { type: 'configure_penguin'; config: PenguinSetup; explanation: string }
   | { type: 'run_command'; command: string; purpose: 'install' | 'run'; reason: string }
   | { type: 'write_migration'; path: string; sql: string; explanation: string }
   | { type: 'write_seed'; path: string; sql: string; explanation: string }
@@ -22,6 +24,7 @@ export interface DatabaseAssistantContext {
   migrationCount: number;
   nextMigrationPath?: string;
   schemaTables?: readonly ApexDatabaseSchemaTable[];
+  config?: PenguinDatabaseConfig;
 }
 
 /** The only commands the assistant may propose. A click is still required to run one. */
@@ -33,8 +36,10 @@ Teach databases in plain language. The user may be a beginner, so explain what e
 Rules:
 - Use only local PGlite/Postgres-compatible SQL. No cloud control plane, Convex, WebContainers, or invented results.
 - Never ask for or repeat API keys, passwords, tokens, connection strings, or real nvapi- keys.
+- The product is called Penguin DB. Explain server mode as the real local sidecar and serverless mode as a handler adapter whose hosting is Connectable until configured.
 - Propose actions as JSON only when they should be shown to the user. Every action still requires an explicit click.
-- Allowed action types: setup_local_database, run_command, write_migration, write_seed, inspect_schema, run_query, open_database_tab.
+- Allowed action types: setup_local_database, configure_penguin, run_command, write_migration, write_seed, inspect_schema, run_query, open_database_tab.
+- configure_penguin.config must contain name, mode ('server' or 'serverless'), location ('local-project'), permissions and buckets with simple lowercase names. No secrets.
 - run_command must be exactly one of: npm install, npm run apex:db, npm run dev.
 - write_migration.path must look like db/migrations/0002_descriptive_name.sql. Never rewrite an existing migration.
 - write_seed.path must be exactly db/seed.sql. Use rerunnable INSERT ... ON CONFLICT statements.
@@ -109,6 +114,20 @@ function parseAction(value: unknown): DatabaseAssistantAction | undefined {
   switch (value.type) {
     case 'setup_local_database':
       return { type: 'setup_local_database' };
+    case 'configure_penguin': {
+      const config = parsePenguinSetup(value.config);
+
+      if (
+        !config ||
+        typeof value.explanation !== 'string' ||
+        !value.explanation.trim() ||
+        hasSecret(value.explanation)
+      ) {
+        return undefined;
+      }
+
+      return { type: 'configure_penguin', config, explanation: value.explanation };
+    }
     case 'open_database_tab':
       return { type: 'open_database_tab' };
     case 'inspect_schema':
@@ -208,6 +227,14 @@ export function buildDatabaseAssistantContext(context: DatabaseAssistantContext)
     `Migrations: ${context.migrationCount}`,
   ];
 
+  if (context.config) {
+    lines.push(
+      `Penguin DB: ${context.config.name} in ${context.config.mode} mode`,
+      `Buckets: ${context.config.buckets.map((bucket) => `${bucket.name}${bucket.private ? ' (private)' : ''}`).join(', ') || 'none'}`,
+      `Permissions: row ownership ${context.config.permissions.rowOwnership ? 'on' : 'off'}, private buckets ${context.config.permissions.privateBucketsByDefault ? 'on' : 'off'}, anonymous read ${context.config.permissions.allowAnonymousRead ? 'on' : 'off'}`,
+    );
+  }
+
   if (context.schemaTables?.length) {
     lines.push(
       `Tables: ${context.schemaTables
@@ -224,7 +251,9 @@ export function buildDatabaseAssistantContext(context: DatabaseAssistantContext)
 export function describeDatabaseAssistantAction(action: DatabaseAssistantAction): string {
   switch (action.type) {
     case 'setup_local_database':
-      return 'Add the local database kit';
+      return 'Add the Penguin DB kit';
+    case 'configure_penguin':
+      return `Configure ${action.config.name} (${action.config.mode})`;
     case 'run_command':
       return `Run ${action.command}`;
     case 'write_migration':
@@ -236,7 +265,7 @@ export function describeDatabaseAssistantAction(action: DatabaseAssistantAction)
     case 'run_query':
       return 'Run a read-only query';
     case 'open_database_tab':
-      return 'Open the Apex database tab';
+      return 'Open the Penguin DB console tab';
     default:
       return 'Review Apex action';
   }
@@ -249,7 +278,7 @@ export function suggestDatabaseAssistantPlan(prompt: string, context: DatabaseAs
   if (!context.provisioned) {
     return {
       message:
-        'Apex can set this up for you. The local database kit is plain text: a PGlite sidecar, a typed client, a starter migration, seed data and a README. Nothing is cloud-hosted and no secret is created. Review the files, then click the action below.',
+        'Apex can set up Penguin DB for you. The kit is plain text: a PGlite sidecar, a serverless handler adapter, a typed client, starter migrations, seed data, bucket storage and a README. Nothing is cloud-hosted and no secret is created. Review the files, then click the action below.',
       actions: [{ type: 'setup_local_database' }],
     };
   }
@@ -270,6 +299,34 @@ export function suggestDatabaseAssistantPlan(prompt: string, context: DatabaseAs
           command: 'npm run apex:db',
           purpose: 'run',
           reason: 'Starts the local PGlite sidecar and its visual console on port 5544.',
+        },
+      ],
+    };
+  }
+
+  if (/penguin|serverless|bucket|permission|private|configure|rename/.test(text) && context.config) {
+    const setup: PenguinSetup = {
+      name: /rename/.test(text) ? 'Penguin Studio DB' : context.config.name,
+      mode: /serverless/.test(text) ? 'serverless' : context.config.mode,
+      location: 'local-project',
+      permissions: { ...context.config.permissions },
+      buckets: /private|permission/.test(text)
+        ? context.config.buckets.map((bucket) => ({ ...bucket, private: true }))
+        : context.config.buckets.map((bucket) => ({ ...bucket })),
+    };
+
+    if (/bucket/.test(text) && !/private|permission/.test(text)) {
+      setup.buckets = [...setup.buckets, { name: 'shared-files', private: setup.permissions.privateBucketsByDefault }];
+    }
+
+    return {
+      message:
+        'Penguin DB keeps setup in one secret-free config file. Server mode runs the real local sidecar; serverless mode emits a handler while hosting stays Connectable. Buckets and permissions are metadata only — no auth provider is invented. Review the config change below before it is saved.',
+      actions: [
+        {
+          type: 'configure_penguin',
+          config: setup,
+          explanation: 'Updates penguin.config.json. The sidecar reads it on the next start.',
         },
       ],
     };

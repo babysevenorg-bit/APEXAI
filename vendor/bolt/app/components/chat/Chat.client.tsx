@@ -784,7 +784,7 @@ export const ChatImpl = memo(
               'Poll that processId with project_get_process_output until exitCode is 0.',
               'Call project_run_command with command "npm run apex:db" and purpose "run".',
               'Poll that processId with project_get_process_output until previewReady is true and the port 5544 preview is ready.',
-              'Call apex_open_database_viewer (no arguments) to open the real Apex database console in a native Apex tab.',
+              'Call apex_open_database_viewer (no arguments) to open the real Penguin DB console in a native Apex tab.',
             ];
 
             addToolOutput({
@@ -794,7 +794,7 @@ export const ChatImpl = memo(
                 content: [
                   {
                     type: 'text',
-                    text: `Apex applied the deterministic local PGlite kit: ${result.writes.length} new text files, ${result.preserved.length} existing files preserved. Do the following in order: ${nextSteps.join(' ')} Write schema in db/migrations/*.sql and sample rows in db/seed.sql; do not overwrite migrations that already exist. Never invent credentials or a separate SQL console.`,
+                    text: `Apex applied the Penguin DB kit: ${result.writes.length} new text files, ${result.preserved.length} existing files preserved. Do the following in order: ${nextSteps.join(' ')} Write schema in db/migrations/*.sql and sample rows in db/seed.sql; do not overwrite migrations that already exist. Never invent credentials or a separate SQL console.`,
                   },
                 ],
                 structuredContent: {
@@ -859,7 +859,7 @@ export const ChatImpl = memo(
               content: [
                 {
                   type: 'text',
-                  text: `Apex opened the real database console in a native Apex workbench tab from the ready port 5544 preview: ${viewerUrl}. Tell the user the tab is open; do not describe or draw a separate SQL console.`,
+                  text: `Apex opened the real Penguin DB console in a native Apex workbench tab from the ready port 5544 preview: ${viewerUrl}. Tell the user the tab is open; do not describe or draw a separate SQL console.`,
                 },
               ],
               structuredContent: { opened: true, url: viewerUrl, port: preview.port },

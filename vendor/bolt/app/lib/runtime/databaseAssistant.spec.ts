@@ -45,11 +45,37 @@ describe('database assistant action guard', () => {
 
     expect(plan?.message).toBe('Start with the local kit.');
     expect(plan?.actions.map(describeDatabaseAssistantAction)).toEqual([
-      'Add the local database kit',
+      'Add the Penguin DB kit',
       'Run npm install',
       'Write db/seed.sql',
-      'Open the Apex database tab',
+      'Open the Penguin DB console tab',
     ]);
+  });
+
+  it('parses a validated Penguin config action', () => {
+    const plan = parseDatabaseAssistantPlan(
+      JSON.stringify({
+        message: 'Switch to the serverless handler.',
+        actions: [
+          {
+            type: 'configure_penguin',
+            config: {
+              name: 'Penguin Lab',
+              mode: 'serverless',
+              location: 'local-project',
+              permissions: { rowOwnership: true, privateBucketsByDefault: true, allowAnonymousRead: false },
+              buckets: [{ name: 'lab-files', private: true }],
+            },
+            explanation: 'Updates the secret-free config.',
+          },
+        ],
+      }),
+    );
+
+    expect(plan?.actions).toEqual([
+      expect.objectContaining({ type: 'configure_penguin', config: expect.objectContaining({ mode: 'serverless' }) }),
+    ]);
+    expect(describeDatabaseAssistantAction(plan!.actions[0])).toBe('Configure Penguin Lab (serverless)');
   });
 
   it('drops unsafe actions but keeps valid ones', () => {

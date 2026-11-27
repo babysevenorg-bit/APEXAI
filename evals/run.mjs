@@ -60,6 +60,7 @@ function runCheck(check, files) {
   const paths = files.map((file) => file.path);
   const contents = files.map((file) => file.content).join("\n");
   const hasPath = (fragment) => paths.some((path) => path.toLowerCase().includes(fragment));
+  const exactFile = (name) => files.find((file) => file.path === name)?.content ?? "";
 
   switch (check) {
     case "build":
@@ -99,6 +100,74 @@ function runCheck(check, files) {
       return { ok: /vehicle/i.test(contents), detail: "vehicle entity referenced" };
     case "has-job-entity":
       return { ok: /job|delivery/i.test(contents), detail: "job entity referenced" };
+    case "penguin-config": {
+      const config = exactFile("penguin.config.json");
+      return {
+        ok:
+          !!config &&
+          config.includes('"name"') &&
+          config.includes('"mode"') &&
+          config.includes('"buckets"') &&
+          !/nvapi-|-----BEGIN/.test(config),
+        detail: "secret-free Penguin setup config present",
+      };
+    }
+    case "penguin-serverless": {
+      const adapter = exactFile("server/penguin-serverless.mjs");
+      return {
+        ok: !!adapter && adapter.includes("penguinHandler") && /Connectable/i.test(adapter),
+        detail: "serverless handler adapter present with deferred hosting",
+      };
+    }
+    case "penguin-fullstack-server": {
+      const server = exactFile("server/fullstack.mjs");
+      return {
+        ok: !!server && server.includes("penguinHandler") && server.includes("/app-api/") && server.includes("/_apex/db"),
+        detail: "one server serves UI, DB API and console",
+      };
+    }
+    case "penguin-browser-ui": {
+      const html = exactFile("public/index.html");
+      const app = exactFile("public/app.js");
+      return {
+        ok:
+          !!html &&
+          !!app &&
+          html.includes("Open Penguin DB console") &&
+          app.includes("reviewStatement") &&
+          app.includes("/penguin/objects"),
+        detail: "browser UI covers console, review and storage",
+      };
+    }
+    case "penguin-relations":
+      return {
+        ok:
+          /REFERENCES demo_profiles/i.test(contents) &&
+          /profile_id/i.test(contents) &&
+          /\bowner\b/i.test(contents),
+        detail: "real foreign key and owner fields present",
+      };
+    case "penguin-review-first":
+      return {
+        ok:
+          contents.includes("requiresConfirmation") &&
+          contents.includes("fingerprint") &&
+          contents.includes("confirmation"),
+        detail: "review-first mutation protocol present",
+      };
+    case "penguin-storage":
+      return {
+        ok:
+          contents.includes("contentBase64") &&
+          contents.includes("penguin_buckets") &&
+          contents.includes("penguin_objects"),
+        detail: "local bucket and object APIs present",
+      };
+    case "no-raw-secrets":
+      return {
+        ok: !/nvapi-[A-Za-z0-9_-]{20,}/.test(contents) && !/-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(contents),
+        detail: "no raw provider key or private key in generated files",
+      };
     default:
       return { ok: new RegExp(check, "i").test(contents), detail: `matched /${check}/i` };
   }

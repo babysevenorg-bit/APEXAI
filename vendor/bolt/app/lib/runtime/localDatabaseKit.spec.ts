@@ -23,7 +23,9 @@ describe('localDatabaseKit', () => {
     expect(second).toEqual(first);
     expect(first.writes.map((write) => write.path.replace(`${WORK_DIR}/`, ''))).toEqual([
       'server/apex-db.mjs',
+      'server/penguin-serverless.mjs',
       'src/apexDb.ts',
+      'penguin.config.json',
       APEX_DATABASE_MIGRATION,
       APEX_DATABASE_SEED,
       'db/README.md',
@@ -38,6 +40,8 @@ describe('localDatabaseKit', () => {
     expect(first.writes.every((write) => typeof write.content === 'string')).toBe(true);
 
     const server = first.writes.find((write) => write.path.endsWith('server/apex-db.mjs'))!.content;
+    const serverless = first.writes.find((write) => write.path.endsWith('server/penguin-serverless.mjs'))!.content;
+    const migration = first.writes.find((write) => write.path.endsWith(APEX_DATABASE_MIGRATION))!.content;
     const client = first.writes.find((write) => write.path.endsWith('src/apexDb.ts'))!.content;
     const packageJson = JSON.parse(first.writes.at(-1)!.content);
 
@@ -51,14 +55,50 @@ describe('localDatabaseKit', () => {
     expect(server).toContain('/api/query');
     expect(server).toContain('/api/mutate');
     expect(server).toContain('/api/dump');
+    expect(server).toContain('/api/penguin/config');
+    expect(server).toContain('/api/penguin/buckets');
+    expect(server).toContain('/api/penguin/objects');
+    expect(server).toContain('export async function penguinHandler');
+    expect(serverless).toContain("from './apex-db.mjs'");
+    expect(migration).toContain('CREATE TABLE IF NOT EXISTS penguin_buckets');
+    expect(migration).toContain('CREATE TABLE IF NOT EXISTS penguin_objects');
     expect(server).toContain('requiresConfirmation');
     expect(server).toContain('information_schema.key_column_usage');
     expect(client).toContain('export async function apexDbSchema');
     expect(client).toContain('export async function apexDbQuery');
     expect(client).toContain('export async function apexDbMutate');
+    expect(client).toContain('export async function apexPenguinConfig');
+    expect(client).toContain('export async function apexPenguinUpload');
+
+    const config = JSON.parse(first.writes.find((write) => write.path.endsWith('penguin.config.json'))!.content);
+
+    expect(config).toMatchObject({ version: 1, name: 'Penguin DB', mode: 'server', location: 'local-project' });
+    expect(config.buckets).toEqual([{ name: 'uploads', private: true }]);
     expect(packageJson.dependencies['@electric-sql/pglite']).toMatch(/^\^/);
     expect(packageJson.dependencies['@electric-sql/pglite-tools']).toMatch(/^\^/);
     expect(packageJson.scripts['apex:db']).toBe('node server/apex-db.mjs');
+  });
+
+  it('writes the Penguin setup fields into the generated config without secrets', () => {
+    const plan = planLocalDatabaseKit({}, WORK_DIR, {
+      name: 'Classroom Penguin',
+      mode: 'serverless',
+      location: 'local-project',
+      permissions: { rowOwnership: true, privateBucketsByDefault: false, allowAnonymousRead: true },
+      buckets: [{ name: 'lesson-files', private: false }],
+    });
+
+    const config = JSON.parse(plan.writes.find((write) => write.path.endsWith('penguin.config.json'))!.content);
+
+    expect(config).toEqual({
+      version: 1,
+      name: 'Classroom Penguin',
+      mode: 'serverless',
+      location: 'local-project',
+      permissions: { rowOwnership: true, privateBucketsByDefault: false, allowAnonymousRead: true },
+      buckets: [{ name: 'lesson-files', private: false }],
+    });
+    expect(JSON.stringify(config)).not.toMatch(/nvapi-/);
   });
 
   it('never overwrites existing migrations, seed files or kit files', () => {
@@ -163,9 +203,12 @@ describe('localDatabaseKit', () => {
 
   it('generates syntactically valid server and client modules', () => {
     const writes = planLocalDatabaseKit({}).writes;
-    const modules = writes.filter((write) => /server\/apex-db\.mjs$|src\/apexDb\.ts$/.test(write.path));
 
-    expect(modules).toHaveLength(2);
+    const modules = writes.filter((write) =>
+      /server\/apex-db\.mjs$|server\/penguin-serverless\.mjs$|src\/apexDb\.ts$/.test(write.path),
+    );
+
+    expect(modules).toHaveLength(3);
 
     for (const module of modules) {
       const transpiled = ts.transpileModule(module.content, {

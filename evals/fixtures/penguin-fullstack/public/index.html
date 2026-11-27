@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Penguin Demo — full-stack database app</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header class="hero">
+      <div>
+        <p class="eyebrow">Apex local-first demo</p>
+        <h1>Penguin Demo</h1>
+        <p class="lede">
+          One Node server serves this UI, the real PGlite API and the Penguin DB console. Rows, relationships, buckets
+          and permissions below come from the running database — nothing is mocked.
+        </p>
+      </div>
+      <a class="button" href="/_apex/db">Open Penguin DB console</a>
+    </header>
+
+    <main>
+      <section id="configPanel" class="card">
+        <h2>Database setup</h2>
+        <p id="config" class="muted">Loading Penguin config…</p>
+      </section>
+
+      <section class="grid">
+        <div class="card">
+          <h2>Profiles</h2>
+          <table id="profiles"><tbody></tbody></table>
+          <form id="profileForm" class="stack">
+            <label>Handle <input name="handle" required pattern="[a-z0-9_-]{2,32}" /></label>
+            <label>Display name <input name="displayName" required /></label>
+            <label>Owner <input name="owner" value="local" /></label>
+            <button type="submit">Add profile (review first)</button>
+          </form>
+        </div>
+
+        <div class="card">
+          <h2>Notes</h2>
+          <p class="muted">profile_id is a real foreign key to demo_profiles.</p>
+          <table id="notes"><tbody></tbody></table>
+          <form id="noteForm" class="stack">
+            <label>Profile <select name="profileId" id="profileSelect" required></select></label>
+            <label>Title <input name="title" required /></label>
+            <label>Body <textarea name="body" rows="2"></textarea></label>
+            <label>Owner <input name="owner" value="local" /></label>
+            <button type="submit">Add note (review first)</button>
+          </form>
+        </div>
+      </section>
+
+      <section class="card" id="reviewPanel" hidden>
+        <h2>Review the exact SQL</h2>
+        <p class="muted">Apex will not apply a row change until the fingerprint and confirmation match.</p>
+        <pre id="reviewStatement"></pre>
+        <p id="reviewMeta" class="muted"></p>
+        <div class="row-buttons">
+          <button id="confirmMutation" type="button">Apply reviewed change</button>
+          <button id="cancelMutation" type="button" class="secondary">Cancel</button>
+        </div>
+      </section>
+
+      <section class="grid">
+        <div class="card">
+          <h2>Penguin Storage</h2>
+          <table id="buckets"><tbody></tbody></table>
+          <form id="bucketForm" class="inline-form">
+            <input name="bucket" placeholder="new-bucket" required />
+            <button type="submit">Create private bucket</button>
+          </form>
+          <form id="uploadForm" class="stack">
+            <label>Bucket <select name="bucket" id="bucketSelect" required></select></label>
+            <label>Object name <input name="name" value="notes/hello.txt" required /></label>
+            <label>Contents <textarea name="content" rows="2">Hello from Penguin Demo.</textarea></label>
+            <label>Owner <input name="owner" value="local" /></label>
+            <button type="submit">Save file</button>
+          </form>
+          <table id="objects"><tbody></tbody></table>
+        </div>
+
+        <div class="card">
+          <h2>Read-only SQL</h2>
+          <p class="muted">Writes belong in migrations; row edits use the review flow above.</p>
+          <textarea id="sql" rows="4">SELECT n.id, n.title, p.handle, n.owner FROM demo_notes n JOIN demo_profiles p ON p.id = n.profile_id ORDER BY n.id;</textarea>
+          <button id="runSql" type="button">Run query</button>
+          <table id="queryResult"><tbody></tbody></table>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>Typed client</h2>
+        <p class="muted">
+          <code>src/apexDb.ts</code> exposes <code>apexDbSchema()</code>, <code>apexDbMutate()</code>,
+          <code>apexPenguinBuckets()</code> and <code>apexPenguinUpload()</code>. Point it at
+          <code>/app-api</code> with <code>configureApexDb()</code> when embedding this UI in a bundler.
+        </p>
+      </section>
+    </main>
+
+    <pre id="status" class="status" hidden></pre>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

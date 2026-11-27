@@ -11,6 +11,7 @@ import { DatabaseAlert } from './DatabaseAlert';
 import GitCloneButton from './GitCloneButton';
 import LlmErrorAlert from './LLMApiAlert';
 import { Messages, type DisplayMessage } from './Messages.client';
+import { PenguinAssistant } from './PenguinAssistant';
 import ProgressCompilation from './ProgressCompilation';
 import { ShellWatchAlert } from './ShellWatchAlert';
 import StarterTemplates from './StarterTemplates';
@@ -23,7 +24,11 @@ import { Menu } from '~/components/sidebar/Menu.client';
 import { DatabaseViewerModal } from '~/components/workbench/DatabaseViewerModal';
 import type { ElementInfo } from '~/components/workbench/Inspector';
 import { WorkbenchReopenButton } from '~/components/workbench/WorkbenchReopenButton';
-import { APEX_OPEN_DATABASE_TAB_EVENT, openApexSettings } from '~/lib/apex-navigation';
+import {
+  APEX_OPEN_DATABASE_TAB_EVENT,
+  APEX_OPEN_PENGUIN_ASSISTANT_EVENT,
+  openApexSettings,
+} from '~/lib/apex-navigation';
 import { API_KEYS_UPDATED_EVENT, type ApiKeysUpdatedDetail } from '~/lib/api/apiKeys';
 import { removeSecureCookie, setSecureCookie } from '~/lib/api/secure-cookies';
 
@@ -31,6 +36,7 @@ const LazyWorkbench = lazy(() =>
   import('~/components/workbench/Workbench.client').then((m) => ({ default: m.Workbench })),
 );
 import { StickToBottom, useStickToBottomContext } from '~/lib/hooks';
+import { usePenguinDatabase } from '~/lib/hooks/usePenguinDatabase';
 import type { ModelInfo } from '~/lib/modules/llm/types';
 import { expoUrlAtom } from '~/lib/stores/qrCodeStore';
 import type { ShellWatchSuggestion } from '~/lib/stores/shellWatch';
@@ -166,6 +172,8 @@ export const BaseChat = React.forwardRef<HTMLDivElement, BaseChatProps>(
 
     const expoUrl = useStore(expoUrlAtom);
     const showWorkbench = useStore(workbenchStore.showWorkbench);
+    const penguin = usePenguinDatabase();
+    const [penguinAssistantOpen, setPenguinAssistantOpen] = useState(false);
     const [qrModalOpen, setQrModalOpen] = useState(false);
 
     useEffect(() => {
@@ -193,6 +201,20 @@ export const BaseChat = React.forwardRef<HTMLDivElement, BaseChatProps>(
 
       return () => {
         window.removeEventListener(APEX_OPEN_DATABASE_TAB_EVENT, openDatabaseTab);
+      };
+    }, []);
+
+    /*
+     * Penguin assistant is a side chat opened by a visible button. It is never
+     * injected into the main conversation or rendered until the user asks.
+     */
+    useEffect(() => {
+      const openAssistant = () => setPenguinAssistantOpen(true);
+
+      window.addEventListener(APEX_OPEN_PENGUIN_ASSISTANT_EVENT, openAssistant);
+
+      return () => {
+        window.removeEventListener(APEX_OPEN_PENGUIN_ASSISTANT_EVENT, openAssistant);
       };
     }, []);
 
@@ -639,6 +661,14 @@ export const BaseChat = React.forwardRef<HTMLDivElement, BaseChatProps>(
                 </Suspense>
               )}
             </ClientOnly>
+          )}
+          {penguinAssistantOpen && (
+            <div className="absolute inset-0 z-50 flex justify-end bg-black/40" role="presentation">
+              <div className="absolute inset-0" onClick={() => setPenguinAssistantOpen(false)} role="presentation" />
+              <div className="relative h-full" role="dialog" aria-label="Penguin DB assistant">
+                <PenguinAssistant controller={penguin} onClose={() => setPenguinAssistantOpen(false)} />
+              </div>
+            </div>
           )}
         </div>
       </div>
