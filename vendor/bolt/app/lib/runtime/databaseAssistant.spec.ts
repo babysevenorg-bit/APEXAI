@@ -1,0 +1,168 @@
+import { describe, expect, it } from 'vitest';
+import {
+  buildDatabaseAssistantContext,
+  describeDatabaseAssistantAction,
+  isAllowedDatabaseCommand,
+  isReadOnlySql,
+  isSafeSeedPath,
+  parseDatabaseAssistantPlan,
+  suggestDatabaseAssistantPlan,
+} from './databaseAssistant';
+
+describe('database assistant action guard', () => {
+  it('accepts only allowlisted commands', () => {
+    expect(isAllowedDatabaseCommand('npm install')).toBe(true);
+    expect(isAllowedDatabaseCommand('npm run apex:db')).toBe(true);
+    expect(isAllowedDatabaseCommand('curl https://example.com')).toBe(false);
+  });
+
+  it('accepts only the canonical seed path', () => {
+    expect(isSafeSeedPath('db/seed.sql')).toBe(true);
+    expect(isSafeSeedPath('db/seed.sql.bak')).toBe(false);
+    expect(isSafeSeedPath('../db/seed.sql')).toBe(false);
+  });
+
+  it('accepts one read-only statement only', () => {
+    expect(isReadOnlySql('SELECT * FROM apex_notes;')).toBe(true);
+    expect(isReadOnlySql('WITH recent AS (SELECT 1) SELECT * FROM recent')).toBe(true);
+    expect(isReadOnlySql('DELETE FROM apex_notes')).toBe(false);
+    expect(isReadOnlySql('SELECT 1; DROP TABLE notes')).toBe(false);
+  });
+
+  it('parses valid JSON plans from fenced model output', () => {
+    const plan = parseDatabaseAssistantPlan(`Here is what I would do:
+\`\`\`json
+{
+  "message": "Start with the local kit.",
+  "actions": [
+    { "type": "setup_local_database" },
+    { "type": "run_command", "command": "npm install", "purpose": "install", "reason": "Install PGlite." },
+    { "type": "write_seed", "path": "db/seed.sql", "sql": "INSERT INTO notes (title) VALUES ('Apex') ON CONFLICT (title) DO NOTHING;", "explanation": "Add a starter row." },
+    { "type": "open_database_tab" }
+  ]
+}
+\`\`\``);
+
+    expect(plan?.message).toBe('Start with the local kit.');
+    expect(plan?.actions.map(describeDatabaseAssistantAction)).toEqual([
+      'Add the local database kit',
+      'Run npm install',
+      'Write db/seed.sql',
+      'Open the Apex database tab',
+    ]);
+  });
+
+  it('drops unsafe actions but keeps valid ones', () => {
+    const fakeKey = `nvapi-${'x'.repeat(24)}`;
+
+    const plan = parseDatabaseAssistantPlan(
+      JSON.stringify({
+        message: 'Proposed changes.',
+        actions: [
+          { type: 'run_command', command: 'rm -rf .', purpose: 'run', reason: 'Unsafe.' },
+          { type: 'run_query', sql: 'DELETE FROM notes', explanation: 'Unsafe.' },
+          { type: 'write_seed', path: 'db/seed.sqlX', sql: 'SELECT 1;', explanation: 'Unsafe path.' },
+          { type: 'write_seed', path: 'db/seed.sql', sql: `api_key = ${fakeKey}`, explanation: 'Unsafe SQL.' },
+          {
+            type: 'write_migration',
+            path: 'db/migrations/0002_bad.sql',
+            sql: `api_key = ${fakeKey}`,
+            explanation: 'Unsafe.',
+          },
+          {
+            type: 'write_migration',
+            path: 'db/migrations/0002_ok.sql',
+            sql: 'CREATE TABLE ok (id SERIAL PRIMARY KEY);',
+            explanation: 'Safe.',
+          },
+          { type: 'surprise_action' },
+        ],
+      }),
+    );
+
+    expect(plan?.actions).toEqual([
+      {
+        type: 'write_migration',
+        path: 'db/migrations/0002_ok.sql',
+        sql: 'CREATE TABLE ok (id SERIAL PRIMARY KEY);',
+        explanation: 'Safe.',
+      },
+    ]);
+  });
+
+  it('rejects malformed plans', () => {
+    expect(parseDatabaseAssistantPlan('no json here')).toBeUndefined();
+    expect(parseDatabaseAssistantPlan('{ broken')).toBeUndefined();
+    expect(parseDatabaseAssistantPlan(JSON.stringify({ message: 'Hi' }))).toBeUndefined();
+  });
+});
+
+describe('database assistant guidance', () => {
+  const context = {
+    provisioned: false,
+    ready: false,
+    port: 5544,
+    migrationCount: 0,
+  };
+
+  it('builds sanitized context from real state only', () => {
+    expect(buildDatabaseAssistantContext(context)).toContain('Database kit: not added yet');
+    expect(buildDatabaseAssistantContext(context)).toContain('Sidecar: not ready (expects port 5544)');
+    expect(buildDatabaseAssistantContext(context)).not.toContain('http://');
+  });
+
+  it('guides setup before schema work', () => {
+    const plan = suggestDatabaseAssistantPlan('create a table', context);
+
+    expect(plan.actions).toEqual([{ type: 'setup_local_database' }]);
+    expect(plan.message).toContain('plain text');
+  });
+
+  it('guides install and sidecar start when kit exists but preview is not ready', () => {
+    const plan = suggestDatabaseAssistantPlan('set up my db', { ...context, provisioned: true });
+
+    expect(plan.actions.map((action) => action.type)).toEqual(['run_command', 'run_command']);
+    expect(plan.actions[0]).toMatchObject({ command: 'npm install', purpose: 'install' });
+    expect(plan.actions[1]).toMatchObject({ command: 'npm run apex:db', purpose: 'run' });
+  });
+
+  it('offers schema teaching when the preview is ready', () => {
+    const plan = suggestDatabaseAssistantPlan('help me learn about tables', {
+      ...context,
+      provisioned: true,
+      ready: true,
+    });
+
+    expect(plan.message).toContain('primary key');
+    expect(plan.actions).toEqual([{ type: 'inspect_schema' }]);
+  });
+
+  it('writes a teaching migration at a safe path', () => {
+    const plan = suggestDatabaseAssistantPlan('create a learning table', {
+      ...context,
+      provisioned: true,
+      ready: true,
+      nextMigrationPath: 'db/migrations/0003_learning.sql',
+    });
+
+    expect(plan.actions).toEqual([
+      expect.objectContaining({ type: 'write_migration', path: 'db/migrations/0003_learning.sql' }),
+    ]);
+    expect(JSON.stringify(plan.actions)).toContain('apex_learning_notes');
+  });
+
+  it('adds rerunnable seed data when asked', () => {
+    const plan = suggestDatabaseAssistantPlan('create a table with sample data', {
+      ...context,
+      provisioned: true,
+      ready: true,
+      nextMigrationPath: 'db/migrations/0003_learning.sql',
+    });
+
+    expect(plan.actions).toEqual([
+      expect.objectContaining({ type: 'write_migration' }),
+      expect.objectContaining({ type: 'write_seed', path: 'db/seed.sql' }),
+    ]);
+    expect(JSON.stringify(plan.actions)).toContain('ON CONFLICT');
+  });
+});

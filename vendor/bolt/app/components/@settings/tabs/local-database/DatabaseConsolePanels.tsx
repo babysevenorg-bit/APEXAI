@@ -161,7 +161,7 @@ export function LocalConsolePanel({
           )}
           <div className="flex flex-wrap gap-2">
             <Button size="sm" onClick={onOpenConsole} disabled={!ready}>
-              Open visual table editor &amp; ERD
+              Open table editor &amp; ERD in Apex tab
             </Button>
           </div>
         </CardContent>

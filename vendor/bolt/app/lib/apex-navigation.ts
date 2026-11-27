@@ -6,6 +6,7 @@
  */
 
 export const APEX_OPEN_SETTINGS_EVENT = 'apex-open-settings';
+export const APEX_OPEN_DATABASE_TAB_EVENT = 'apex-open-database-tab';
 
 export type ApexSettingsTab =
   | 'settings'
@@ -32,4 +33,13 @@ export function openApexSettings(tab: ApexSettingsTab = 'settings'): void {
       detail: { tab },
     }),
   );
+}
+
+/** Request the in-app database tab. The viewer iframe stays inside Electron. */
+export function openApexDatabaseTab(): void {
+  if (typeof window === 'undefined') {
+    return;
+  }
+
+  window.dispatchEvent(new CustomEvent(APEX_OPEN_DATABASE_TAB_EVENT));
 }

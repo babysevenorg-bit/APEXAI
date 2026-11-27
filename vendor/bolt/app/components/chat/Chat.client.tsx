@@ -9,6 +9,7 @@ import { toast } from 'react-toastify';
 import { BaseChat } from './BaseChat';
 import { shouldContinueAfterToolResults } from './toolActivity';
 import type { ElementInfo } from '~/components/workbench/Inspector';
+import { openApexDatabaseTab } from '~/lib/apex-navigation';
 import { API_KEYS_UPDATED_EVENT, type ApiKeysUpdatedDetail } from '~/lib/api/apiKeys';
 import { removeSecureCookie, setSecureCookie } from '~/lib/api/secure-cookies';
 import { playAgentDoneSound, playAgentAttentionSound } from '~/lib/audio/notificationSounds';
@@ -62,7 +63,7 @@ import {
 } from '~/lib/runtime/projectMcp';
 import { chatStore } from '~/lib/stores/chat';
 import { databaseConnectorStatuses, refreshDatabaseConnectorStatuses } from '~/lib/stores/databaseConnectors';
-import { closeDatabaseViewer, openDatabaseViewer } from '~/lib/stores/databaseViewer';
+import { closeDatabaseViewer, databaseViewerUrl, selectReadyDatabasePreview } from '~/lib/stores/databaseViewer';
 import { logStore } from '~/lib/stores/logs';
 import { useMCPStore } from '~/lib/stores/mcp';
 import { usePluginStore } from '~/lib/stores/plugins';
@@ -783,7 +784,7 @@ export const ChatImpl = memo(
               'Poll that processId with project_get_process_output until exitCode is 0.',
               'Call project_run_command with command "npm run apex:db" and purpose "run".',
               'Poll that processId with project_get_process_output until previewReady is true and the port 5544 preview is ready.',
-              'Call apex_open_database_viewer (no arguments) to open the real Apex popup.',
+              'Call apex_open_database_viewer (no arguments) to open the real Apex database console in a native Apex tab.',
             ];
 
             addToolOutput({
@@ -831,11 +832,12 @@ export const ChatImpl = memo(
         }
 
         if (tool === APEX_OPEN_DATABASE_VIEWER_TOOL) {
-          const viewer = openDatabaseViewer(workbenchStore.previews.get());
+          const preview = selectReadyDatabasePreview(workbenchStore.previews.get());
+          const viewerUrl = preview ? databaseViewerUrl(preview) : undefined;
           executingProjectCallsRef.current.delete(toolCallId);
           projectToolControllersRef.current.delete(toolCallId);
 
-          if (!viewer) {
+          if (!viewerUrl || !preview) {
             addToolOutput({
               tool,
               toolCallId,
@@ -848,6 +850,8 @@ export const ChatImpl = memo(
             return;
           }
 
+          openApexDatabaseTab();
+
           addToolOutput({
             tool,
             toolCallId,
@@ -855,10 +859,10 @@ export const ChatImpl = memo(
               content: [
                 {
                   type: 'text',
-                  text: `Apex opened the real database viewer popup from the ready port 5544 preview: ${viewer.url}. Tell the user the popup is open; do not describe or draw a separate SQL console.`,
+                  text: `Apex opened the real database console in a native Apex workbench tab from the ready port 5544 preview: ${viewerUrl}. Tell the user the tab is open; do not describe or draw a separate SQL console.`,
                 },
               ],
-              structuredContent: { opened: true, ...viewer },
+              structuredContent: { opened: true, url: viewerUrl, port: preview.port },
             },
           });
 

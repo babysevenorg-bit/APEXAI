@@ -18,7 +18,12 @@ import { Dialog, DialogButton, DialogDescription, DialogRoot, DialogTitle } from
 import { DocumentationPanel } from '~/components/ui/DocumentationPanel';
 import { SettingsButton, HelpButton } from '~/components/ui/SettingsButton';
 import { ThemeSwitch } from '~/components/ui/ThemeSwitch';
-import { APEX_OPEN_SETTINGS_EVENT, openApexSettings, type ApexSettingsTab } from '~/lib/apex-navigation';
+import {
+  APEX_OPEN_DATABASE_TAB_EVENT,
+  APEX_OPEN_SETTINGS_EVENT,
+  openApexSettings,
+  type ApexSettingsTab,
+} from '~/lib/apex-navigation';
 import { useSearchFilter } from '~/lib/hooks/useSearchFilter';
 import { db, deleteById, getAll, chatId, type ChatHistoryItem, useChatHistory } from '~/lib/persistence';
 import { DEFAULT_AVATAR, profileStore } from '~/lib/stores/profile';
@@ -351,6 +356,16 @@ export const Menu = () => {
 
     return () => {
       window.removeEventListener(APEX_OPEN_SETTINGS_EVENT, handleOpenApexSettings);
+    };
+  }, []);
+
+  useEffect(() => {
+    const closeSettingsForDatabaseTab = () => setIsSettingsOpen(false);
+
+    window.addEventListener(APEX_OPEN_DATABASE_TAB_EVENT, closeSettingsForDatabaseTab);
+
+    return () => {
+      window.removeEventListener(APEX_OPEN_DATABASE_TAB_EVENT, closeSettingsForDatabaseTab);
     };
   }, []);
 

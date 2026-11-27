@@ -33,6 +33,11 @@ describe('native tool prompt', () => {
     expect(prompt).toContain('apex_database_schema');
     expect(prompt).toContain('apex_database_query');
     expect(prompt).toContain('port 5544 preview is ready');
+    expect(prompt).toContain('port 5173 is the app dev server');
+    expect(prompt).toContain('are not a conflict');
+    expect(prompt).toContain('poll it at most 6 times until it exits');
+    expect(prompt).toContain('Poll the database process at most 10 times for readiness');
+    expect(prompt).toContain('If either database tool fails, report the exact error once');
     expect(prompt).toContain('Do not build, sketch, or describe a separate SQL console');
     expect(prompt).toContain('configured connection and selected project are still required');
     expect(prompt).not.toContain('row-level security');

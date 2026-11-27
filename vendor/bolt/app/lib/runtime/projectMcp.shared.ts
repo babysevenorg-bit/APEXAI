@@ -163,7 +163,7 @@ export const projectToolDefinitions = {
   },
   [APEX_OPEN_DATABASE_VIEWER_TOOL]: {
     description:
-      'Apex-only: open the real Apex database console popup for the generated app. No arguments. Requires a ready preview on port 5544 from the local database sidecar; Apex does not invent a SQL console. Call apex_enable_local_database and start the database first.',
+      'Apex-only: open the real Apex database console in a native Apex tab for the generated app. No arguments. Requires a ready preview on port 5544 from the local database sidecar; Apex does not invent a SQL console. Call apex_enable_local_database and start the database first.',
     inputSchema: z.strictObject({}),
   },
   [APEX_DATABASE_SCHEMA_TOOL]: {

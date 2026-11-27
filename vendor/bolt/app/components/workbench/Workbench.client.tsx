@@ -29,6 +29,7 @@ import { classNames } from '~/utils/classNames';
 import { debounce } from '~/utils/debounce';
 
 // Lazy load heavy components for better initial load performance
+const DatabaseConsoleTab = lazy(() => import('./DatabaseConsoleTab').then((m) => ({ default: m.DatabaseConsoleTab })));
 const DiffView = lazy(() => import('./DiffView').then((m) => ({ default: m.DiffView })));
 const Preview = lazy(() => import('./Preview').then((m) => ({ default: m.Preview })));
 import { cubicEasingFn } from '~/utils/easings';
@@ -419,7 +420,7 @@ export const Workbench = memo(
     }, []);
 
     return (
-      chatStarted && (
+      (chatStarted || showWorkbench) && (
         <motion.div
           initial="closed"
           animate={showWorkbench ? 'open' : 'closed'}
@@ -449,7 +450,23 @@ export const Workbench = memo(
                       }
                     }}
                   />
-                  <Slider selected={selectedView} options={sliderOptions} setSelected={setSelectedView} />
+                  <Slider
+                    selected={selectedView === 'database' ? undefined : selectedView}
+                    options={sliderOptions}
+                    setSelected={setSelectedView}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setSelectedView('database')}
+                    className={classNames(
+                      'text-sm px-2.5 py-0.5 rounded-full',
+                      selectedView === 'database'
+                        ? 'text-bolt-elements-item-contentAccent bg-bolt-elements-item-backgroundAccent'
+                        : 'text-bolt-elements-item-contentDefault hover:text-bolt-elements-item-contentActive',
+                    )}
+                  >
+                    Database
+                  </button>
                   <div className="ml-auto" />
                   {selectedView === 'code' && (
                     <div className="flex overflow-y-auto">
@@ -556,6 +573,19 @@ export const Workbench = memo(
                             }
                           >
                             <Preview selectedElement={selectedElement} setSelectedElement={setSelectedElement} />
+                          </Suspense>
+                        </View>
+                      ) : null}
+                      {loadedViews.has('database') ? (
+                        <View initial={{ x: '100%' }} animate={{ x: selectedView === 'database' ? '0%' : '100%' }}>
+                          <Suspense
+                            fallback={
+                              <div className="flex items-center justify-center h-full">
+                                <div className="i-ph:spinner animate-spin text-2xl text-bolt-elements-textTertiary" />
+                              </div>
+                            }
+                          >
+                            <DatabaseConsoleTab />
                           </Suspense>
                         </View>
                       ) : null}

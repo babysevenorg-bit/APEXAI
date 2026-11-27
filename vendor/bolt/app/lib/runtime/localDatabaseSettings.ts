@@ -170,10 +170,43 @@ export async function fetchLocalDatabaseApi<T>(
   const readyPreview = previews?.find((preview) => preview.port === APEX_DATABASE_PORT && preview.ready);
   const { apiBaseUrl } = localDatabaseUrls(readyPreview);
 
-  if (!apiBaseUrl) {
+  if (!apiBaseUrl || !readyPreview?.baseUrl) {
     throw new Error(
       'The local database is not ready. Start it with npm run apex:db and wait for port ' + APEX_DATABASE_PORT + '.',
     );
+  }
+
+  const readJson = async (response: Response): Promise<T> => {
+    let body: T & { error?: string };
+
+    try {
+      body = (await response.json()) as T & { error?: string };
+    } catch {
+      throw new Error('Local database returned an invalid response.');
+    }
+
+    if (!response.ok || body.error) {
+      throw new Error(body.error || `Apex database request failed (${response.status}).`);
+    }
+
+    return body;
+  };
+
+  /*
+   * Packaged Apex carries the request through its same-origin API so browser
+   * isolation cannot block a reachable WebContainer preview. The workbench dev
+   * server has no such route, so 404 falls back to the direct preview URL.
+   */
+  const proxyQuery = new URLSearchParams({ base: readyPreview.baseUrl, path });
+
+  try {
+    const proxied = await fetch(`/apex-api/local-db?${proxyQuery.toString()}`, init);
+
+    if (proxied.status !== 404) {
+      return await readJson(proxied);
+    }
+  } catch {
+    // Try the preview directly below.
   }
 
   let response: Response;
@@ -184,13 +217,7 @@ export async function fetchLocalDatabaseApi<T>(
     throw new Error('Could not reach the local database preview.');
   }
 
-  const body = (await response.json()) as T & { error?: string };
-
-  if (!response.ok || body.error) {
-    throw new Error(body.error || `Apex database request failed (${response.status}).`);
-  }
-
-  return body;
+  return readJson(response);
 }
 
 export function describeLocalDatabase(

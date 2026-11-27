@@ -1759,6 +1759,78 @@ async function handleNvidiaRoute(request: Request, pathname: string, method: str
   return jsonResponse({ error: 'Unknown Apex adapter route.' }, 404, CORS_HEADERS);
 }
 
+const LOCAL_DATABASE_VIEWER_PATH = '/_apex/db';
+const LOCAL_DATABASE_PORT = 5544;
+const LOCAL_DATABASE_ROUTES = new Set(['/health', '/tables', '/schema', '/rows', '/query', '/dump']);
+
+/**
+ * Server-side bridge for the generated PGlite sidecar. The renderer cannot be
+ * trusted to reach a WebContainer preview directly (credentialless isolation
+ * and private-network rules can block it), so Apex main performs the fetch.
+ * Only the real, ready database port and app-owned API paths are accepted.
+ */
+async function handleLocalDatabaseProxy(request: Request, url: URL, method: string): Promise<Response> {
+  if (method !== 'GET' && method !== 'POST') {
+    return jsonResponse({ error: 'Apex database API supports GET and POST only.' }, 405, CORS_HEADERS);
+  }
+
+  const base = url.searchParams.get('base');
+  const route = url.searchParams.get('path');
+
+  if (!base || !route || !LOCAL_DATABASE_ROUTES.has(route)) {
+    return jsonResponse({ error: 'Invalid Apex database API request.' }, 400, CORS_HEADERS);
+  }
+
+  let targetBase: URL;
+
+  try {
+    targetBase = new URL(base);
+  } catch {
+    return jsonResponse({ error: 'Invalid Apex database preview URL.' }, 400, CORS_HEADERS);
+  }
+
+  const host = targetBase.hostname.toLowerCase();
+  const isWebContainerPreview = host.endsWith('.local-credentialless.webcontainer-api.io');
+  const isLocalPreview = host === 'localhost' || host === '127.0.0.1';
+
+  if (
+    (targetBase.protocol !== 'https:' && targetBase.protocol !== 'http:') ||
+    (!isWebContainerPreview && !isLocalPreview) ||
+    (isLocalPreview && targetBase.port !== String(LOCAL_DATABASE_PORT))
+  ) {
+    return jsonResponse({ error: 'Apex only proxies the ready local database preview.' }, 400, CORS_HEADERS);
+  }
+
+  const upstreamUrl = new URL(`${LOCAL_DATABASE_VIEWER_PATH}/api${route}`, targetBase);
+  const init: RequestInit & { signal: AbortSignal } = {
+    method,
+    headers: { 'content-type': 'application/json' },
+    signal: AbortSignal.timeout(8000),
+  };
+
+  if (method === 'POST') {
+    const body = await request.text();
+
+    if (body.length > 20000) {
+      return jsonResponse({ error: 'Apex database request is too large.' }, 413, CORS_HEADERS);
+    }
+
+    init.body = body;
+  }
+
+  let upstream: Response;
+
+  try {
+    upstream = await fetch(upstreamUrl, init);
+  } catch {
+    return jsonResponse({ error: 'Could not reach the local database preview.' }, 502, CORS_HEADERS);
+  }
+
+  const payload = await upstream.json().catch(() => ({ error: 'Local database returned an invalid response.' }));
+
+  return jsonResponse(payload, upstream.ok ? 200 : upstream.status, CORS_HEADERS);
+}
+
 /**
  * Returns a Response when the request belongs to the local Apex API, otherwise
  * null so Electron's normal asset/server-build handling remains untouched.
@@ -1799,6 +1871,10 @@ export async function handleApexApi(request: Request): Promise<Response | null> 
 
     if (pathname === '/expo/device/status' && method === 'GET') {
       return jsonResponse(expoDevicePublicStatus(expoDeviceSession));
+    }
+
+    if (pathname === '/local-db') {
+      return handleLocalDatabaseProxy(request, url, method);
     }
 
     if (pathname === '/database' || pathname.startsWith('/database/')) {

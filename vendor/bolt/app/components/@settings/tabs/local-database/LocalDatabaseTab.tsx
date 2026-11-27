@@ -1,11 +1,13 @@
 import { useStore } from '@nanostores/react';
 import { useMemo, useState } from 'react';
 import { toast } from 'react-toastify';
+import { DatabaseAssistantPanel } from './DatabaseAssistantPanel';
 import { CloudConsolePanel, ConsoleAreasPanel, LocalConsolePanel } from './DatabaseConsolePanels';
 import { Button } from '~/components/ui/Button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '~/components/ui/Card';
-import { openApexSettings } from '~/lib/apex-navigation';
+import { openApexDatabaseTab, openApexSettings } from '~/lib/apex-navigation';
 import { DATABASE_CONNECTOR_LABELS, type DatabaseConnectorId } from '~/lib/common/databaseConnectors';
+import { isAllowedDatabaseCommand } from '~/lib/runtime/databaseAssistant';
 import { APEX_DATABASE_SCRIPT, applyLocalDatabaseKit, planLocalDatabaseKit } from '~/lib/runtime/localDatabaseKit';
 import {
   describeLocalDatabase,
@@ -14,8 +16,8 @@ import {
   NEW_SEED_TEMPLATE,
   nextMigrationPath,
 } from '~/lib/runtime/localDatabaseSettings';
+import { callProjectMcpTool } from '~/lib/runtime/projectMcp';
 import { databaseConnectorStatuses } from '~/lib/stores/databaseConnectors';
-import { closeDatabaseViewer, openDatabaseViewer } from '~/lib/stores/databaseViewer';
 import { workbenchStore } from '~/lib/stores/workbench';
 import { WORK_DIR } from '~/utils/constants';
 import { path } from '~/utils/path';
@@ -78,6 +80,39 @@ export default function LocalDatabaseTab() {
     }
   }
 
+  async function handleRunCommand(command: string, purpose: 'install' | 'run') {
+    if (!isAllowedDatabaseCommand(command)) {
+      toast.error('Apex only runs an allowlisted database command.');
+      return;
+    }
+
+    setBusy(true);
+
+    try {
+      const result = await callProjectMcpTool(
+        'project_run_command',
+        { command, purpose },
+        { generation: workbenchStore.projectGeneration.get() },
+      );
+
+      const details = result.structuredContent as Record<string, unknown> | undefined;
+
+      if (result.isError) {
+        throw new Error(typeof details?.error === 'string' ? details.error : `Apex could not run ${command}.`);
+      }
+
+      toast.success(
+        details?.waitingForInstall
+          ? `Apex is finishing an install before it runs ${command}.`
+          : `${command} is running in the Apex terminal.`,
+      );
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : `Apex could not run ${command}.`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleCreateMigration() {
     const relativePath = nextMigrationPath(workbenchStore.files.get());
 
@@ -125,11 +160,12 @@ export default function LocalDatabaseTab() {
   }
 
   function handleOpenViewer() {
-    const opened = openDatabaseViewer(workbenchStore.previews.get());
-
-    if (!opened) {
+    if (!state.ready) {
       toast.error('The local database is not ready yet. Start it with npm run apex:db.');
+      return;
     }
+
+    openApexDatabaseTab();
   }
 
   const apiExample = state.apiBaseUrl
@@ -181,6 +217,14 @@ export default function LocalDatabaseTab() {
         </CardContent>
       </Card>
 
+      <DatabaseAssistantPanel
+        state={state}
+        previews={previews}
+        busy={busy}
+        onProvision={handleProvision}
+        onRunCommand={handleRunCommand}
+      />
+
       {source === 'local' ? (
         <>
           <LocalConsolePanel previews={previews} onOpenConsole={handleOpenViewer} />
@@ -230,7 +274,7 @@ export default function LocalDatabaseTab() {
             </CardContent>
             <CardContent className="flex flex-wrap gap-2 pt-0">
               <Button size="sm" onClick={handleOpenViewer} disabled={!state.ready}>
-                Open visual console
+                Open console in Apex tab
               </Button>
               <Button
                 size="sm"
@@ -258,9 +302,6 @@ export default function LocalDatabaseTab() {
                   Download SQL dump
                 </a>
               )}
-              <Button size="sm" variant="ghost" onClick={() => closeDatabaseViewer()}>
-                Close viewer popup
-              </Button>
             </CardContent>
           </Card>
 

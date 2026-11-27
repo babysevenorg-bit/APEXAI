@@ -23,7 +23,7 @@ import { Menu } from '~/components/sidebar/Menu.client';
 import { DatabaseViewerModal } from '~/components/workbench/DatabaseViewerModal';
 import type { ElementInfo } from '~/components/workbench/Inspector';
 import { WorkbenchReopenButton } from '~/components/workbench/WorkbenchReopenButton';
-import { openApexSettings } from '~/lib/apex-navigation';
+import { APEX_OPEN_DATABASE_TAB_EVENT, openApexSettings } from '~/lib/apex-navigation';
 import { API_KEYS_UPDATED_EVENT, type ApiKeysUpdatedDetail } from '~/lib/api/apiKeys';
 import { removeSecureCookie, setSecureCookie } from '~/lib/api/secure-cookies';
 
@@ -177,6 +177,24 @@ export const BaseChat = React.forwardRef<HTMLDivElement, BaseChatProps>(
     useEffect(() => {
       console.log(transcript);
     }, [transcript]);
+
+    /*
+     * The workbench is lazy-mounted only after a chat starts. The Database
+     * Console can request it before that, so the always-mounted chat shell owns
+     * the native-tab event and makes the workbench visible first.
+     */
+    useEffect(() => {
+      const openDatabaseTab = () => {
+        workbenchStore.showWorkbench.set(true);
+        workbenchStore.selectWorkbenchView('database', { userInitiated: true });
+      };
+
+      window.addEventListener(APEX_OPEN_DATABASE_TAB_EVENT, openDatabaseTab);
+
+      return () => {
+        window.removeEventListener(APEX_OPEN_DATABASE_TAB_EVENT, openDatabaseTab);
+      };
+    }, []);
 
     useEffect(() => {
       onStreamingChange?.(isStreaming);
@@ -607,7 +625,7 @@ export const BaseChat = React.forwardRef<HTMLDivElement, BaseChatProps>(
               </div>
             </div>
           </div>
-          {chatStarted && (
+          {(chatStarted || showWorkbench) && (
             <ClientOnly>
               {() => (
                 <Suspense fallback={null}>

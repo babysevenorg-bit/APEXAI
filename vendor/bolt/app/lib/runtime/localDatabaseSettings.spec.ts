@@ -102,8 +102,9 @@ describe('localDatabaseSettings', () => {
     expect(DATABASE_CONSOLE_AREAS.filter((area) => area.status === 'connectable')).toHaveLength(3);
   });
 
-  it('fetches schema and query results only from the ready preview API', async () => {
+  it('prefers the same-origin Apex proxy for the ready preview API', async () => {
     const fetchMock = vi.fn().mockResolvedValue({
+      status: 200,
       ok: true,
       json: async () => ({ tables: [{ name: 'apex_notes', columns: [] }] }),
     });
@@ -113,12 +114,36 @@ describe('localDatabaseSettings', () => {
       const body = await fetchLocalDatabaseApi<{ tables: Array<{ name: string }> }>([readyPreview], '/schema');
 
       expect(body.tables[0].name).toBe('apex_notes');
-      expect(fetchMock).toHaveBeenCalledWith(
-        'https://example.local-credentialless.webcontainer-api.io/_apex/db/api/schema',
-        undefined,
-      );
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(fetchMock.mock.calls[0][0]).toContain('/apex-api/local-db?');
+      expect(fetchMock.mock.calls[0][0]).toContain('path=%2Fschema');
+      expect(fetchMock.mock.calls[0][0]).not.toContain('localhost:3001');
 
       await expect(fetchLocalDatabaseApi(undefined, '/schema')).rejects.toThrow('not ready');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('falls back to the real preview URL when no Apex proxy exists', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({ status: 404, ok: false, json: async () => ({ error: 'not found' }) })
+      .mockResolvedValueOnce({
+        status: 200,
+        ok: true,
+        json: async () => ({ tables: [{ name: 'apex_notes', columns: [] }] }),
+      });
+    vi.stubGlobal('fetch', fetchMock);
+
+    try {
+      const body = await fetchLocalDatabaseApi<{ tables: Array<{ name: string }> }>([readyPreview], '/schema');
+
+      expect(body.tables[0].name).toBe('apex_notes');
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(fetchMock.mock.calls[1][0]).toBe(
+        'https://example.local-credentialless.webcontainer-api.io/_apex/db/api/schema',
+      );
     } finally {
       vi.unstubAllGlobals();
     }
