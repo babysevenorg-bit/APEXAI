@@ -2,7 +2,7 @@ import { isStepCount, simulateReadableStream, streamText, toUIMessageStream, typ
 import { MockLanguageModelV4 } from 'ai/test';
 import { describe, expect, it } from 'vitest';
 import { createAgentLoopTools } from './agent-loop';
-import { repairBuildToolCall } from './project-tool-input';
+import { normalizeBuildToolCall, repairBuildToolCall } from './project-tool-input';
 import { toSafeStreamErrorMessage } from '~/lib/.server/api/errors';
 import { projectToolDefinitions } from '~/lib/runtime/projectMcp.shared';
 
@@ -238,6 +238,25 @@ describe('small-model tool call repair', () => {
         },
       }),
     );
+  });
+
+  it('restores escaped line breaks in a recovered write call', () => {
+    const normalized = normalizeBuildToolCall({
+      toolName: 'project_write_file',
+      input: {
+        path: 'src/App.tsx',
+        content: "import React from 'react'\\nexport default function App() { return null; }\\n",
+      },
+      availableToolNames: ['project_write_file'],
+    });
+
+    expect(normalized).toMatchObject({
+      toolName: 'project_write_file',
+      input: {
+        path: 'src/App.tsx',
+        content: "import React from 'react'\nexport default function App() { return null; }\n",
+      },
+    });
   });
 
   it('maps a legacy file artifact to a supplied write tool', async () => {

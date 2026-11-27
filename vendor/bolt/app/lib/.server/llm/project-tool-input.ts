@@ -1,5 +1,6 @@
 import { InvalidToolInputError, NoSuchToolError, type ToolCallRepairFunction, type ToolSet } from 'ai';
 import { agentCompleteSchema, agentPlanSchema } from './agent-loop';
+import { restoreEscapedLineBreaks } from '~/lib/common/sourceText';
 import { projectToolDefinitions } from '~/lib/runtime/projectMcp.shared';
 
 const patchInputSchema = projectToolDefinitions.project_patch_file.inputSchema;
@@ -307,12 +308,18 @@ function normalizeAgentComplete(args: JsonRecord): JsonRecord | undefined {
 function normalizePatch(args: JsonRecord): JsonRecord | undefined {
   const { replacementReason, ...patchArgs } = args;
   const range = normalizeLineRange(patchArgs.lineRange);
+  const newText = typeof patchArgs.newText === 'string' ? restoreEscapedLineBreaks(patchArgs.newText) : undefined;
+  const changedNewText = newText !== undefined && newText !== patchArgs.newText;
+
+  if (changedNewText) {
+    patchArgs.newText = newText;
+  }
 
   if (replacementReason !== undefined && typeof replacementReason !== 'string') {
     return undefined;
   }
 
-  if (range === patchArgs.lineRange && replacementReason === undefined) {
+  if (range === patchArgs.lineRange && replacementReason === undefined && !changedNewText) {
     return undefined;
   }
 
@@ -327,7 +334,8 @@ function normalizePatch(args: JsonRecord): JsonRecord | undefined {
 
 function normalizeWrite(args: JsonRecord): JsonRecord | undefined {
   const path = firstString(args, ['path', 'filePath', 'filename', 'file', 'name'])?.trim();
-  const content = firstString(args, ['content', 'code', 'source', 'text', 'newText', 'value']);
+  const rawContent = firstString(args, ['content', 'code', 'source', 'text', 'newText', 'value']);
+  const content = rawContent !== undefined ? (restoreEscapedLineBreaks(rawContent) ?? rawContent) : undefined;
   const replacementReason = firstString(args, ['replacementReason']);
 
   if (!path || content === undefined) {
@@ -344,12 +352,15 @@ function normalizeWrite(args: JsonRecord): JsonRecord | undefined {
 }
 
 function normalizeReplaceLines(args: JsonRecord): JsonRecord | undefined {
+  const rawText = firstString(args, ['newText', 'content', 'code', 'source', 'text']);
+  const newText = rawText !== undefined ? (restoreEscapedLineBreaks(rawText) ?? rawText) : undefined;
+
   const parsed = replaceLinesInputSchema.safeParse({
     path: firstString(args, ['path', 'filePath', 'filename', 'file'])?.trim(),
     startLine: firstValue(args, ['startLine', 'start']),
     endLine: firstValue(args, ['endLine', 'end']),
     expectedRevision: firstString(args, ['expectedRevision', 'revision']),
-    newText: firstString(args, ['newText', 'content', 'code', 'source', 'text']),
+    newText,
   });
 
   return parsed.success ? (parsed.data as JsonRecord) : undefined;

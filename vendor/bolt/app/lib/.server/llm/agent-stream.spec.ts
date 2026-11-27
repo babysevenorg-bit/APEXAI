@@ -85,6 +85,64 @@ describe('agent provider recovery', () => {
     expect(chunks.some((chunk) => chunk.type === 'text-delta')).toBe(false);
   });
 
+  it('executes a printed function/parameter call as one native tool call', async () => {
+    const execute = vi.fn(async () => ({ created: true }));
+
+    const printed = [
+      '<tool_call>',
+      '<function=project_write_file>',
+      '<parameter=path>src/App.tsx</parameter>',
+      "<parameter=content>import React from 'react'\\nexport default function App() { return null; }\\n</parameter>",
+      '</function>',
+      '</tool_call>',
+    ].join('');
+
+    const model = new MockLanguageModelV4({
+      doStream: async () => ({
+        stream: new ReadableStream({
+          start(controller) {
+            controller.enqueue({ type: 'stream-start', warnings: [] });
+            controller.enqueue({ type: 'text-start', id: 'xml' });
+            controller.enqueue({ type: 'text-delta', id: 'xml', delta: printed });
+            controller.enqueue({ type: 'text-end', id: 'xml' });
+            finish(controller);
+          },
+        }),
+      }),
+    });
+
+    const result = await streamText({
+      model: withAgentToolCallRecovery(withAgentStreamDeadlines(model), vi.fn()),
+      prompt: 'Build the clock.',
+      toolChoice: 'required',
+      tools: {
+        project_write_file: tool({
+          inputSchema: jsonSchema({
+            type: 'object',
+            properties: { path: { type: 'string' }, content: { type: 'string' } },
+            required: ['path', 'content'],
+            additionalProperties: false,
+          }),
+          execute,
+        }),
+      },
+      streamRetries: 0,
+    });
+
+    const chunks = await collect(result);
+    expect(model.doStreamCalls).toHaveLength(1);
+    expect(execute).toHaveBeenCalledOnce();
+    expect(execute).toHaveBeenCalledWith(
+      {
+        path: 'src/App.tsx',
+        content: "import React from 'react'\nexport default function App() { return null; }\n",
+      },
+      expect.objectContaining({ toolCallId: expect.any(String) }),
+    );
+    expect(chunks.some((chunk) => chunk.type === 'error')).toBe(false);
+    expect(chunks.some((chunk) => chunk.type === 'text-delta')).toBe(false);
+  });
+
   it('uses a verified fallback call when the model only prints a final summary', async () => {
     const execute = vi.fn(async () => ({ status: 'running', previewReady: true }));
 
@@ -630,6 +688,72 @@ describe('printed tool call recovery', () => {
     expect(calls[2].input).toEqual({
       path: 'src/Hero.tsx',
       content: 'export default function Hero() { return null; }',
+    });
+  });
+
+  it('recovers a function/parameter call printed as text with escaped line breaks', () => {
+    const calls = recoverToolCallsFromText(
+      [
+        '<tool_call>',
+        '<function=project_write_file>',
+        '<parameter=path>src/App.tsx</parameter>',
+        "<parameter=content>import React from 'react'\\nexport default function App() { return <main>Clock</main>; }\\n</parameter>",
+        '</function>',
+        '</tool_call>',
+      ].join(''),
+      printedTools,
+      { type: 'required' },
+    );
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0].name).toBe('project_write_file');
+    expect(calls[0].input).toMatchObject({
+      path: 'src/App.tsx',
+      content: "import React from 'react'\nexport default function App() { return <main>Clock</main>; }\n",
+    });
+  });
+
+  it('keeps JSON-looking file content as a string when recovering printed calls', () => {
+    const calls = recoverToolCallsFromText(
+      [
+        '<tool_call>',
+        '<function=project_write_file>',
+        '<parameter=path>package.json</parameter>',
+        '<parameter=content>{"name":"smart-clock","private":true}</parameter>',
+        '</function>',
+        '</tool_call>',
+      ].join(''),
+      printedTools,
+      { type: 'required' },
+    );
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0].input).toMatchObject({
+      path: 'package.json',
+      content: '{"name":"smart-clock","private":true}',
+    });
+  });
+
+  it('still parses structured plan fields from printed calls', () => {
+    const calls = recoverToolCallsFromText(
+      [
+        '<tool_call>',
+        '<function=agent_plan>',
+        '<parameter=goal>Build a smart clock</parameter>',
+        '<parameter=steps>["Inspect starter","Implement clock"]</parameter>',
+        '<parameter=requiresPreview>true</parameter>',
+        '</function>',
+        '</tool_call>',
+      ].join(''),
+      printedTools,
+      { type: 'tool', toolName: 'agent_plan' },
+    );
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0].input).toMatchObject({
+      goal: 'Build a smart clock',
+      steps: ['Inspect starter', 'Implement clock'],
+      requiresPreview: true,
     });
   });
 

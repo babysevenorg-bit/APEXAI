@@ -28,6 +28,20 @@ describe('project source validation', () => {
     await expect(validateProjectSource(filePath, content)).resolves.toEqual({ content });
   });
 
+  it('restores statement-level escaped line breaks before saving', async () => {
+    const escaped = "import React from 'react'\\nexport default function App() { return <main>Hello</main>; }\\n";
+
+    await expect(validateProjectSource('src/App.tsx', escaped)).resolves.toEqual({
+      content: "import React from 'react'\nexport default function App() { return <main>Hello</main>; }\n",
+      sourceRepair: expect.stringContaining('escaped line breaks'),
+    });
+  });
+
+  it('does not rewrite an escaped newline inside a string literal', async () => {
+    const source = 'export const text = "line\\nbreak";';
+    await expect(validateProjectSource('src/text.ts', source)).resolves.toEqual({ content: source });
+  });
+
   it('rejects the flattened import and function shown in the failed preview', async () => {
     await expect(
       validateProjectSource('src/App.tsx', "import { ArrowRight } from 'lucide-react' function App() {}"),

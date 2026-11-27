@@ -11,6 +11,8 @@ describe('native tool prompt', () => {
       supabase: { isConnected: true, hasSelectedProject: true },
     });
     expect(prompt).toContain('Use the supplied native tools interface');
+    expect(prompt).toContain('never the two characters backslash-n');
+    expect(prompt).toContain('never print tool-call XML or JSON in chat');
     expect(prompt).toContain('Start each targeted edit with project_read_file and numbered: true');
     expect(prompt).toContain('Use project_replace_lines with path, numeric startLine and endLine');
     expect(prompt).toContain('Use project_patch_file with oldText only as a fallback');

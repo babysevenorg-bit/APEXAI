@@ -1,3 +1,5 @@
+import { restoreEscapedLineBreaks } from '~/lib/common/sourceText';
+
 /** Stable revision for exact file concurrency checks without asking the model to copy the whole file. */
 export async function getFileRevision(content: string): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(content));
@@ -35,6 +37,20 @@ export async function validateProjectSource(
     return { content };
   } catch (error) {
     const corrected = /\.tsx$/i.test(filePath) ? fixEarlyJsxMapBrace(content, error) : undefined;
+    const withLineBreaks = restoreEscapedLineBreaks(content);
+
+    if (withLineBreaks) {
+      try {
+        await parse(withLineBreaks);
+
+        return {
+          content: withLineBreaks,
+          sourceRepair: 'Converted escaped line breaks in the generated source to real line breaks.',
+        };
+      } catch {
+        // Only save the repair when the whole file parses.
+      }
+    }
 
     if (corrected && repairJsxMap) {
       try {

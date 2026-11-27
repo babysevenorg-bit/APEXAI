@@ -6,6 +6,7 @@ import {
   type StreamTextOnErrorRetryCallback,
 } from 'ai';
 import { decodeXmlEntities, normalizeBuildToolCall } from './project-tool-input';
+import { restoreEscapedLineBreaks } from '~/lib/common/sourceText';
 
 const DEFAULT_ATTEMPT_LIMITS = { firstMs: 120_000, idleMs: 120_000, attemptMs: 300_000 };
 const MAX_RECOVERY_ATTEMPTS = 2;
@@ -589,14 +590,48 @@ function toRecord(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
 }
 
-function parseXmlArgumentValue(value: string): unknown {
+const STRUCTURED_XML_ARGUMENTS = new Set([
+  'steps',
+  'criteria',
+  'evidence',
+  'lineRange',
+  'requiresPreview',
+  'startLine',
+  'endLine',
+]);
+
+function parseXmlArgumentValue(key: string, value: string): unknown {
   const decoded = decodeXmlEntities(value.trim());
 
-  try {
-    return JSON.parse(decoded);
-  } catch {
-    return decoded;
+  if (STRUCTURED_XML_ARGUMENTS.has(key)) {
+    try {
+      return JSON.parse(decoded);
+    } catch {
+      // Fall through: a plain scalar is still useful for the schema validator.
+    }
   }
+
+  return restoreEscapedLineBreaks(decoded) ?? decoded;
+}
+
+function functionTagInfo(attributes: string): string | undefined {
+  return /^\s*=\s*["']?([^"'\s>]+)/.exec(attributes)?.[1] ?? /\bname\s*=\s*["']([^"']+)["']/.exec(attributes)?.[1];
+}
+
+function parseFunctionParameters(body: string): Record<string, unknown> {
+  const input: Record<string, unknown> = {};
+
+  for (const match of body.matchAll(/<parameter\b([^>]*)>([\s\S]*?)<\/parameter>/gi)) {
+    const key = decodeXmlEntities(
+      /^\s*=\s*["']?([^"'\s>]+)/.exec(match[1])?.[1] ?? /\bname\s*=\s*["']([^"']+)["']/.exec(match[1])?.[1] ?? '',
+    ).trim();
+
+    if (key) {
+      input[key] = parseXmlArgumentValue(key, match[2]);
+    }
+  }
+
+  return input;
 }
 
 function recoverXmlCalls(text: string): RecoveredCall[] {
@@ -629,7 +664,7 @@ function recoverXmlCalls(text: string): RecoveredCall[] {
       const key = decodeXmlEntities(argument[1]).trim();
 
       if (key) {
-        input[key] = parseXmlArgumentValue(argument[2]);
+        input[key] = parseXmlArgumentValue(key, argument[2]);
       }
     }
 
@@ -639,7 +674,7 @@ function recoverXmlCalls(text: string): RecoveredCall[] {
       const key = decodeXmlEntities(parameter[1]).trim();
 
       if (key) {
-        input[key] = parseXmlArgumentValue(parameter[2]);
+        input[key] = parseXmlArgumentValue(key, parameter[2]);
       }
     }
 
@@ -662,6 +697,16 @@ function recoverXmlCalls(text: string): RecoveredCall[] {
         name: 'project_write_file',
         input: { path: decodeXmlEntities(path), content: decodeXmlEntities(match[2]) },
       });
+    }
+  }
+
+  /* Small OpenAI-compatible models sometimes emit a function/parameter shape. */
+  for (const match of text.matchAll(/<function\b([^>]*)>([\s\S]*?)<\/function>/gi)) {
+    const name = functionTagInfo(match[1]);
+    const input = parseFunctionParameters(match[2]);
+
+    if (name && Object.keys(input).length > 0) {
+      calls.push({ name, input });
     }
   }
 
