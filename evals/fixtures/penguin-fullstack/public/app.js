@@ -1,21 +1,40 @@
 const API = '/app-api/api';
+const CONSOLE_TABLE_URL = '/_apex/db?view=tables&table=penguin_users';
+const PAGES = ['overview', 'register', 'records', 'storage', 'sql'];
+const REGISTERED_COLUMNS = [
+  { key: 'id', label: 'id' },
+  { key: 'handle', label: 'handle' },
+  { key: 'email', label: 'email' },
+  { key: 'display_name', label: 'display name' },
+  { key: 'owner', label: 'owner' },
+];
 
 const elements = {
   status: document.getElementById('status'),
   config: document.getElementById('config'),
   profiles: document.getElementById('profiles'),
   notes: document.getElementById('notes'),
+  registeredUsers: document.getElementById('registeredUsers'),
   buckets: document.getElementById('buckets'),
   objects: document.getElementById('objects'),
   queryResult: document.getElementById('queryResult'),
   profileSelect: document.getElementById('profileSelect'),
   bucketSelect: document.getElementById('bucketSelect'),
+  sql: document.getElementById('sql'),
+  registrationForm: document.getElementById('registerForm'),
+  registrationResult: document.getElementById('registrationResult'),
+  registrationSummary: document.getElementById('registrationSummary'),
+  registrationUserId: document.getElementById('registrationUserId'),
+  registrationConsoleLink: document.getElementById('registrationConsoleLink'),
+  verifiedPanel: document.getElementById('verifiedPanel'),
+  verifiedRow: document.getElementById('verifiedRow'),
   reviewPanel: document.getElementById('reviewPanel'),
   reviewStatement: document.getElementById('reviewStatement'),
   reviewMeta: document.getElementById('reviewMeta'),
 };
 
 let pendingMutation = null;
+let pendingTable = '';
 let profiles = [];
 let buckets = [];
 
@@ -99,6 +118,28 @@ function resetTable(target) {
   }
 }
 
+function currentPage() {
+  const page = (window.location.hash || '').replace(/^#\/?/, '').split(/[?/]/)[0];
+  return PAGES.includes(page) ? page : 'overview';
+}
+
+function renderRoute() {
+  const page = currentPage();
+  document.querySelectorAll('section[data-page]').forEach((section) => {
+    section.hidden = section.dataset.page !== page;
+  });
+  document.querySelectorAll('#pageNav a[data-page]').forEach((link) => {
+    const active = link.dataset.page === page;
+    link.classList.toggle('active', active);
+    if (active) {
+      link.setAttribute('aria-current', 'page');
+    } else {
+      link.removeAttribute('aria-current');
+    }
+  });
+  document.title = `Penguin Demo — ${page[0].toUpperCase() + page.slice(1)} · Apex`;
+}
+
 async function loadConfig() {
   const config = await api('/penguin/config');
   const permissions = [
@@ -127,7 +168,7 @@ async function loadProfiles() {
       { key: 'owner', label: 'owner' },
     ],
     profiles,
-    'No profiles yet. Add one below.',
+    'No profiles yet. Add one on the Records page.',
   );
 
   const select = elements.profileSelect;
@@ -154,8 +195,30 @@ async function loadNotes() {
       { key: 'owner', label: 'owner' },
     ],
     rows,
-    'No notes yet. Add one below.',
+    'No notes yet. Add one on the Records page.',
   );
+}
+
+async function loadRegisteredUsers() {
+  try {
+    const body = await api('/rows?table=penguin_users&limit=100');
+    resetTable(elements.registeredUsers);
+    renderTable(
+      elements.registeredUsers,
+      REGISTERED_COLUMNS,
+      body.rows,
+      'No registrations yet. Register a user and apply the reviewed insert.',
+    );
+  } catch {
+    // Older local databases need a server restart to apply 0003_registration.sql.
+    resetTable(elements.registeredUsers);
+    renderTable(
+      elements.registeredUsers,
+      REGISTERED_COLUMNS,
+      [],
+      'The registration table is not ready. Restart the Penguin DB server to apply 0003_registration.sql.',
+    );
+  }
 }
 
 async function loadBuckets() {
@@ -226,47 +289,68 @@ async function loadAll() {
   await loadConfig();
   await loadProfiles();
   await loadNotes();
+  await loadRegisteredUsers();
   await loadBuckets();
   await loadObjects();
 }
 
 function showReview(envelope, apply) {
   pendingMutation = apply;
+  pendingTable = envelope.table;
   elements.reviewPanel.hidden = false;
   elements.reviewStatement.textContent = envelope.statement;
   elements.reviewMeta.textContent =
     `${envelope.operation} on ${envelope.table} · fingerprint ${envelope.fingerprint} · ${envelope.confirmation}`;
+  elements.reviewPanel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 
 function hideReview() {
   pendingMutation = null;
+  pendingTable = '';
   elements.reviewPanel.hidden = true;
   elements.reviewStatement.textContent = '';
   elements.reviewMeta.textContent = '';
 }
 
-async function requestMutation(payload) {
+async function requestMutation(payload, onApplied) {
   const envelope = await api('/mutate', {
     method: 'POST',
     body: JSON.stringify(payload),
   });
 
   if (envelope.requiresConfirmation) {
-    showReview(envelope, () =>
-      api('/mutate', {
+    showReview(envelope, async () => {
+      const result = await api('/mutate', {
         method: 'POST',
         body: JSON.stringify({
           ...payload,
           fingerprint: envelope.fingerprint,
           confirmation: envelope.confirmation,
         }),
-      }),
-    );
+      });
+      if (onApplied) {
+        await onApplied(result);
+      }
+      return result;
+    });
     return;
   }
 
   hideReview();
   await loadAll();
+  if (onApplied) {
+    await onApplied(envelope);
+  }
+}
+
+function hideRegistrationResult() {
+  elements.registrationResult.hidden = true;
+  elements.registrationSummary.textContent = '';
+  elements.registrationUserId.textContent = '';
+  elements.registrationConsoleLink.hidden = true;
+  elements.registrationConsoleLink.href = CONSOLE_TABLE_URL;
+  elements.verifiedPanel.hidden = true;
+  resetTable(elements.verifiedRow);
 }
 
 document.getElementById('profileForm').addEventListener('submit', async (event) => {
@@ -305,6 +389,55 @@ document.getElementById('noteForm').addEventListener('submit', async (event) => 
       },
     });
     event.currentTarget.reset();
+  } catch (error) {
+    showError(error);
+  }
+});
+
+elements.registrationForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const data = new FormData(form);
+  hideRegistrationResult();
+
+  const values = {
+    handle: String(data.get('handle')).trim().toLowerCase(),
+    email: String(data.get('email')).trim(),
+    display_name: String(data.get('displayName')).trim(),
+    owner: String(data.get('owner') || 'local').trim() || 'local',
+  };
+
+  try {
+    await requestMutation({ operation: 'INSERT', table: 'penguin_users', values }, async (result) => {
+      const row = result && result.rows && result.rows[0];
+      const id = row && row.id;
+      elements.registrationResult.hidden = false;
+      elements.registrationSummary.textContent = `Registered ${values.handle}. Apex applied the reviewed INSERT.`;
+      elements.registrationUserId.textContent = id === undefined ? 'unknown' : String(id);
+
+      if (id !== undefined) {
+        elements.registrationConsoleLink.hidden = false;
+        elements.registrationConsoleLink.href =
+          '/_apex/db?view=tables&table=penguin_users&highlight=' + encodeURIComponent(String(id));
+
+        const query = 'SELECT id, handle, email, display_name, owner FROM penguin_users WHERE id = ' + Number(id);
+        const verified = await api('/query', {
+          method: 'POST',
+          body: JSON.stringify({ sql: query }),
+        });
+        resetTable(elements.verifiedRow);
+        renderTable(
+          elements.verifiedRow,
+          verified.columns.map((key) => ({ key, label: key })),
+          verified.rows,
+          'The row was not found after apply.',
+        );
+        elements.verifiedPanel.hidden = false;
+        elements.sql.value = query + ';';
+      }
+
+      form.reset();
+    });
   } catch (error) {
     showError(error);
   }
@@ -371,13 +504,19 @@ document.getElementById('confirmMutation').addEventListener('click', async () =>
   }
 });
 
-document.getElementById('cancelMutation').addEventListener('click', hideReview);
+document.getElementById('cancelMutation').addEventListener('click', () => {
+  const wasRegistration = pendingTable === 'penguin_users';
+  hideReview();
+  if (wasRegistration) {
+    hideRegistrationResult();
+  }
+});
 
 document.getElementById('runSql').addEventListener('click', async () => {
   try {
     const body = await api('/query', {
       method: 'POST',
-      body: JSON.stringify({ sql: document.getElementById('sql').value }),
+      body: JSON.stringify({ sql: elements.sql.value }),
     });
     resetTable(elements.queryResult);
     renderTable(elements.queryResult, body.columns.map((key) => ({ key, label: key })), body.rows, 'Query returned no rows.');
@@ -386,4 +525,6 @@ document.getElementById('runSql').addEventListener('click', async () => {
   }
 });
 
+window.addEventListener('hashchange', renderRoute);
+renderRoute();
 loadAll().catch(showError);

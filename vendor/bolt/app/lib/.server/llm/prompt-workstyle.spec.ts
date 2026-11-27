@@ -11,6 +11,7 @@ describe('withDevelopmentCommentaryWorkstyle', () => {
     expect(enhanced).toContain('</workstyle>');
     expect(enhanced).toContain('provide frequent short progress updates in plain English Markdown');
     expect(enhanced).toContain('Keep runtime load lightweight in WebContainer');
+    expect(enhanced).toContain('call apex_ask_question with 1-4 short questions');
   });
 
   it('should preserve existing workstyle and append MCP guidance only once', () => {
@@ -58,5 +59,6 @@ describe('withDevelopmentCommentaryWorkstyle', () => {
     expect(prompt).toContain('call apex_database_schema (no arguments)');
     expect(prompt).toContain('apex_database_query');
     expect(prompt).toContain('Do not generate a separate SQL console UI');
+    expect(prompt).toContain('/_apex/db?view=tables&table=penguin_users');
   });
 });

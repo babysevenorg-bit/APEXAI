@@ -6,6 +6,7 @@ import {
   APEX_DATABASE_SCHEMA_TOOL,
   APEX_ENABLE_LOCAL_DATABASE_TOOL,
   APEX_OPEN_DATABASE_VIEWER_TOOL,
+  APEX_QUESTION_TOOL,
   APEX_SHELL_WATCH_TOOL,
   getProjectToolNames,
   projectToolDefinitions,
@@ -36,6 +37,7 @@ describe('getProjectToolNames', () => {
     expect(tools).toContain(APEX_OPEN_DATABASE_VIEWER_TOOL);
     expect(tools).toContain(APEX_DATABASE_SCHEMA_TOOL);
     expect(tools).toContain(APEX_DATABASE_QUERY_TOOL);
+    expect(tools).toContain(APEX_QUESTION_TOOL);
   });
 });
 
@@ -58,6 +60,30 @@ describe('project tool input validation', () => {
     expect(() => schema.parse({ sql: 'SELECT 1;', table: 'apex_notes' })).toThrow();
     expect(projectToolDefinitions[APEX_DATABASE_QUERY_TOOL].description).toContain('read-only');
     expect(projectToolDefinitions[APEX_DATABASE_SCHEMA_TOOL].description).toContain('Apex-only');
+  });
+
+  it('validates structured clarification question input', () => {
+    const schema = projectToolDefinitions[APEX_QUESTION_TOOL].inputSchema;
+
+    const input = {
+      questions: [
+        {
+          header: 'Auth scope',
+          question: 'Which flow?',
+          options: [{ label: 'Email only', description: 'No password.', recommended: true }, { label: 'Passkey' }],
+          multiple: false,
+        },
+      ],
+    };
+
+    expect(schema.parse(input)).toEqual(input);
+    expect(() => schema.parse({ questions: [] })).toThrow();
+    expect(() =>
+      schema.parse({
+        questions: [{ header: 'Auth scope', question: 'Which flow?', options: [{ label: 'Only option' }] }],
+      }),
+    ).toThrow();
+    expect(projectToolDefinitions[APEX_QUESTION_TOOL].description).toContain('recommended');
   });
 
   it('publishes the numbered edit arguments as required top-level schema fields', async () => {

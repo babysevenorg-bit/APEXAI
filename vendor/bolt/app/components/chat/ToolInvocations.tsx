@@ -5,6 +5,7 @@ import { createHighlighter, type Highlighter } from 'shiki';
 import { Markdown } from './Markdown';
 import { getToolDisplayError, getToolDisplayState } from './toolActivity';
 import { isAgentPlan, isServerAgentTool } from '~/lib/common/agentLoop';
+import { APEX_QUESTION_TOOL } from '~/lib/common/apexQuestion';
 import {
   getToolCallId,
   getToolInput,
@@ -336,6 +337,26 @@ const ToolCallsList = memo(
     const [runningToolCalls, setRunningToolCalls] = useState<Set<string>>(new Set());
     const fullAccess = useToolAccessStore((state) => state.mode === 'full-access');
     const autoApprovedCalls = useRef(new Set<string>());
+
+    /* Clarification questions are self-approving: the dialog is the user interaction. */
+    useEffect(() => {
+      for (const invocation of toolInvocations) {
+        if (!isToolCallPart(invocation) || getToolState(invocation) !== 'input-available') {
+          continue;
+        }
+
+        const toolCallId = getToolCallId(invocation);
+        const toolName = getToolName(invocation);
+
+        if (!toolCallId || toolName !== APEX_QUESTION_TOOL || autoApprovedCalls.current.has(toolCallId)) {
+          continue;
+        }
+
+        autoApprovedCalls.current.add(toolCallId);
+        setRunningToolCalls((current) => new Set(current).add(toolCallId));
+        addToolResult({ tool: toolName, toolCallId, output: TOOL_EXECUTION_APPROVAL.APPROVE });
+      }
+    }, [addToolResult, toolInvocations]);
 
     useEffect(() => {
       if (!fullAccess) {

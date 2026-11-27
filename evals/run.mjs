@@ -139,6 +139,61 @@ function runCheck(check, files) {
         detail: "browser UI covers console, review and storage",
       };
     }
+    case "penguin-signup-form": {
+      const html = exactFile("public/index.html");
+      const app = exactFile("public/app.js");
+      const fields = ["handle", "email", "displayName", "owner"].every((name) =>
+        new RegExp(`name=["']${name}["']`).test(html));
+      return {
+        ok:
+          /id=["']registerForm["']/.test(html) &&
+          fields &&
+          !/type=["']password["']/i.test(html) &&
+          !/name=["']password/i.test(html) &&
+          app.includes("table: 'penguin_users'"),
+        detail: "secret-free signup form posts a penguin_users INSERT through the review API",
+      };
+    }
+    case "penguin-registration-table": {
+      const migration = files.find((file) =>
+        /^db\/migrations\/.*registration\.sql$/i.test(file.path) &&
+        /CREATE TABLE IF NOT EXISTS penguin_users/i.test(file.content));
+      const columns = migration
+        ? ["handle", "email", "display_name", "owner"].every((column) => migration.content.includes(column))
+        : false;
+      return {
+        ok:
+          !!migration &&
+          columns &&
+          /INSERT INTO penguin_users/i.test(migration.content) &&
+          /ON CONFLICT \(handle\) DO NOTHING/i.test(migration.content),
+        detail: "append-only registration migration with an idempotent seed row",
+      };
+    }
+    case "penguin-console-deeplink": {
+      const html = exactFile("public/index.html").replaceAll("&amp;", "&");
+      const app = exactFile("public/app.js");
+      return {
+        ok:
+          html.includes("/_apex/db?view=tables&table=penguin_users") &&
+          app.includes("/_apex/db?view=tables&table=penguin_users&highlight=") &&
+          /highlight=/.test(app),
+        detail: "visible console table link plus a highlighted-row link after apply",
+      };
+    }
+    case "penguin-registered-row-queryable": {
+      const app = exactFile("public/app.js");
+      const html = exactFile("public/index.html");
+      return {
+        ok:
+          app.includes("/rows?table=penguin_users") &&
+          /SELECT id, handle, email, display_name, owner FROM penguin_users[\s\S]{0,120}WHERE id = /.test(app) &&
+          /row\.id/.test(app) &&
+          html.includes('id="registeredUsers"') &&
+          html.includes('id="verifiedRow"'),
+        detail: "applied user id is read back with a read-only query and rendered in the UI",
+      };
+    }
     case "penguin-relations":
       return {
         ok:

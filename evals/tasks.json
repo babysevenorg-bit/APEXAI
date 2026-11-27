@@ -22,13 +22,17 @@
     {
       "id": "penguin-fullstack-001",
       "kind": "fullstack",
-      "prompt": "A full-stack Penguin DB demo with local server, browser UI, real relationships, review-first writes, storage buckets and a serverless-ready handler",
+      "prompt": "A multi-page full-stack Penguin DB demo with local server, navigable browser UI, secret-free registration into penguin_users, review-first writes, a deep link to the DB console, real relationships, storage buckets and a serverless-ready handler",
       "checks": [
         "build",
         "penguin-config",
         "penguin-serverless",
         "penguin-fullstack-server",
         "penguin-browser-ui",
+        "penguin-signup-form",
+        "penguin-registration-table",
+        "penguin-console-deeplink",
+        "penguin-registered-row-queryable",
         "penguin-relations",
         "penguin-review-first",
         "penguin-storage",

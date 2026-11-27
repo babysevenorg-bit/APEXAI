@@ -2,6 +2,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { playAgentAttentionSound } from '~/lib/audio/notificationSounds';
 import { isServerAgentTool } from '~/lib/common/agentLoop';
+import { APEX_QUESTION_TOOL } from '~/lib/common/apexQuestion';
 import {
   getMessageParts,
   getToolCallId,
@@ -34,7 +35,10 @@ export function ToolApprovalTray({
         (getMessageParts(message) ?? [])
           .filter(
             (part) =>
-              isToolCallPart(part) && getToolState(part) === 'input-available' && !isServerAgentTool(getToolName(part)),
+              isToolCallPart(part) &&
+              getToolState(part) === 'input-available' &&
+              !isServerAgentTool(getToolName(part)) &&
+              getToolName(part) !== APEX_QUESTION_TOOL,
           )
           .map((part) => ({ id: getToolCallId(part), name: getToolName(part), input: getToolInput(part) }))
           .filter((tool): tool is { id: string; name: string; input: unknown } => Boolean(tool.id && tool.name)),

@@ -14,6 +14,12 @@ import { API_KEYS_UPDATED_EVENT, type ApiKeysUpdatedDetail } from '~/lib/api/api
 import { removeSecureCookie, setSecureCookie } from '~/lib/api/secure-cookies';
 import { playAgentDoneSound, playAgentAttentionSound } from '~/lib/audio/notificationSounds';
 import { isServerAgentTool } from '~/lib/common/agentLoop';
+import {
+  APEX_QUESTION_TOOL,
+  buildApexQuestionAnswerPrompt,
+  normalizeApexQuestionInput,
+  type ApexQuestionAnswer,
+} from '~/lib/common/apexQuestion';
 import { getChatRequestFiles } from '~/lib/common/chatRequestFiles';
 import {
   APEX_SHELL_WATCH_EVENT,
@@ -61,6 +67,7 @@ import {
   PROJECT_TOOL_NAMES,
   startRestoredProject,
 } from '~/lib/runtime/projectMcp';
+import { clearApexQuestion, pendingApexQuestion, requestApexQuestion } from '~/lib/stores/apexQuestion';
 import { chatStore } from '~/lib/stores/chat';
 import { databaseConnectorStatuses, refreshDatabaseConnectorStatuses } from '~/lib/stores/databaseConnectors';
 import { closeDatabaseViewer, databaseViewerUrl, selectReadyDatabasePreview } from '~/lib/stores/databaseViewer';
@@ -264,6 +271,7 @@ export const ChatImpl = memo(
     });
 
     const { showChat } = useStore(chatStore);
+    const apexQuestion = useStore(pendingApexQuestion);
     const shellWatchAlert = useStore(shellWatchSuggestion);
     const shellWatchAutoContinues = useStore(shellWatchAutoCount);
     const [animationScope, animate] = useAnimate();
@@ -703,6 +711,32 @@ export const ChatImpl = memo(
 
         const abortController = new AbortController();
         projectToolControllersRef.current.set(toolCallId, abortController);
+
+        if (tool === APEX_QUESTION_TOOL) {
+          const questions = normalizeApexQuestionInput(input);
+
+          if (!questions) {
+            addToolOutput({
+              tool,
+              toolCallId,
+              output: { isError: true, error: 'Apex needs 1-4 questions with 2-5 options each.' },
+            });
+            executingProjectCallsRef.current.delete(toolCallId);
+            projectToolControllersRef.current.delete(toolCallId);
+
+            return;
+          }
+
+          /* The tool result is withheld until the user answers the dialog. */
+          requestApexQuestion({
+            toolCallId,
+            chatId: executionContext?.chatId ?? chatId.get(),
+            generation: executionContext?.generation ?? workbenchStore.projectGeneration.get(),
+            questions,
+          });
+
+          return;
+        }
 
         if (tool === APEX_EXPO_DEVICE_QR_TOOL) {
           void startExpoDeviceQr(projectFilesForExpo(workbenchStore.files.get()), { signal: abortController.signal })
@@ -1489,6 +1523,48 @@ export const ChatImpl = memo(
       }
     }, [cancelShellWatchTimer, shellWatchAlert]);
 
+    const submitApexQuestion = useCallback(
+      (answers: ApexQuestionAnswer[]) => {
+        const pending = pendingApexQuestion.get();
+
+        if (!pending) {
+          return;
+        }
+
+        const prompt = buildApexQuestionAnswerPrompt(pending.questions, answers);
+
+        addToolOutput({
+          tool: APEX_QUESTION_TOOL,
+          toolCallId: pending.toolCallId,
+          output: {
+            content: [{ type: 'text', text: prompt }],
+            structuredContent: { answers },
+          },
+        });
+        clearApexQuestion(pending.toolCallId);
+        executingProjectCallsRef.current.delete(pending.toolCallId);
+        projectToolControllersRef.current.delete(pending.toolCallId);
+      },
+      [addToolOutput],
+    );
+
+    const dismissApexQuestion = useCallback(() => {
+      const pending = pendingApexQuestion.get();
+
+      if (!pending) {
+        return;
+      }
+
+      addToolOutput({
+        tool: APEX_QUESTION_TOOL,
+        toolCallId: pending.toolCallId,
+        output: { isError: true, error: 'The user dismissed the clarification questions.' },
+      });
+      clearApexQuestion(pending.toolCallId);
+      executingProjectCallsRef.current.delete(pending.toolCallId);
+      projectToolControllersRef.current.delete(pending.toolCallId);
+    }, [addToolOutput]);
+
     /*
      * v5 removed the Attachment type and the experimental_attachments option.
      * Uploaded files now travel as `file` parts on the message itself, with a
@@ -1817,6 +1893,9 @@ export const ChatImpl = memo(
         }
         onShellWatchContinue={() => shellWatchAlert && sendShellWatchPrompt(shellWatchAlert, false)}
         onShellWatchDismiss={dismissShellWatch}
+        apexQuestion={apexQuestion}
+        onApexQuestionSubmit={submitApexQuestion}
+        onApexQuestionDismiss={dismissApexQuestion}
         deployAlert={deployAlert}
         _clearDeployAlert={() => workbenchStore.clearDeployAlert()}
         llmErrorAlert={llmErrorAlert}

@@ -38,6 +38,7 @@ export function withDevelopmentCommentaryWorkstyle(systemPrompt: string): string
   While you work, provide frequent short progress updates in plain English Markdown.
 
   Rules:
+  - When the request is ambiguous and the answer would change what you build, call apex_ask_question with 1-4 short questions. Give 2-5 concrete options, mark your preferred option as recommended, and keep a sensible free-form answer available. Apex pre-selects the recommendation in a popup and returns the user's answers to you as the tool result. Do not ask when sensible defaults are enough or when the user has already answered.
   - Before each major step, write 1-2 sentences describing what you are about to do and why.
   - After each tool/action result, write 1 sentence summarizing what changed and what you will do next.
   - Keep updates short and concrete. Avoid long essays and avoid technical jargon unless the user asks for it.
@@ -54,6 +55,7 @@ export function withDevelopmentCommentaryWorkstyle(systemPrompt: string): string
   - When no cloud database is connected and the app needs persistence, call apex_enable_local_database (no arguments) before writing persistence code or installing dependencies. Apex writes the Penguin DB local PGlite kit with penguin.config.json and a serverless handler; keep existing db/migrations and db/seed.sql files, add new numbered migrations for schema, and use src/apexDb.ts as the client. Follow the tool's install, poll, run, poll steps exactly; never invent credentials.
   - Port 5544 belongs to the database sidecar and port 5173 belongs to the app dev server; they are intentionally separate and are never a port conflict.
   - After "npm run apex:db" is running and its port 5544 preview is ready, call apex_open_database_viewer (no arguments) to open the real Penguin DB console in a native Apex tab. Poll that database process at most 10 times for readiness; if it never becomes ready, report the exact last output and do not claim the database works. Then call apex_database_schema (no arguments) to learn the real tables, columns, keys and relationships, and apex_database_query with one read-only SELECT to check real data before writing dependent code. If either database tool fails, report the exact error once and continue without claiming verified data. Do not generate a separate SQL console UI; the Penguin console at /_apex/db is the app-owned console.
+  - When demonstrating Penguin with a full-stack app, show the real DB UI at /_apex/db in a navigable Apex tab and include a signup form that writes a reviewed row to penguin_users. After applying it, open /_apex/db?view=tables&table=penguin_users and verify the stored row with apex_database_query; never mock the data.
   - Keep runtime load lightweight in WebContainer:
     - Avoid \`npm run build\` unless the user explicitly asks for a production build.
     - Only run install commands when dependencies changed or when \`node_modules\` is missing.

@@ -43,6 +43,7 @@ describe('localDatabaseKit', () => {
     const serverless = first.writes.find((write) => write.path.endsWith('server/penguin-serverless.mjs'))!.content;
     const migration = first.writes.find((write) => write.path.endsWith(APEX_DATABASE_MIGRATION))!.content;
     const client = first.writes.find((write) => write.path.endsWith('src/apexDb.ts'))!.content;
+    const seed = first.writes.find((write) => write.path.endsWith(APEX_DATABASE_SEED))!.content;
     const packageJson = JSON.parse(first.writes.at(-1)!.content);
 
     expect(server).toContain("from '@electric-sql/pglite'");
@@ -60,6 +61,7 @@ describe('localDatabaseKit', () => {
     expect(server).toContain('/api/penguin/objects');
     expect(server).toContain('export async function penguinHandler');
     expect(serverless).toContain("from './apex-db.mjs'");
+    expect(migration).toContain('CREATE TABLE IF NOT EXISTS penguin_users');
     expect(migration).toContain('CREATE TABLE IF NOT EXISTS penguin_buckets');
     expect(migration).toContain('CREATE TABLE IF NOT EXISTS penguin_objects');
     expect(server).toContain('requiresConfirmation');
@@ -69,6 +71,9 @@ describe('localDatabaseKit', () => {
     expect(client).toContain('export async function apexDbMutate');
     expect(client).toContain('export async function apexPenguinConfig');
     expect(client).toContain('export async function apexPenguinUpload');
+    expect(client).toContain('export function apexPenguinRegisterRequest');
+    expect(client).toContain('export function apexPenguinRegisterApply');
+    expect(seed).toContain('INSERT INTO penguin_users');
 
     const config = JSON.parse(first.writes.find((write) => write.path.endsWith('penguin.config.json'))!.content);
 
@@ -187,17 +192,24 @@ describe('localDatabaseKit', () => {
     expect(server).toContain('list.length > 50');
   });
 
-  it('exposes the full console surface without faking deferred areas', () => {
+  it('exposes navigable console pages and a real review-first registration flow', () => {
     const server = planLocalDatabaseKit({}).writes.find((write) => write.path.endsWith('server/apex-db.mjs'))!.content;
 
     expect(server).toContain('id="consoleNav"');
+    expect(server).toContain('data-view="overview"');
+    expect(server).toContain('id="overviewPanel"');
     expect(server).toContain('id="erdPanel"');
     expect(server).toContain('id="rowsPanel"');
     expect(server).toContain('id="sqlPanel"');
     expect(server).toContain('id="authPanel"');
+    expect(server).toContain('id="registerForm"');
     expect(server).toContain('id="storagePanel"');
     expect(server).toContain('id="functionsPanel"');
     expect(server).toContain('id="settingsPanel"');
+    expect(server).toContain('function renderView');
+    expect(server).toContain("url.searchParams.set('view', view)");
+    expect(server).toContain("table: 'penguin_users'");
+    expect(server).toContain('Connectable');
     expect(server).toContain('Implementation is deferred');
   });
 

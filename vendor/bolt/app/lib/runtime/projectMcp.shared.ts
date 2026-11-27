@@ -1,4 +1,13 @@
 import { z } from 'zod';
+import {
+  APEX_QUESTION_TOOL,
+  MAX_QUESTION_COUNT,
+  MAX_QUESTION_HEADER_LENGTH,
+  MAX_QUESTION_OPTION_DESCRIPTION_LENGTH,
+  MAX_QUESTION_OPTION_LABEL_LENGTH,
+  MAX_QUESTION_OPTIONS,
+  MAX_QUESTION_PROMPT_LENGTH,
+} from '~/lib/common/apexQuestion';
 import { APEX_SHELL_WATCH_TOOL } from '~/lib/common/shellWatch';
 
 export const MAX_LIST_RESULTS = 500;
@@ -7,6 +16,7 @@ export const APEX_ENABLE_LOCAL_DATABASE_TOOL = 'apex_enable_local_database';
 export const APEX_OPEN_DATABASE_VIEWER_TOOL = 'apex_open_database_viewer';
 export const APEX_DATABASE_SCHEMA_TOOL = 'apex_database_schema';
 export const APEX_DATABASE_QUERY_TOOL = 'apex_database_query';
+export { APEX_QUESTION_TOOL } from '~/lib/common/apexQuestion';
 export { APEX_SHELL_WATCH_TOOL } from '~/lib/common/shellWatch';
 
 const projectPath = z.string().min(1).describe('Path relative to the active project root.');
@@ -150,6 +160,32 @@ export const projectToolDefinitions = {
     description:
       'Apex-only: run the current Expo project on the host machine, detect its real LAN exp:// URL, and open the scannable Expo Go QR popup. Call this after the native Expo files are written when the user wants to scan on a phone. Takes no arguments; Apex reads the current project files.',
     inputSchema: z.strictObject({}),
+  },
+  [APEX_QUESTION_TOOL]: {
+    description:
+      'Apex-only: pause the build and ask the user up to 4 structured clarifying questions. Each question needs 2-5 short options; mark the preferred option as recommended. A free-form answer is always available. Use this when the answer changes what you build; the user’s answers come back as a new chat message. Do not ask when sensible defaults are enough.',
+    inputSchema: z.strictObject({
+      questions: z
+        .array(
+          z.strictObject({
+            header: z.string().trim().min(1).max(MAX_QUESTION_HEADER_LENGTH).describe('Very short label.'),
+            question: z.string().trim().min(1).max(MAX_QUESTION_PROMPT_LENGTH).describe('The clarification prompt.'),
+            options: z
+              .array(
+                z.strictObject({
+                  label: z.string().trim().min(1).max(MAX_QUESTION_OPTION_LABEL_LENGTH),
+                  description: z.string().trim().max(MAX_QUESTION_OPTION_DESCRIPTION_LENGTH).optional(),
+                  recommended: z.boolean().optional(),
+                }),
+              )
+              .min(2)
+              .max(MAX_QUESTION_OPTIONS),
+            multiple: z.boolean().describe('Allow more than one option. Defaults to false.').optional(),
+          }),
+        )
+        .min(1)
+        .max(MAX_QUESTION_COUNT),
+    }),
   },
   [APEX_SHELL_WATCH_TOOL]: {
     description:

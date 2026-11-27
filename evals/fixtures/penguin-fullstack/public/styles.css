@@ -20,25 +20,77 @@
 }
 
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 body { margin: 0; background: var(--bg); color: var(--ink); }
-.hero, main { max-width: 1080px; margin: 0 auto; padding: 24px; }
-.hero { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; }
+
+.app-shell { display: grid; grid-template-columns: 250px minmax(0, 1fr); min-height: 100vh; }
+.sidebar {
+  position: sticky;
+  top: 0;
+  align-self: start;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 24px 18px;
+  border-right: 1px solid var(--line);
+  background: var(--panel);
+}
+.brand strong { font-size: 18px; }
+.page-nav { display: grid; gap: 6px; }
+.page-nav a {
+  display: block;
+  padding: 9px 12px;
+  border-radius: 8px;
+  color: var(--ink);
+  text-decoration: none;
+  font-size: 14px;
+}
+.page-nav a:hover { background: var(--bg); }
+.page-nav a.active { background: var(--accent); color: #fff; }
+.console-link {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 13px;
+  text-decoration: none;
+}
+.sidebar-note { color: var(--muted); font-size: 12px; line-height: 1.5; margin: auto 0 0; }
+.content { width: 100%; max-width: 1080px; margin: 0 auto; padding: 24px; }
+
 .eyebrow { color: var(--accent); font-size: 12px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; margin: 0 0 4px; }
+.hero { margin-bottom: 20px; }
 h1 { font-size: 32px; margin: 0 0 8px; }
 h2 { font-size: 18px; margin: 0 0 12px; }
+h3 { font-size: 15px; margin: 0 0 8px; }
 .lede, .muted { color: var(--muted); }
 .lede { max-width: 680px; margin: 0; line-height: 1.5; }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px; margin-bottom: 16px; }
+.card-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; }
+.console-link-inline { font-size: 13px; }
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
 .button, button { border: 1px solid var(--accent); border-radius: 8px; background: var(--accent); color: white; padding: 8px 12px; cursor: pointer; text-decoration: none; font: inherit; }
-button.secondary { background: transparent; color: var(--ink); border-color: var(--line); }
+.button.secondary, button.secondary { background: transparent; color: var(--ink); border-color: var(--line); }
 label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
 input, textarea, select { width: 100%; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--ink); padding: 8px; font: inherit; }
 .stack { display: grid; gap: 10px; margin-top: 14px; }
 .inline-form { display: flex; gap: 8px; margin: 12px 0; }
-.row-buttons { display: flex; gap: 8px; }
+.row-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.registration-form { max-width: 520px; }
+.result { margin-top: 16px; padding: 12px; border: 1px solid var(--accent); border-radius: 10px; }
+.result-copy { margin: 0 0 6px; }
+.verified { margin-top: 16px; }
+.review { border-style: dashed; border-color: var(--accent); }
 table { width: 100%; border-collapse: collapse; font-size: 13px; margin: 10px 0; }
 th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
 pre { overflow-x: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 12px; font-size: 12px; }
-.status { color: #c02626; white-space: pre-wrap; }
+.status { position: fixed; right: 16px; bottom: 16px; max-width: min(480px, calc(100vw - 32px)); background: var(--panel); border: 1px solid #c02626; border-radius: 10px; padding: 12px; color: #c02626; white-space: pre-wrap; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12); }
 a { color: var(--accent); }
+
+@media (max-width: 820px) {
+  .app-shell { grid-template-columns: minmax(0, 1fr); }
+  .sidebar { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--line); padding: 16px; }
+  .page-nav { display: flex; flex-wrap: wrap; }
+  .sidebar-note { margin: 0; }
+  .content { padding: 16px; }
+}

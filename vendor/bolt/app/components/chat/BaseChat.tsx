@@ -4,6 +4,7 @@ import type { UIMessage } from 'ai';
 import React, { lazy, Suspense, type RefCallback, useEffect, useState } from 'react';
 import { ClientOnly } from 'remix-utils/client-only';
 import { getApiKeysFromCookies } from './APIKeyManager';
+import { ApexQuestionDialog } from './ApexQuestionDialog';
 import styles from './BaseChat.module.scss';
 import ChatAlert from './ChatAlert';
 import { ChatBox } from './ChatBox';
@@ -35,9 +36,11 @@ import { removeSecureCookie, setSecureCookie } from '~/lib/api/secure-cookies';
 const LazyWorkbench = lazy(() =>
   import('~/components/workbench/Workbench.client').then((m) => ({ default: m.Workbench })),
 );
+import type { ApexQuestionAnswer } from '~/lib/common/apexQuestion';
 import { StickToBottom, useStickToBottomContext } from '~/lib/hooks';
 import { usePenguinDatabase } from '~/lib/hooks/usePenguinDatabase';
 import type { ModelInfo } from '~/lib/modules/llm/types';
+import type { PendingApexQuestion } from '~/lib/stores/apexQuestion';
 import { expoUrlAtom } from '~/lib/stores/qrCodeStore';
 import type { ShellWatchSuggestion } from '~/lib/stores/shellWatch';
 import { workbenchStore } from '~/lib/stores/workbench';
@@ -87,6 +90,9 @@ interface BaseChatProps {
   shellWatchAutoContinueSeconds?: number | null;
   onShellWatchContinue?: () => void;
   onShellWatchDismiss?: () => void;
+  apexQuestion?: PendingApexQuestion | null;
+  onApexQuestionSubmit?: (answers: ApexQuestionAnswer[]) => void;
+  onApexQuestionDismiss?: () => void;
   deployAlert?: DeployAlert;
   _clearDeployAlert?: () => void;
   llmErrorAlert?: LlmErrorAlertType;
@@ -141,6 +147,9 @@ export const BaseChat = React.forwardRef<HTMLDivElement, BaseChatProps>(
       shellWatchAutoContinueSeconds = null,
       onShellWatchContinue,
       onShellWatchDismiss,
+      apexQuestion,
+      onApexQuestionSubmit,
+      onApexQuestionDismiss,
       deployAlert,
       _clearDeployAlert,
       llmErrorAlert,
@@ -603,6 +612,11 @@ export const BaseChat = React.forwardRef<HTMLDivElement, BaseChatProps>(
                   setSelectedElement={setSelectedElement}
                 />
                 <DatabaseViewerModal />
+                <ApexQuestionDialog
+                  request={apexQuestion ?? null}
+                  onSubmit={(answers) => onApexQuestionSubmit?.(answers)}
+                  onDismiss={() => onApexQuestionDismiss?.()}
+                />
               </div>
             </StickToBottom>
             <div className="flex flex-col justify-center">

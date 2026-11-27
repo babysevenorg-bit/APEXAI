@@ -452,6 +452,8 @@ const VIEWER_HTML = \`<!doctype html>
   body.dark th, body.dark td { border-color: #34343f; }
   code { background: #eeeafa; border-radius: 4px; padding: 2px 5px; }
   .error { color: #c02626; }
+  .muted { color: #6b6b80; font-size: 12px; }
+  body.dark .muted { color: #b9b9c9; }
   .toolbar { margin: 10px 0; }
   .erd { position: relative; min-height: 120px; overflow-x: auto; }
   .erd-canvas { position: relative; }
@@ -466,72 +468,115 @@ const VIEWER_HTML = \`<!doctype html>
   .badge.fk { background: #bfdbfe; color: #1e3a8a; }
   .review { margin-top: 12px; padding: 12px; border: 1px dashed #6d28d9; border-radius: 8px; }
   pre { white-space: pre-wrap; font-size: 12px; }
-  nav { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 16px; }
+  nav { display: flex; flex-direction: column; gap: 4px; }
+  [hidden] { display: none !important; }
+  .console-layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 20px; align-items: start; }
+  .console-sidebar { position: sticky; top: 24px; padding: 16px; border: 1px solid #e4e4ec; border-radius: 12px; background: #fff; }
+  body.dark .console-sidebar { background: #1e1e29; border-color: #34343f; }
+  .console-sidebar h1 { font-size: 18px; }
+  .console-sidebar p { font-size: 12px; margin: 6px 0 14px; }
+  .console-sidebar button { width: 100%; text-align: left; margin: 0; }
+  .console-sidebar .sidebar-note { margin: 14px 0 0; font-size: 11px; }
+  .console-main { min-width: 0; }
+  .page { margin-top: 0; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+  .card { border: 1px solid #e4e4ec; border-radius: 8px; padding: 12px; }
+  body.dark .card { border-color: #34343f; }
+  .card strong { display: block; font-size: 12px; color: #6b6b80; }
+  body.dark .card strong { color: #b9b9c9; }
+  .card span { display: block; margin-top: 4px; font-size: 18px; font-weight: 600; }
+  .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
+  .form-grid label { display: block; font-size: 12px; }
+  .form-grid input { margin-top: 4px; }
+  .highlight input { background: #ede9fe; }
+  body.dark .highlight input { background: #3b2f5c; }
   .deferred { opacity: 0.75; border-style: dashed; }
 </style>
 </head>
 <body>
-<h1>Penguin DB console</h1>
-<p id="penguinSummary">Apex-managed PGlite tables, relationships, rows and storage. Queries are read-only; row changes need explicit review.</p>
-<nav id="consoleNav">
-  <button data-target="erdPanel">Relationships</button>
-  <button data-target="rowsPanel">Table editor</button>
-  <button data-target="sqlPanel">SQL editor</button>
-  <button data-target="authPanel">Auth</button>
-  <button data-target="storagePanel">Penguin Storage</button>
-  <button data-target="functionsPanel">Functions</button>
-  <button data-target="settingsPanel">Settings &amp; backups</button>
-</nav>
-<div class="panel" id="erdPanel">
-  <strong>Tables &amp; relationships</strong>
-  <div id="erd" class="erd"></div>
-</div>
-<div class="panel" id="rowsPanel">
-  <strong>Rows</strong>
-  <div id="tables" class="toolbar"></div>
-  <div class="toolbar">
-    <button id="addRow">Add row</button>
-    <button id="saveRows">Save reviewed changes</button>
-    <button id="discardRows">Discard edits</button>
-    <button id="deleteRow">Delete selected row</button>
-  </div>
-  <div id="rows"></div>
-  <div id="review" class="review" hidden></div>
-</div>
-<div class="panel" id="sqlPanel">
-  <strong>Read-only query</strong>
-  <textarea id="sql" spellcheck="false">SELECT * FROM apex_migrations;</textarea>
-  <div class="toolbar"><button id="run">Run query</button> <button id="dump">Download SQL dump</button></div>
-  <pre id="queryResult"></pre>
-</div>
-<div class="panel deferred" id="authPanel">
-  <strong>Auth / users</strong>
-  <p>Recognised Apex console area. Implementation is deferred; Apex does not invent users or credentials.</p>
-</div>
-<div class="panel" id="storagePanel">
-  <strong>Penguin Storage</strong>
-  <p>Local buckets and files are real. Files live under <code>.apex-db/storage</code>; bucket metadata lives in <code>penguin_buckets</code>.</p>
-  <div class="toolbar">
-    <input id="bucketName" aria-label="New bucket name" placeholder="new-bucket" style="max-width:180px">
-    <button id="createBucket">Create private bucket</button>
-  </div>
-  <div class="toolbar">
-    <input id="objectBucket" aria-label="Bucket" placeholder="uploads" style="max-width:140px">
-    <input id="objectName" aria-label="Object name" placeholder="notes/hello.txt" style="max-width:220px">
-    <input id="objectText" aria-label="Object text" placeholder="File contents" style="max-width:260px">
-    <button id="uploadObject">Save file</button>
-  </div>
-  <div id="buckets"></div>
-  <div id="objects"></div>
-</div>
-<div class="panel deferred" id="functionsPanel">
-  <strong>SMTP &amp; functions</strong>
-  <p>Recognised Apex console area. Implementation is deferred; Apex does not invent endpoints or mail settings.</p>
-</div>
-<div class="panel" id="settingsPanel">
-  <strong>Settings &amp; backups</strong>
-  <p>Schema and seed files live in <code>db/migrations</code> and <code>db/seed.sql</code>. Runtime data lives in <code>.apex-db/pgdata</code>.</p>
-  <div class="toolbar"><button id="dumpSettings">Download SQL dump</button></div>
+<div class="console-layout">
+  <aside class="console-sidebar">
+    <h1>Penguin DB</h1>
+    <p id="penguinSummary">Apex-managed PGlite tables, relationships, rows and storage.</p>
+    <nav id="consoleNav" aria-label="Penguin DB pages">
+      <button type="button" data-view="overview" class="active">Overview</button>
+      <button type="button" data-view="relationships">Relationships</button>
+      <button type="button" data-view="tables">Table editor</button>
+      <button type="button" data-view="sql">SQL editor</button>
+      <button type="button" data-view="auth">Register / users</button>
+      <button type="button" data-view="storage">Penguin Storage</button>
+      <button type="button" data-view="functions">Functions</button>
+      <button type="button" data-view="settings">Settings &amp; backups</button>
+    </nav>
+    <p class="sidebar-note">Queries stay read-only. Every row change needs your explicit review.</p>
+  </aside>
+  <main class="console-main">
+    <section class="panel page" id="overviewPanel" data-view="overview">
+      <strong>Overview</strong>
+      <p>This console reads the live PGlite sidecar. Use the page menu to inspect relationships, edit rows, run read-only SQL, register a demo user, manage buckets or download a backup.</p>
+      <div id="overviewCards" class="cards"></div>
+    </section>
+    <section class="panel page" id="erdPanel" data-view="relationships" hidden>
+      <strong>Tables &amp; relationships</strong>
+      <div id="erd" class="erd"></div>
+    </section>
+    <section class="panel page" id="rowsPanel" data-view="tables" hidden>
+      <strong>Rows</strong>
+      <div id="tables" class="toolbar"></div>
+      <div class="toolbar">
+        <button id="addRow">Add row</button>
+        <button id="saveRows">Save reviewed changes</button>
+        <button id="discardRows">Discard edits</button>
+        <button id="deleteRow">Delete selected row</button>
+      </div>
+      <div id="rows"></div>
+    </section>
+    <section class="panel page" id="sqlPanel" data-view="sql" hidden>
+      <strong>Read-only query</strong>
+      <textarea id="sql" spellcheck="false">SELECT * FROM apex_migrations;</textarea>
+      <div class="toolbar"><button id="run">Run query</button> <button id="dump">Download SQL dump</button></div>
+      <pre id="queryResult"></pre>
+    </section>
+    <section class="panel page" id="authPanel" data-view="auth" hidden>
+      <strong>Register a demo user</strong>
+      <p>Registration writes a real row to <code>penguin_users</code> through the review-first mutation API. Apex stores profile fields only — no passwords or secrets.</p>
+      <form id="registerForm" class="form-grid">
+        <label>Handle <input id="registerHandle" required pattern="[a-z0-9_-]{2,32}" placeholder="new-learner"></label>
+        <label>Email <input id="registerEmail" required type="email" placeholder="learner@example.com"></label>
+        <label>Display name <input id="registerDisplayName" required placeholder="New Learner"></label>
+        <label>Owner <input id="registerOwner" value="local"></label>
+        <button type="submit">Create user (review first)</button>
+      </form>
+      <p id="registerStatus" class="muted"></p>
+      <a id="seeRegisteredUser" href="?view=tables&amp;table=penguin_users" hidden>See this row in Table editor →</a>
+    </section>
+    <section class="panel page" id="storagePanel" data-view="storage" hidden>
+      <strong>Penguin Storage</strong>
+      <p>Local buckets and files are real. Files live under <code>.apex-db/storage</code>; bucket metadata lives in <code>penguin_buckets</code>.</p>
+      <div class="toolbar">
+        <input id="bucketName" aria-label="New bucket name" placeholder="new-bucket" style="max-width:180px">
+        <button id="createBucket">Create private bucket</button>
+      </div>
+      <div class="toolbar">
+        <input id="objectBucket" aria-label="Bucket" placeholder="uploads" style="max-width:140px">
+        <input id="objectName" aria-label="Object name" placeholder="notes/hello.txt" style="max-width:220px">
+        <input id="objectText" aria-label="Object text" placeholder="File contents" style="max-width:260px">
+        <button id="uploadObject">Save file</button>
+      </div>
+      <div id="buckets"></div>
+      <div id="objects"></div>
+    </section>
+    <section class="panel page deferred" id="functionsPanel" data-view="functions" hidden>
+      <strong>SMTP &amp; functions</strong>
+      <p>Connectable: Apex recognises this console area. Implementation is deferred until an SMTP or functions provider is configured; no endpoints or mail settings are invented.</p>
+    </section>
+    <section class="panel page" id="settingsPanel" data-view="settings" hidden>
+      <strong>Settings &amp; backups</strong>
+      <p>Schema and seed files live in <code>db/migrations</code> and <code>db/seed.sql</code>. Runtime data lives in <code>.apex-db/pgdata</code>.</p>
+      <div class="toolbar"><button id="dumpSettings">Download SQL dump</button></div>
+    </section>
+    <div id="review" class="review" hidden></div>
+  </main>
 </div>
 <script>
 (function () {
@@ -543,12 +588,36 @@ const VIEWER_HTML = \`<!doctype html>
   var selected = null;
   var schema = [];
 
-  document.querySelectorAll('#consoleNav button[data-target]').forEach(function (button) {
-    button.onclick = function () {
-      var target = document.getElementById(button.dataset.target);
-      if (target) { target.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
-    };
+  var PAGE_VIEWS = ['overview', 'relationships', 'tables', 'sql', 'auth', 'storage', 'functions', 'settings'];
+
+  function currentView() {
+    var view = new URLSearchParams(window.location.search).get('view') || window.location.hash.replace(/^#\\//, '');
+    return PAGE_VIEWS.indexOf(view) >= 0 ? view : 'overview';
+  }
+
+  function renderView(view) {
+    document.querySelectorAll('.page').forEach(function (page) {
+      page.hidden = page.dataset.view !== view;
+    });
+    document.querySelectorAll('#consoleNav button[data-view]').forEach(function (button) {
+      button.className = button.dataset.view === view ? 'active' : '';
+      button.setAttribute('aria-current', button.dataset.view === view ? 'page' : 'false');
+    });
+  }
+
+  function goToView(view, table) {
+    var url = new URL(window.location.href);
+    url.searchParams.set('view', view);
+    if (table) { url.searchParams.set('table', table); }
+    window.history.replaceState(null, '', url.pathname + url.search + url.hash);
+    renderView(view);
+  }
+
+  document.querySelectorAll('#consoleNav button[data-view]').forEach(function (button) {
+    button.onclick = function () { goToView(button.dataset.view); };
   });
+
+  window.addEventListener('popstate', function () { renderView(currentView()); });
 
   function showError(target, error) {
     target.textContent = error;
@@ -766,6 +835,15 @@ const VIEWER_HTML = \`<!doctype html>
       grid.appendChild(tr);
     });
     rows.appendChild(grid);
+
+    var highlight = new URLSearchParams(window.location.search).get('highlight');
+    if (highlight) {
+      body.rows.forEach(function (record, rowIndex) {
+        if (String(record.id) === highlight && grid.rows[rowIndex + 1]) {
+          grid.rows[rowIndex + 1].className = 'highlight';
+        }
+      });
+    }
   }
 
   async function loadRows() {
@@ -778,7 +856,7 @@ const VIEWER_HTML = \`<!doctype html>
     }
   }
 
-  function showReview(request, envelope, resolve) {
+  function showReview(request, envelope, resolve, onApplied) {
     review.hidden = false;
     review.className = 'review';
     review.textContent = '';
@@ -815,7 +893,9 @@ const VIEWER_HTML = \`<!doctype html>
         review.textContent = 'Applied ' + body.operationCount + ' change(s). Fingerprint ' + body.fingerprint + '.';
         void loadRows();
         void loadSchema();
-        resolve(true);
+        void loadOverview();
+        resolve({ applied: true, result: body });
+        if (onApplied) { onApplied(body); }
       } catch (error) {
         showError(review, String(error));
       }
@@ -825,26 +905,28 @@ const VIEWER_HTML = \`<!doctype html>
     cancel.textContent = 'Cancel review';
     cancel.onclick = function () {
       review.hidden = true;
-      resolve(false);
+      resolve({ applied: false });
     };
     review.appendChild(cancel);
   }
 
-  function requestMutation(payload) {
+  function requestMutation(payload, onApplied) {
     return new Promise(function (resolve) {
       postJson('/_apex/db/api/mutate', payload)
         .then(function (body) {
           if (body.requiresConfirmation) {
-            showReview(payload, body, resolve);
+            showReview(payload, body, resolve, onApplied);
             return;
           }
           void loadRows();
           void loadSchema();
-          resolve(true);
+          void loadOverview();
+          resolve({ applied: true, result: body });
+          if (onApplied) { onApplied(body); }
         })
         .catch(function (error) {
           showError(review, String(error));
-          resolve(false);
+          resolve({ applied: false });
         });
     });
   }
@@ -939,6 +1021,35 @@ const VIEWER_HTML = \`<!doctype html>
     }
   }
 
+  function addOverviewCard(label, value) {
+    var card = document.createElement('div');
+    card.className = 'card';
+    var strong = document.createElement('strong');
+    strong.textContent = label;
+    var span = document.createElement('span');
+    span.textContent = value;
+    card.appendChild(strong);
+    card.appendChild(span);
+    document.getElementById('overviewCards').appendChild(card);
+  }
+
+  async function loadOverview() {
+    var target = document.getElementById('overviewCards');
+    target.textContent = '';
+
+    try {
+      var tables = await getJson('/_apex/db/api/tables');
+      var config = await getJson('/_apex/db/api/penguin/config');
+      var users = await postJson('/_apex/db/api/query', { sql: 'SELECT COUNT(*)::int AS count FROM penguin_users' });
+      addOverviewCard('Tables', String(tables.tables.length));
+      addOverviewCard('Mode', config.mode);
+      addOverviewCard('Registered users', String(users.rows.length ? users.rows[0].count : 0));
+      addOverviewCard('Buckets', String(config.buckets.length));
+    } catch (error) {
+      showError(target, String(error));
+    }
+  }
+
   function renderBuckets(buckets) {
     var target = document.getElementById('buckets');
     target.textContent = '';
@@ -1028,9 +1139,52 @@ const VIEWER_HTML = \`<!doctype html>
 
   document.getElementById('objectBucket').onchange = function () { void loadPenguinStorage(); };
 
+  function openRegisteredUser(result) {
+    var status = document.getElementById('registerStatus');
+    var link = document.getElementById('seeRegisteredUser');
+    var row = result && result.rows && result.rows[0];
+    status.className = '';
+    status.textContent = 'User registered. The row is now in penguin_users.';
+    link.hidden = false;
+
+    var url = new URL(window.location.href);
+    url.searchParams.set('view', 'tables');
+    url.searchParams.set('table', 'penguin_users');
+    if (row && row.id !== undefined) { url.searchParams.set('highlight', String(row.id)); }
+    link.href = url.pathname + url.search;
+  }
+
+  document.getElementById('registerForm').addEventListener('submit', function (event) {
+    event.preventDefault();
+    var status = document.getElementById('registerStatus');
+    status.className = '';
+    status.textContent = 'Preparing the reviewed insert…';
+
+    var values = {
+      handle: document.getElementById('registerHandle').value.trim().toLowerCase(),
+      email: document.getElementById('registerEmail').value.trim(),
+      display_name: document.getElementById('registerDisplayName').value.trim(),
+      owner: document.getElementById('registerOwner').value.trim() || 'local'
+    };
+
+    void requestMutation({ operation: 'INSERT', table: 'penguin_users', values: values }, openRegisteredUser)
+      .then(function (outcome) {
+        if (outcome.applied) {
+          document.getElementById('registerForm').reset();
+        } else {
+          status.textContent = 'Registration was not applied. Review was cancelled.';
+        }
+      });
+  });
+
+  renderView(currentView());
+  var requestedTable = new URLSearchParams(window.location.search).get('table');
+  if (requestedTable) { selected = requestedTable; }
+
   void loadSchema();
   void loadPenguinSummary();
   void loadPenguinStorage();
+  void loadOverview();
 })();
 </script>
 </body>
@@ -1475,6 +1629,41 @@ export function apexPenguinDownloadUrl(bucket: string, name: string) {
   const query = new URLSearchParams({ bucket, name });
   return endpoint('/api/penguin/objects/download?' + query.toString());
 }
+
+export interface PenguinRegistration {
+  handle: string;
+  email: string;
+  displayName: string;
+  owner?: string;
+}
+
+function registrationValues(registration: PenguinRegistration) {
+  return {
+    handle: registration.handle.trim().toLowerCase(),
+    email: registration.email.trim(),
+    display_name: registration.displayName.trim(),
+    owner: registration.owner?.trim() || 'local'
+  };
+}
+
+/** First half of a review-first signup: returns the exact SQL for the user to approve. */
+export function apexPenguinRegisterRequest(registration: PenguinRegistration) {
+  return apexDbMutate({ operation: 'INSERT', table: 'penguin_users', values: registrationValues(registration) });
+}
+
+/** Applies a reviewed signup only with the envelope's exact fingerprint and confirmation. */
+export function apexPenguinRegisterApply(
+  registration: PenguinRegistration,
+  envelope: { fingerprint: string; confirmation: string },
+) {
+  return apexDbMutate({
+    operation: 'INSERT',
+    table: 'penguin_users',
+    values: registrationValues(registration),
+    fingerprint: envelope.fingerprint,
+    confirmation: envelope.confirmation,
+  });
+}
 `;
 
 const APEX_DB_MIGRATION_SQL = `-- Penguin DB starter schema.
@@ -1484,6 +1673,15 @@ CREATE TABLE IF NOT EXISTS apex_notes (
   id SERIAL PRIMARY KEY,
   title TEXT NOT NULL UNIQUE,
   body TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS penguin_users (
+  id SERIAL PRIMARY KEY,
+  handle TEXT NOT NULL UNIQUE,
+  email TEXT NOT NULL UNIQUE,
+  display_name TEXT NOT NULL,
+  owner TEXT NOT NULL DEFAULT 'local',
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
@@ -1509,6 +1707,10 @@ const APEX_DB_SEED_SQL = `-- Penguin DB sample data. Safe to rerun; the sidecar 
 INSERT INTO apex_notes (title, body) VALUES
   ('Welcome to Penguin DB', 'This row came from db/seed.sql in your local PGlite database.')
 ON CONFLICT (title) DO NOTHING;
+
+INSERT INTO penguin_users (handle, email, display_name, owner) VALUES
+  ('penguin', 'penguin@apex.local', 'Penguin Demo', 'local')
+ON CONFLICT (handle) DO NOTHING;
 `;
 
 const APEX_DB_README = `# Penguin DB
@@ -1518,7 +1720,7 @@ Apex provisioned Penguin DB: a deterministic local-first PGlite (Postgres-compat
 ## Commands
 
 - \`${APEX_DATABASE_SCRIPT}\` — start the local server sidecar on port ${APEX_DATABASE_PORT}.
-- Open the Penguin DB console from the chat toolbar, Settings → Penguin DB, or visit \`${APEX_DATABASE_VIEWER_PATH}\` on the database preview.
+- Open the Penguin DB console from the chat toolbar, Settings → Penguin DB, or visit \`${APEX_DATABASE_VIEWER_PATH}\` on the database preview. The console is split into navigable pages (Overview, Relationships, Table editor, SQL editor, Register/users, Storage, Functions and Settings) and supports deep links such as \`${APEX_DATABASE_VIEWER_PATH}?view=tables&table=penguin_users\`.
 - \`GET ${APEX_DATABASE_VIEWER_PATH}/api/health\` confirms the sidecar is ready and reports the configured Penguin name and mode.
 - \`GET ${APEX_DATABASE_VIEWER_PATH}/api/schema\` returns tables, columns, keys and relationships for Penguin and the generated app.
 - \`GET ${APEX_DATABASE_VIEWER_PATH}/api/penguin/config\` returns the secret-free setup config.
@@ -1528,8 +1730,8 @@ Apex provisioned Penguin DB: a deterministic local-first PGlite (Postgres-compat
 - \`penguin.config.json\` — secret-free setup: name, server/serverless mode, local location, permissions and buckets.
 - \`server/apex-db.mjs\` — PGlite sidecar with health, console, schema, tables, rows, read-only query, review-first row mutation, bucket/file APIs and dump endpoints. It also exports \`penguinHandler\` for serverless use.
 - \`server/penguin-serverless.mjs\` — Node-compatible serverless handler adapter. Hosting is Connectable until a provider is configured.
-- \`src/apexDb.ts\` — typed client for the HTTP API, including \`apexDbSchema()\`, \`apexDbMutate()\` and \`apexPenguinUpload()\`. Point it at the database preview URL with \`VITE_APEX_DB_URL\` or \`configureApexDb({ baseUrl })\` when the app runs on another port.
-- \`db/migrations/*.sql\` — schema. Add new numbered files; do not rewrite existing migrations.
+- \`src/apexDb.ts\` — typed client for the HTTP API, including \`apexDbSchema()\`, \`apexDbMutate()\`, \`apexPenguinRegisterRequest()\`, \`apexPenguinRegisterApply()\` and \`apexPenguinUpload()\`. Point it at the database preview URL with \`VITE_APEX_DB_URL\` or \`configureApexDb({ baseUrl })\` when the app runs on another port.
+- \`db/migrations/*.sql\` — schema, including \`penguin_users\` for the console's demo registration flow. Add new numbered files; do not rewrite existing migrations.
 - \`db/seed.sql\` — sample data, applied once.
 - \`.env.example\` — non-secret local overrides.
 

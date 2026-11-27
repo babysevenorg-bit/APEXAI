@@ -192,3 +192,38 @@ export function apexPenguinDownloadUrl(bucket: string, name: string) {
   const query = new URLSearchParams({ bucket, name });
   return endpoint('/api/penguin/objects/download?' + query.toString());
 }
+
+export interface PenguinRegistration {
+  handle: string;
+  email: string;
+  displayName: string;
+  owner?: string;
+}
+
+function registrationValues(registration: PenguinRegistration) {
+  return {
+    handle: registration.handle.trim().toLowerCase(),
+    email: registration.email.trim(),
+    display_name: registration.displayName.trim(),
+    owner: registration.owner?.trim() || 'local'
+  };
+}
+
+/** First half of a review-first signup: returns the exact SQL for the user to approve. */
+export function apexPenguinRegisterRequest(registration: PenguinRegistration) {
+  return apexDbMutate({ operation: 'INSERT', table: 'penguin_users', values: registrationValues(registration) });
+}
+
+/** Applies a reviewed signup only with the envelope's exact fingerprint and confirmation. */
+export function apexPenguinRegisterApply(
+  registration: PenguinRegistration,
+  envelope: { fingerprint: string; confirmation: string },
+) {
+  return apexDbMutate({
+    operation: 'INSERT',
+    table: 'penguin_users',
+    values: registrationValues(registration),
+    fingerprint: envelope.fingerprint,
+    confirmation: envelope.confirmation,
+  });
+}

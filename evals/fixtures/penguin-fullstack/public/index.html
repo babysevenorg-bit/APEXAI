@@ -3,101 +3,203 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Penguin Demo — full-stack database app</title>
+    <title>Penguin Demo — Apex full-stack preview</title>
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
-    <header class="hero">
-      <div>
-        <p class="eyebrow">Apex local-first demo</p>
-        <h1>Penguin Demo</h1>
-        <p class="lede">
-          One Node server serves this UI, the real PGlite API and the Penguin DB console. Rows, relationships, buckets
-          and permissions below come from the running database — nothing is mocked.
+    <div class="app-shell">
+      <aside class="sidebar">
+        <div class="brand">
+          <p class="eyebrow">Apex local-first demo</p>
+          <strong>Penguin Demo</strong>
+        </div>
+        <nav id="pageNav" class="page-nav" aria-label="Penguin Demo pages">
+          <a href="#/overview" data-page="overview">Overview</a>
+          <a href="#/register" data-page="register">Register</a>
+          <a href="#/records" data-page="records">Records</a>
+          <a href="#/storage" data-page="storage">Storage</a>
+          <a href="#/sql" data-page="sql">SQL</a>
+        </nav>
+        <a
+          id="dbConsoleLink"
+          class="console-link"
+          href="/_apex/db?view=tables&amp;table=penguin_users"
+          >Open Penguin DB console → penguin_users</a
+        >
+        <p class="sidebar-note">
+          One Node server serves this UI, the real PGlite API and the Penguin DB console. Rows below come from the
+          running database — nothing is mocked.
         </p>
-      </div>
-      <a class="button" href="/_apex/db">Open Penguin DB console</a>
-    </header>
+      </aside>
 
-    <main>
-      <section id="configPanel" class="card">
-        <h2>Database setup</h2>
-        <p id="config" class="muted">Loading Penguin config…</p>
-      </section>
+      <main class="content">
+        <header class="hero">
+          <div>
+            <h1>Penguin Demo</h1>
+            <p class="lede">
+              Register a demo user, inspect real rows, review every write, and follow the result straight into the
+              Penguin DB console. No credentials or provider keys are used by this preview.
+            </p>
+          </div>
+        </header>
 
-      <section class="grid">
-        <div class="card">
-          <h2>Profiles</h2>
-          <table id="profiles"><tbody></tbody></table>
-          <form id="profileForm" class="stack">
-            <label>Handle <input name="handle" required pattern="[a-z0-9_-]{2,32}" /></label>
-            <label>Display name <input name="displayName" required /></label>
-            <label>Owner <input name="owner" value="local" /></label>
-            <button type="submit">Add profile (review first)</button>
-          </form>
-        </div>
+        <section class="page" data-page="overview">
+          <section id="configPanel" class="card">
+            <h2>Database setup</h2>
+            <p id="config" class="muted">Loading Penguin config…</p>
+          </section>
 
-        <div class="card">
-          <h2>Notes</h2>
-          <p class="muted">profile_id is a real foreign key to demo_profiles.</p>
-          <table id="notes"><tbody></tbody></table>
-          <form id="noteForm" class="stack">
-            <label>Profile <select name="profileId" id="profileSelect" required></select></label>
-            <label>Title <input name="title" required /></label>
-            <label>Body <textarea name="body" rows="2"></textarea></label>
-            <label>Owner <input name="owner" value="local" /></label>
-            <button type="submit">Add note (review first)</button>
-          </form>
-        </div>
-      </section>
+          <section class="grid">
+            <div class="card">
+              <h2>Start here</h2>
+              <p class="muted">
+                The app is split into pages. Use the menu on the left (or across the top on small screens) to move
+                between them; each page has its own link into the Penguin DB console.
+              </p>
+              <div class="row-buttons">
+                <a class="button" href="#/register">Register a user</a>
+                <a class="button secondary" href="#/records">Browse records</a>
+              </div>
+            </div>
+            <div class="card">
+              <h2>How writes work</h2>
+              <p class="muted">
+                Registration and profile/note forms call <code>/mutate</code> first. Apex shows the exact SQL,
+                fingerprint and confirmation; only the explicit <strong>Apply reviewed change</strong> button writes a
+                row. The SQL editor is read-only.
+              </p>
+            </div>
+          </section>
 
-      <section class="card" id="reviewPanel" hidden>
-        <h2>Review the exact SQL</h2>
-        <p class="muted">Apex will not apply a row change until the fingerprint and confirmation match.</p>
-        <pre id="reviewStatement"></pre>
-        <p id="reviewMeta" class="muted"></p>
-        <div class="row-buttons">
-          <button id="confirmMutation" type="button">Apply reviewed change</button>
-          <button id="cancelMutation" type="button" class="secondary">Cancel</button>
-        </div>
-      </section>
+          <section class="card">
+            <h2>Typed client</h2>
+            <p class="muted">
+              <code>src/apexDb.ts</code> exposes <code>apexDbSchema()</code>, <code>apexDbMutate()</code>,
+              <code>apexPenguinBuckets()</code>, <code>apexPenguinUpload()</code> and the two-step
+              <code>apexPenguinRegisterRequest()</code> / <code>apexPenguinRegisterApply()</code> helpers. Point it at
+              <code>/app-api</code> with <code>configureApexDb()</code> when embedding this UI in a bundler.
+            </p>
+          </section>
+        </section>
 
-      <section class="grid">
-        <div class="card">
-          <h2>Penguin Storage</h2>
-          <table id="buckets"><tbody></tbody></table>
-          <form id="bucketForm" class="inline-form">
-            <input name="bucket" placeholder="new-bucket" required />
-            <button type="submit">Create private bucket</button>
-          </form>
-          <form id="uploadForm" class="stack">
-            <label>Bucket <select name="bucket" id="bucketSelect" required></select></label>
-            <label>Object name <input name="name" value="notes/hello.txt" required /></label>
-            <label>Contents <textarea name="content" rows="2">Hello from Penguin Demo.</textarea></label>
-            <label>Owner <input name="owner" value="local" /></label>
-            <button type="submit">Save file</button>
-          </form>
-          <table id="objects"><tbody></tbody></table>
-        </div>
+        <section class="page" data-page="register" hidden>
+          <div class="card">
+            <h2>Register a Penguin user</h2>
+            <p class="muted">
+              Stores only a handle, email, display name and owner in <code>penguin_users</code>. There is no password
+              and no secret in this form. Submitting reviews the exact INSERT first; nothing is saved until you apply
+              it.
+            </p>
+            <form id="registerForm" class="stack registration-form">
+              <label>Handle <input name="handle" required pattern="[a-z0-9_-]{2,32}" placeholder="new-learner" /></label>
+              <label>Email <input name="email" type="email" required placeholder="learner@example.com" /></label>
+              <label>Display name <input name="displayName" required placeholder="New Learner" /></label>
+              <label>Owner <input name="owner" value="local" /></label>
+              <button type="submit">Review registration</button>
+            </form>
+            <div id="registrationResult" class="result" hidden>
+              <p id="registrationSummary" class="result-copy"></p>
+              <p class="muted">
+                New user id: <strong id="registrationUserId"></strong>
+              </p>
+              <a id="registrationConsoleLink" class="button" href="#">See my row in Penguin DB</a>
+            </div>
+            <div id="verifiedPanel" class="verified" hidden>
+              <h3>Applied row (read back from PGlite)</h3>
+              <table id="verifiedRow"><tbody></tbody></table>
+            </div>
+          </div>
+        </section>
 
-        <div class="card">
-          <h2>Read-only SQL</h2>
-          <p class="muted">Writes belong in migrations; row edits use the review flow above.</p>
-          <textarea id="sql" rows="4">SELECT n.id, n.title, p.handle, n.owner FROM demo_notes n JOIN demo_profiles p ON p.id = n.profile_id ORDER BY n.id;</textarea>
-          <button id="runSql" type="button">Run query</button>
-          <table id="queryResult"><tbody></tbody></table>
-        </div>
-      </section>
+        <section class="page" data-page="records" hidden>
+          <div class="card">
+            <div class="card-heading">
+              <h2>Registered users</h2>
+              <a
+                class="console-link-inline"
+                href="/_apex/db?view=tables&amp;table=penguin_users"
+                >Open this table in Penguin DB →</a
+              >
+            </div>
+            <p class="muted">Rows in <code>penguin_users</code>, read live from the same database as the console.</p>
+            <table id="registeredUsers"><tbody></tbody></table>
+          </div>
 
-      <section class="card">
-        <h2>Typed client</h2>
-        <p class="muted">
-          <code>src/apexDb.ts</code> exposes <code>apexDbSchema()</code>, <code>apexDbMutate()</code>,
-          <code>apexPenguinBuckets()</code> and <code>apexPenguinUpload()</code>. Point it at
-          <code>/app-api</code> with <code>configureApexDb()</code> when embedding this UI in a bundler.
-        </p>
-      </section>
-    </main>
+          <section class="grid">
+            <div class="card">
+              <h2>Profiles</h2>
+              <table id="profiles"><tbody></tbody></table>
+              <form id="profileForm" class="stack">
+                <label>Handle <input name="handle" required pattern="[a-z0-9_-]{2,32}" /></label>
+                <label>Display name <input name="displayName" required /></label>
+                <label>Owner <input name="owner" value="local" /></label>
+                <button type="submit">Add profile (review first)</button>
+              </form>
+            </div>
+
+            <div class="card">
+              <h2>Notes</h2>
+              <p class="muted">profile_id is a real foreign key to demo_profiles.</p>
+              <table id="notes"><tbody></tbody></table>
+              <form id="noteForm" class="stack">
+                <label>Profile <select name="profileId" id="profileSelect" required></select></label>
+                <label>Title <input name="title" required /></label>
+                <label>Body <textarea name="body" rows="2"></textarea></label>
+                <label>Owner <input name="owner" value="local" /></label>
+                <button type="submit">Add note (review first)</button>
+              </form>
+            </div>
+          </section>
+        </section>
+
+        <section class="page" data-page="storage" hidden>
+          <div class="card">
+            <h2>Penguin Storage</h2>
+            <p class="muted">
+              Buckets and objects are real. Metadata lives in <code>penguin_buckets</code> and
+              <code>penguin_objects</code>; files are stored under <code>.apex-db/storage</code>.
+            </p>
+            <table id="buckets"><tbody></tbody></table>
+            <form id="bucketForm" class="inline-form">
+              <input name="bucket" placeholder="new-bucket" required />
+              <button type="submit">Create private bucket</button>
+            </form>
+            <form id="uploadForm" class="stack">
+              <label>Bucket <select name="bucket" id="bucketSelect" required></select></label>
+              <label>Object name <input name="name" value="notes/hello.txt" required /></label>
+              <label>Contents <textarea name="content" rows="2">Hello from Penguin Demo.</textarea></label>
+              <label>Owner <input name="owner" value="local" /></label>
+              <button type="submit">Save file</button>
+            </form>
+            <table id="objects"><tbody></tbody></table>
+          </div>
+        </section>
+
+        <section class="page" data-page="sql" hidden>
+          <div class="card">
+            <h2>Read-only SQL</h2>
+            <p class="muted">
+              Writes belong in migrations; row edits use the review flow. Query <code>penguin_users</code> here to
+              confirm a registration landed in the real database.
+            </p>
+            <textarea id="sql" rows="5">SELECT n.id, n.title, p.handle, n.owner FROM demo_notes n JOIN demo_profiles p ON p.id = n.profile_id ORDER BY n.id;</textarea>
+            <button id="runSql" type="button">Run query</button>
+            <table id="queryResult"><tbody></tbody></table>
+          </div>
+        </section>
+
+        <section id="reviewPanel" class="card review" hidden>
+          <h2>Review the exact SQL</h2>
+          <p class="muted">Apex will not apply a row change until the fingerprint and confirmation match.</p>
+          <pre id="reviewStatement"></pre>
+          <p id="reviewMeta" class="muted"></p>
+          <div class="row-buttons">
+            <button id="confirmMutation" type="button">Apply reviewed change</button>
+            <button id="cancelMutation" type="button" class="secondary">Cancel</button>
+          </div>
+        </section>
+      </main>
+    </div>
 
     <pre id="status" class="status" hidden></pre>
     <script type="module" src="/app.js"></script>
