@@ -136,6 +136,47 @@ describe('small-model tool call repair', () => {
     );
   });
 
+  it.each([
+    {
+      alias: 'read',
+      target: 'project_read_file' as const,
+      input: { path: 'src/App.tsx' },
+      expected: { path: 'src/App.tsx' },
+    },
+    {
+      alias: 'glob',
+      target: 'project_list_paths' as const,
+      input: { path: 'src' },
+      expected: { path: 'src' },
+    },
+    {
+      alias: 'grep',
+      target: 'project_search_content' as const,
+      input: { query: 'TODO' },
+      expected: { query: 'TODO' },
+    },
+    {
+      alias: 'shell',
+      target: 'project_run_command' as const,
+      input: { command: 'npm test', purpose: 'test' },
+      expected: { command: 'npm test', purpose: 'test' },
+    },
+  ])(
+    'maps OpenCode-style $alias to $target without widening the tool set',
+    async ({ alias, target, input, expected }) => {
+      const chunks = await streamToolCall(alias, input, { [target]: projectToolDefinitions[target] });
+
+      expect(chunks).toContainEqual(
+        expect.objectContaining({
+          type: 'tool-input-available',
+          toolName: target,
+          input: expected,
+        }),
+      );
+      expect(chunks.some((chunk) => chunk.type === 'tool-input-error')).toBe(false);
+    },
+  );
+
   it('drops a model-supplied description field from strict project tool input', async () => {
     const chunks = await streamToolCall(
       'project_run_command',

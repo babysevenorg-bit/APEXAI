@@ -18,6 +18,77 @@
   opacity: 1;
 }
 
+.ApexBotAvatar {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  margin: 0 auto 1.25rem;
+  border-radius: 9999px;
+  background: radial-gradient(circle at 50% 50%, rgba(158, 127, 255, 0.2), transparent 68%);
+}
+
+.ApexBotHalo {
+  position: absolute;
+  inset: 2px;
+  border-radius: inherit;
+  box-shadow:
+    0 0 22px rgba(158, 127, 255, 0.45),
+    0 0 44px rgba(56, 189, 248, 0.22);
+  animation: apex-bot-pulse 3.2s ease-in-out infinite;
+}
+
+.ApexBotCore {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 9999px;
+  background: linear-gradient(140deg, #9e7fff 0%, #6366f1 48%, #38bdf8 100%);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.35),
+    0 8px 24px rgba(99, 102, 241, 0.35);
+
+  &::after {
+    content: '';
+    position: absolute;
+    inset: -5px;
+    border-radius: 9999px;
+    background: conic-gradient(from 0deg, transparent 0deg, #9e7fff 70deg, #38bdf8 150deg, transparent 230deg);
+    -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px));
+    mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px));
+    animation: apex-bot-orbit 2.4s linear infinite;
+  }
+}
+
+@keyframes apex-bot-orbit {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes apex-bot-pulse {
+  0%,
+  100% {
+    opacity: 0.65;
+    transform: scale(0.96);
+  }
+
+  50% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ApexBotHalo,
+  .ApexBotCore::after {
+    animation: none;
+  }
+}
+
 .PromptEffectContainer {
   --prompt-container-offset: 50px;
   --prompt-line-stroke-width: 1px;

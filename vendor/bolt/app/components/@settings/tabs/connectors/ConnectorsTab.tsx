@@ -10,6 +10,11 @@ import SupabaseTab from '~/components/@settings/tabs/supabase/SupabaseTab';
 import VercelTab from '~/components/@settings/tabs/vercel/VercelTab';
 import { Dialog, DialogDescription, DialogRoot, DialogTitle, DialogButton } from '~/components/ui/Dialog';
 import { Switch } from '~/components/ui/Switch';
+import {
+  CONNECTABLE_INTEGRATIONS,
+  INTEGRATION_CATEGORY_LABELS,
+  type IntegrationCategory,
+} from '~/lib/common/integrationCatalog';
 import { activateConnector, type ConnectorActivationId } from '~/lib/services/connectorActivation';
 import { refreshDatabaseConnectorStatuses } from '~/lib/stores/databaseConnectors';
 import { useMCPStore, type SettingsConnectorId } from '~/lib/stores/mcp';
@@ -261,6 +266,19 @@ export default function ConnectorsTab() {
     {} as Record<string, Connector[]>,
   );
 
+  const allCategories = Array.from(
+    new Set([...Object.keys(connectorsByCategory), ...CONNECTABLE_INTEGRATIONS.map((item) => item.category)]),
+  );
+
+  const categoryLabel = (category: string) =>
+    CATEGORY_LABELS[category as keyof typeof CATEGORY_LABELS] ??
+    INTEGRATION_CATEGORY_LABELS[category as IntegrationCategory] ??
+    category;
+
+  const visibleConnectableIntegrations = CONNECTABLE_INTEGRATIONS.filter(
+    (item) => !selectedCategory || item.category === selectedCategory,
+  );
+
   const handleBack = () => {
     setSelectedConnector(null);
   };
@@ -328,7 +346,7 @@ export default function ConnectorsTab() {
         >
           All
         </button>
-        {Object.keys(connectorsByCategory).map((category) => (
+        {allCategories.map((category) => (
           <button
             key={category}
             onClick={() => setSelectedCategory(category)}
@@ -339,7 +357,7 @@ export default function ConnectorsTab() {
                 : 'border-bolt-elements-borderColor bg-transparent text-bolt-elements-textSecondary hover:border-bolt-elements-borderColorActive hover:text-bolt-elements-textPrimary',
             )}
           >
-            {CATEGORY_LABELS[category as keyof typeof CATEGORY_LABELS]}
+            {categoryLabel(category)}
           </button>
         ))}
       </div>
@@ -407,6 +425,95 @@ export default function ConnectorsTab() {
           );
         })}
       </div>
+
+      {visibleConnectableIntegrations.length > 0 && (
+        <section className="space-y-4 border-t border-bolt-elements-borderColor pt-8">
+          <div>
+            <div className="mb-2 flex items-center gap-3">
+              <div className="i-ph:sparkle w-6 h-6 text-bolt-elements-item-contentAccent" />
+              <h3 className="text-base font-medium text-bolt-elements-textPrimary">Next connectable services</h3>
+            </div>
+            <p className="text-sm text-bolt-elements-textSecondary">
+              Apex documents these integrations with their real auth model and narrowest scopes. They stay connectable
+              until you provide the OAuth client or bot credential; nothing is enabled silently.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
+            {visibleConnectableIntegrations.map((integration) => (
+              <details
+                key={integration.id}
+                className="group rounded-xl border border-bolt-elements-borderColor bg-bolt-elements-background-depth-2 text-bolt-elements-textPrimary transition-colors hover:border-bolt-elements-borderColorActive"
+              >
+                <summary className="cursor-pointer list-none p-4">
+                  <div className="flex items-start gap-3">
+                    <div className="i-ph:plugs-connected mt-0.5 w-5 h-5 shrink-0 text-bolt-elements-item-contentAccent" />
+                    <div className="min-w-0 flex-1">
+                      <div className="mb-1 flex flex-wrap items-center gap-2">
+                        <h4 className="text-sm font-semibold">{integration.name}</h4>
+                        <span className="rounded-full bg-bolt-elements-background-depth-3 px-2 py-0.5 text-[10px] text-bolt-elements-textSecondary">
+                          {categoryLabel(integration.category)}
+                        </span>
+                        <span
+                          className={classNames(
+                            'rounded-full px-2 py-0.5 text-[10px]',
+                            integration.status === 'not-recommended'
+                              ? 'bg-bolt-elements-icon-error/10 text-bolt-elements-icon-error'
+                              : 'bg-bolt-elements-item-backgroundAccent text-bolt-elements-item-contentAccent',
+                          )}
+                        >
+                          {integration.status === 'not-recommended'
+                            ? 'Not recommended'
+                            : `Connectable · Phase ${integration.phase}`}
+                        </span>
+                      </div>
+                      <p className="text-xs text-bolt-elements-textSecondary">{integration.summary}</p>
+                    </div>
+                    <div className="i-ph:caret-down w-4 h-4 shrink-0 text-bolt-elements-textTertiary transition-transform group-open:rotate-180" />
+                  </div>
+                </summary>
+
+                <div className="space-y-2 border-t border-bolt-elements-borderColor p-4 text-xs text-bolt-elements-textSecondary">
+                  <p>
+                    <span className="font-medium text-bolt-elements-textPrimary">Auth: </span>
+                    {integration.auth}
+                  </p>
+                  <p>
+                    <span className="font-medium text-bolt-elements-textPrimary">Apex capability: </span>
+                    {integration.capabilities.join(' · ')}
+                  </p>
+                  {integration.scopes.length > 0 && (
+                    <div className="flex flex-wrap gap-1">
+                      {integration.scopes.map((scope) => (
+                        <code
+                          key={scope}
+                          className="rounded bg-bolt-elements-background-depth-3 px-1.5 py-0.5 text-[10px]"
+                        >
+                          {scope}
+                        </code>
+                      ))}
+                    </div>
+                  )}
+                  <p>{integration.setup}</p>
+                  {integration.caution && (
+                    <p className="rounded-md bg-bolt-elements-background-depth-3 p-2 text-[11px] text-bolt-elements-textPrimary">
+                      {integration.caution}
+                    </p>
+                  )}
+                  <a
+                    href={integration.docsUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-block text-bolt-elements-item-contentAccent hover:underline"
+                  >
+                    Open official docs ↗
+                  </a>
+                </div>
+              </details>
+            ))}
+          </div>
+        </section>
+      )}
 
       <DialogRoot open={!!credentialConnector} onOpenChange={(open) => !open && closeCredentialDialog()}>
         {credentialConnector && (

@@ -4,6 +4,7 @@ import type { UIMessage } from 'ai';
 import React, { lazy, Suspense, type RefCallback, useEffect, useState } from 'react';
 import { ClientOnly } from 'remix-utils/client-only';
 import { getApiKeysFromCookies } from './APIKeyManager';
+import { ApexIdeaPopover } from './ApexIdeaPopover';
 import { ApexQuestionDialog } from './ApexQuestionDialog';
 import styles from './BaseChat.module.scss';
 import ChatAlert from './ChatAlert';
@@ -184,6 +185,7 @@ export const BaseChat = React.forwardRef<HTMLDivElement, BaseChatProps>(
     const penguin = usePenguinDatabase();
     const [penguinAssistantOpen, setPenguinAssistantOpen] = useState(false);
     const [qrModalOpen, setQrModalOpen] = useState(false);
+    const [ideasOpen, setIdeasOpen] = useState(false);
 
     useEffect(() => {
       if (expoUrl) {
@@ -194,6 +196,40 @@ export const BaseChat = React.forwardRef<HTMLDivElement, BaseChatProps>(
     useEffect(() => {
       console.log(transcript);
     }, [transcript]);
+
+    /*
+     * On the welcome screen, Tab opens the idea picker instead of moving focus
+     * through the shortcut buttons. The composer and dialogs keep normal Tab
+     * behavior so keyboard navigation is not hijacked during a conversation.
+     */
+    useEffect(() => {
+      if (chatStarted) {
+        return () => undefined;
+      }
+
+      const handleIdeaShortcut = (event: KeyboardEvent) => {
+        if (event.key !== 'Tab' || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) {
+          return;
+        }
+
+        const target = event.target as HTMLElement | null;
+
+        if (target?.closest('input, textarea, [contenteditable="true"], [role="dialog"]')) {
+          return;
+        }
+
+        if (target && target !== document.body && !target.closest('#intro')) {
+          return;
+        }
+
+        event.preventDefault();
+        setIdeasOpen(true);
+      };
+
+      window.addEventListener('keydown', handleIdeaShortcut);
+
+      return () => window.removeEventListener('keydown', handleIdeaShortcut);
+    }, [chatStarted]);
 
     /*
      * The workbench is lazy-mounted only after a chat starts. The Database
@@ -452,15 +488,29 @@ export const BaseChat = React.forwardRef<HTMLDivElement, BaseChatProps>(
         <div className="flex flex-col lg:flex-row overflow-y-auto w-full h-full">
           <div className={classNames(styles.Chat, 'flex flex-col flex-grow lg:min-w-[var(--chat-min-width)] h-full')}>
             {!chatStarted && (
-              <div id="intro" className="mt-[12vh] max-w-2xl mx-auto text-center px-4 lg:px-0">
-                <h1 className="text-3xl lg:text-6xl font-bold text-bolt-elements-textPrimary mb-4 animate-fade-in">
+              <div id="intro" className="mt-[10vh] max-w-2xl mx-auto text-center px-4 lg:px-0">
+                <div className={styles.ApexBotAvatar} aria-hidden="true">
+                  <span className={styles.ApexBotHalo} />
+                  <span className={styles.ApexBotCore}>
+                    <span className="i-bolt:logo text-2xl text-white" />
+                  </span>
+                </div>
+                <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-bolt-elements-textTertiary mb-2">
                   Where ideas begin
+                </div>
+                <h1 className="text-3xl lg:text-5xl font-bold text-bolt-elements-textPrimary mb-4 animate-fade-in">
+                  How can Apex help?
                 </h1>
                 <p className="text-md lg:text-xl mb-6 text-bolt-elements-textSecondary animate-fade-in animation-delay-200">
                   Bring ideas to life in seconds or get help on existing projects. Apex is ready with free NVIDIA NIM
-                  models — configure anything from the shortcuts below.
+                  models — ask an idea, open a shortcut, or press Tab.
                 </p>
                 <div className="flex flex-wrap items-center justify-center gap-2">
+                  <ApexIdeaPopover
+                    open={ideasOpen}
+                    onOpenChange={setIdeasOpen}
+                    onSelect={(prompt, event) => handleSendMessage(event, prompt)}
+                  />
                   <button
                     type="button"
                     onClick={() => openApexSettings('settings')}

@@ -15,6 +15,9 @@ describe('native tool prompt', () => {
     expect(prompt).toContain('Use project_replace_lines with path, numeric startLine and endLine');
     expect(prompt).toContain('Use project_patch_file with oldText only as a fallback');
     expect(prompt).toContain('A simple or minimal page should stay simple');
+    expect(prompt).toContain('For production, full-stack, SaaS, business or deployment requests');
+    expect(prompt).toContain('focused tests for critical paths');
+    expect(prompt).toContain('OpenCode-style read, glob, grep and shell requests map');
     expect(prompt).toContain('include questions about visual direction, dark/light appearance, and finish/typography');
     expect(prompt).toContain('short attribution comment');
     expect(prompt).toContain('Apex pre-creates the starter project files before a web-app build begins');

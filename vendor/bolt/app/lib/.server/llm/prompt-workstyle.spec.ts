@@ -16,6 +16,9 @@ describe('withDevelopmentCommentaryWorkstyle', () => {
     expect(enhanced).toContain('<apex_design_palette_catalog>');
     expect(enhanced).toContain('primer-dark');
     expect(enhanced).toContain('Apex starter files are already in the project before you begin');
+    expect(enhanced).toContain('treat a visual prototype as only the first step');
+    expect(enhanced).toContain('focused tests for critical paths');
+    expect(enhanced).toContain('Never call the app production-ready until the relevant checks pass');
   });
 
   it('should preserve existing workstyle and append MCP guidance only once', () => {
