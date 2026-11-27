@@ -1,6 +1,17 @@
+import { DESIGN_QUESTION_PRESET_IDS, designPaletteCatalogPrompt } from '~/types/designPalettes';
+
 const WORKSTYLE_TAG = '<workstyle>';
 
 const PROJECT_MCP_TAG = '<project_mcp_workflow>';
+
+const DESIGN_CATALOG_TAG = '<apex_design_palette_catalog>';
+
+const DESIGN_CATALOG_INSTRUCTIONS = `
+${DESIGN_CATALOG_TAG}
+  These are exact, curated Apex palettes. When the user chooses one in the design popup, reuse these values in the generated CSS variables or design tokens and add a short source/license attribution comment.
+${designPaletteCatalogPrompt([...DESIGN_QUESTION_PRESET_IDS])}
+</apex_design_palette_catalog>
+`;
 
 const PROJECT_MCP_INSTRUCTIONS = `
 <project_mcp_workflow>
@@ -40,6 +51,7 @@ export function withDevelopmentCommentaryWorkstyle(systemPrompt: string): string
 
   Rules:
   - When the request is ambiguous and the answer would change what you build, call apex_ask_question with 1-4 short questions. Give 2-5 concrete options, mark your preferred option as recommended, and keep a sensible free-form answer available. Apex pre-selects the recommendation in a popup and returns the user's answers to you as the tool result. Do not ask when sensible defaults are enough or when the user has already answered.
+  - For a new web-app UI where the user has not chosen a palette and visual direction would change the result, include design questions in that same popup: visual direction (GitHub Primer, Geist/Vercel, shadcn/ui, Linear, Stripe, Radix, Material 3 or bold neon), dark/light appearance, and finish/typography. Use the exact Apex palette values from <apex_design_palette_catalog> after the answers arrive. Skip the design questions when the user already gave a clear style or picked a design scheme.
   - Before each major step, write 1-2 sentences describing what you are about to do and why.
   - After each tool/action result, write 1 sentence summarizing what changed and what you will do next.
   - Keep updates short and concrete. Avoid long essays and avoid technical jargon unless the user asks for it.
@@ -65,6 +77,10 @@ export function withDevelopmentCommentaryWorkstyle(systemPrompt: string): string
   - Never put file contents, patches, or commands inside progress updates.
 </workstyle>
 `;
+  }
+
+  if (!result.includes('</apex_design_palette_catalog>')) {
+    result = `${result}\n\n${DESIGN_CATALOG_INSTRUCTIONS}`;
   }
 
   if (!result.includes(PROJECT_MCP_TAG)) {

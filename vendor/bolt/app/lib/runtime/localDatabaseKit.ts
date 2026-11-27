@@ -61,6 +61,9 @@ export interface LocalDatabasePlan {
 
   /** Ignore entries added to .gitignore by this plan. */
   addedGitignoreEntries: string[];
+
+  /** True when an invalid package.json had to be repaired before patching it. */
+  packageJsonRecovered?: boolean;
 }
 
 export interface LocalDatabaseKitResult extends LocalDatabasePlan {
@@ -1783,20 +1786,93 @@ function existingRelativeFiles(files: ProjectFileMap, root: string) {
   );
 }
 
-function patchPackageJson(content: string | undefined) {
-  let pkg: Record<string, unknown>;
+/** Remove the Markdown fences and numbered line prefixes that generated files sometimes carry. */
+function stripPackageJsonNoise(content: string): string {
+  return content
+    .replace(/^\s*```(?:json)?\s*/i, '')
+    .replace(/\s*```\s*$/, '')
+    .split(/\r?\n/)
+    .map((line) => line.replace(/^\s*\d+[:.)-]\s*/, ''))
+    .join('\n');
+}
 
-  if (content && content.trim()) {
-    const parsed: unknown = JSON.parse(content);
+/** Return the first balanced JSON object, so trailing prose cannot crash the planner. */
+function firstJsonObject(content: string): string | undefined {
+  const start = content.indexOf('{');
 
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      throw new Error('package.json must contain a JSON object.');
+  if (start < 0) {
+    return undefined;
+  }
+
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+
+  for (let index = start; index < content.length; index++) {
+    const character = content[index];
+
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (character === '\\') {
+        escaped = true;
+      } else if (character === '"') {
+        inString = false;
+      }
+
+      continue;
     }
 
-    pkg = { ...(parsed as Record<string, unknown>) };
-  } else {
-    pkg = { name: 'apex-app', private: true, type: 'module' };
+    if (character === '"') {
+      inString = true;
+    } else if (character === '{') {
+      depth++;
+    } else if (character === '}') {
+      depth--;
+
+      if (depth === 0) {
+        return content.slice(start, index + 1);
+      }
+    }
   }
+
+  return undefined;
+}
+
+function parsePackageJsonObject(content: string | undefined): { pkg: Record<string, unknown>; recovered: boolean } {
+  const fallback = () => ({
+    pkg: { name: 'apex-app', private: true, type: 'module' } as Record<string, unknown>,
+    recovered: true,
+  });
+
+  if (!content?.trim()) {
+    return { pkg: { name: 'apex-app', private: true, type: 'module' }, recovered: false };
+  }
+
+  const cleaned = stripPackageJsonNoise(content);
+  const candidates = [content, cleaned, firstJsonObject(content), firstJsonObject(cleaned)];
+
+  for (const candidate of candidates) {
+    if (!candidate?.trim()) {
+      continue;
+    }
+
+    try {
+      const parsed: unknown = JSON.parse(candidate);
+
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        return { pkg: { ...(parsed as Record<string, unknown>) }, recovered: candidate !== content };
+      }
+    } catch {
+      // Try the next recovery strategy before falling back to a valid package.
+    }
+  }
+
+  return fallback();
+}
+
+function patchPackageJson(content: string | undefined) {
+  const { pkg, recovered } = parsePackageJsonObject(content);
 
   const dependencies = {
     ...(typeof pkg.dependencies === 'object' && pkg.dependencies ? pkg.dependencies : {}),
@@ -1829,6 +1905,7 @@ function patchPackageJson(content: string | undefined) {
     content: `${JSON.stringify({ ...pkg, dependencies, scripts }, null, 2)}\n`,
     addedDependencies,
     addedScripts,
+    recovered,
   };
 }
 
@@ -1918,6 +1995,7 @@ export function planLocalDatabaseKit(files: ProjectFileMap, root = WORK_DIR, set
     addedDependencies: patched.addedDependencies,
     addedScripts: patched.addedScripts,
     addedGitignoreEntries: patchedGitignore.added,
+    packageJsonRecovered: patched.recovered,
   };
 }
 

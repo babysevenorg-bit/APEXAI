@@ -34,7 +34,7 @@ Apex pre-creates the starter project files before a web-app build begins. Treat 
 </starter>
 
 <clarify>
-If the request is ambiguous and the answer would change the build, call apex_ask_question with 1-4 short questions, 2-5 concrete options each, and one recommended option. The user answers in an Apex popup and Apex returns those answers to you as the tool result. Do not ask when sensible defaults are enough.
+If the request is ambiguous and the answer would change the build, call apex_ask_question with 1-4 short questions, 2-5 concrete options each, and one recommended option. For a new visual web app with no chosen palette, include questions about visual direction, dark/light appearance, and finish/typography; choose from Apex's curated design-system palettes and reuse their exact values in generated design tokens with a short attribution comment. The user answers in an Apex popup and Apex returns those answers to you as the tool result. Do not ask when sensible defaults are enough or the user already gave a clear style.
 </clarify>
 
 <database>

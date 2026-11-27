@@ -130,6 +130,9 @@ These are contracts or legal notices, not product identity.
 | `app/lib/common/prompts/project-tools.ts` | explicitly require supplied tool names and warn against filename/legacy artifact tool names |
 | `app/lib/.server/llm/stream-text.ts` / `app/routes/api.chat.ts` | pass the verified missing-call fallback into the recovery wrapper; only a live preview process can supply its process ID, and normal completion gating remains authoritative |
 | `app/lib/.server/llm/*.spec.ts`, `app/lib/common/prompts/project-tools.spec.ts` | regression coverage for repair, JSON/XML recovery, plan normalization, pre-plan tool availability, verified missing-call fallback, and undeclared-field removal |
+| `app/types/designPalettes.ts`, `app/types/designPaletteCatalog.ts`, `app/components/ui/ColorSchemeDialog.tsx` | 35 curated, attributed palettes from current design systems, searchable presets, and a four-question design popup that maps answers to a concrete scheme |
+| `app/lib/.server/llm/prompt-workstyle.ts`, `app/lib/common/prompts/project-tools.ts` | ask design-direction/appearance/finish questions in the clarification popup when a visual build has no chosen palette, and reuse exact curated palette values |
+| `app/lib/runtime/localDatabaseKit.ts`, `app/lib/hooks/usePenguinDatabase.ts` | recover malformed `package.json` content in the Penguin setup planner instead of crashing the workbench render; warn when a repair was applied |
 
 ## Verification
 

@@ -52,6 +52,10 @@ export function usePenguinDatabase() {
 
       toast.success(`Penguin DB kit added: ${result.writes.length} files. Start it with ${APEX_DATABASE_SCRIPT}.`);
 
+      if (result.packageJsonRecovered) {
+        toast.warning('Apex repaired an invalid package.json before writing the Penguin DB kit.');
+      }
+
       return result;
     } finally {
       setBusy(false);
@@ -88,6 +92,10 @@ export function usePenguinDatabase() {
       toast.success(
         `${normalized.name} is configured in ${normalized.mode} mode. ${result.writes.length} Penguin files are ready.`,
       );
+
+      if (result.packageJsonRecovered) {
+        toast.warning('Apex repaired an invalid package.json before applying Penguin settings.');
+      }
 
       return result;
     } finally {

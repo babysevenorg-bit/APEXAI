@@ -119,6 +119,13 @@ const designSchemeSchema = z.looseObject({
   palette: z.record(z.string().max(64), z.string().max(64)),
   features: z.array(z.string().max(64)).max(64),
   font: z.array(z.string().max(64)).max(64),
+  presetId: z.string().max(120).optional(),
+  presetName: z.string().max(120).optional(),
+  family: z.string().max(120).optional(),
+  source: z.string().max(200).optional(),
+  sourceUrl: z.string().max(512).optional(),
+  license: z.string().max(120).optional(),
+  mode: z.enum(['dark', 'light']).optional(),
 });
 
 const providerSchema = z.looseObject({

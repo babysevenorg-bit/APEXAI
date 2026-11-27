@@ -1,7 +1,18 @@
+export type DesignSchemeMode = 'dark' | 'light';
+
 export interface DesignScheme {
   palette: { [key: string]: string }; // Changed from string[] to object
   features: string[];
   font: string[];
+
+  /** Set when the scheme comes from the curated Apex design-palette catalog. */
+  presetId?: string;
+  presetName?: string;
+  family?: string;
+  source?: string;
+  sourceUrl?: string;
+  license?: string;
+  mode?: DesignSchemeMode;
 }
 
 export const defaultDesignScheme: DesignScheme = {
@@ -20,6 +31,13 @@ export const defaultDesignScheme: DesignScheme = {
   },
   features: ['rounded'],
   font: ['sans-serif'],
+  presetId: 'apex-nebula-dark',
+  presetName: 'Apex Nebula',
+  family: 'Apex',
+  source: 'Apex by Spyro Companies',
+  sourceUrl: 'https://github.com/Spyro-Companies',
+  license: 'Apex',
+  mode: 'dark',
 };
 
 export const paletteRoles = [
