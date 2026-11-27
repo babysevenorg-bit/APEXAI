@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Dialog, DialogButton, DialogDescription, DialogRoot, DialogTitle } from '~/components/ui/Dialog';
 import type { ApexQuestionAnswer } from '~/lib/common/apexQuestion';
 import type { PendingApexQuestion } from '~/lib/stores/apexQuestion';
@@ -10,31 +10,65 @@ interface ApexQuestionDialogProps {
   onDismiss: () => void;
 }
 
-function initialAnswers(request: PendingApexQuestion | null): ApexQuestionAnswer[] {
+function createAnswer(question: PendingApexQuestion['questions'][number]): ApexQuestionAnswer {
+  return {
+    header: question.header,
+    selected: question.options.filter((option) => option.recommended).map((option) => option.label),
+    freeform: '',
+  };
+}
+
+/**
+ * Streamed or restored tool input can grow after the popup first renders. Keep
+ * whatever the user already typed for the questions that still exist while
+ * adding answers for newly streamed ones, so rendering never reads an
+ * undefined answer.
+ */
+function reconcileAnswers(request: PendingApexQuestion | null, current: ApexQuestionAnswer[]): ApexQuestionAnswer[] {
   if (!request) {
     return [];
   }
 
-  return request.questions.map((question) => ({
-    header: question.header,
-    selected: question.options.filter((option) => option.recommended).map((option) => option.label),
-    freeform: '',
-  }));
+  return request.questions.map((question, index) => {
+    const existing = current[index];
+
+    if (existing && existing.header === question.header) {
+      return existing;
+    }
+
+    return createAnswer(question);
+  });
+}
+
+function questionsSignature(request: PendingApexQuestion | null): string {
+  if (!request) {
+    return '';
+  }
+
+  return JSON.stringify(
+    request.questions.map((question) => [
+      question.header,
+      question.question,
+      question.multiple,
+      question.options.map((option) => [option.label, option.recommended]),
+    ]),
+  );
 }
 
 export function ApexQuestionDialog({ request, onSubmit, onDismiss }: ApexQuestionDialogProps) {
-  const [answers, setAnswers] = useState<ApexQuestionAnswer[]>(() => initialAnswers(request));
+  const [answers, setAnswers] = useState<ApexQuestionAnswer[]>(() => reconcileAnswers(request, []));
+  const signature = useMemo(() => questionsSignature(request), [request]);
 
   useEffect(() => {
-    setAnswers(initialAnswers(request));
-  }, [request?.toolCallId]);
+    setAnswers((current) => reconcileAnswers(request, current));
+  }, [request, signature]);
 
   if (!request) {
     return null;
   }
 
-  const canSubmit = answers.every((answer, index) => {
-    const question = request.questions[index];
+  const canSubmit = request.questions.every((question, index) => {
+    const answer = answers[index] ?? createAnswer(question);
 
     return answer.selected.length > 0 || Boolean(answer.freeform.trim()) || question.options.length === 0;
   });
@@ -83,7 +117,7 @@ export function ApexQuestionDialog({ request, onSubmit, onDismiss }: ApexQuestio
 
         <div className="max-h-[60vh] space-y-5 overflow-y-auto px-5 py-4">
           {request.questions.map((question, questionIndex) => {
-            const answer = answers[questionIndex];
+            const answer = answers[questionIndex] ?? createAnswer(question);
             const inputType = question.multiple ? 'checkbox' : 'radio';
             const name = `apex-question-${request.toolCallId}-${questionIndex}`;
 
@@ -148,7 +182,11 @@ export function ApexQuestionDialog({ request, onSubmit, onDismiss }: ApexQuestio
           <DialogButton type="secondary" onClick={onDismiss}>
             Cancel
           </DialogButton>
-          <DialogButton type="primary" disabled={!canSubmit} onClick={() => onSubmit(answers)}>
+          <DialogButton
+            type="primary"
+            disabled={!canSubmit}
+            onClick={() => onSubmit(reconcileAnswers(request, answers))}
+          >
             Use these answers
           </DialogButton>
         </div>

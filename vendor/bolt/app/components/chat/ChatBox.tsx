@@ -3,6 +3,8 @@ import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import React from 'react';
 import { ClientOnly } from 'remix-utils/client-only';
 import { APIKeyManager } from './APIKeyManager';
+import { ApexActivityMonitor } from './ApexActivityMonitor';
+import { ApexEffortControl } from './ApexEffortControl';
 import { AttachmentMenu } from './AttachmentMenu';
 import styles from './BaseChat.module.scss';
 import FilePreview from './FilePreview';
@@ -12,6 +14,7 @@ import { SendButton } from './SendButton.client';
 import { SupabaseConnection } from './SupabaseConnection';
 import { TerminalContextAttachments } from './TerminalContextAttachments';
 import { ToolAccessMenu } from './ToolAccessMenu';
+import type { AgentActivity } from './toolActivity';
 import { ModelSelector } from '~/components/chat/ModelSelector';
 import { SpeechRecognitionButton } from '~/components/chat/SpeechRecognition';
 import { ColorSchemeDialog } from '~/components/ui/ColorSchemeDialog';
@@ -20,6 +23,7 @@ import { ExpoQrModal } from '~/components/workbench/ExpoQrModal';
 import type { ElementInfo } from '~/components/workbench/Inspector';
 import { SpiderIntroModal } from '~/components/workbench/SpiderIntroModal';
 import { SpiderPanel } from '~/components/workbench/SpiderPanel';
+import { DEFAULT_AGENT_EFFORT, normalizeAgentEffort } from '~/lib/common/agentEffort';
 import { SPIDER_PLUGIN_ID } from '~/lib/plugins/spider';
 import { APEX_SPIDER_TRY_PROMPT, hasSeenSpiderIntro, markSpiderIntroSeen } from '~/lib/plugins/spiderEvents';
 import { databaseViewerUrl, openDatabaseViewer, selectReadyDatabasePreview } from '~/lib/stores/databaseViewer';
@@ -83,6 +87,9 @@ interface ChatBoxProps {
   setChatMode?: (mode: 'discuss' | 'build') => void;
   agentMode?: boolean;
   setAgentMode?: (enabled: boolean) => void;
+  agentEffort?: number;
+  setAgentEffort?: (value: number) => void;
+  agentActivities?: AgentActivity[];
   designScheme?: DesignScheme;
   setDesignScheme?: (scheme: DesignScheme) => void;
   selectedElement?: ElementInfo | null;
@@ -119,6 +126,7 @@ export const ChatBox: React.FC<ChatBoxProps> = (props) => {
   const setPluginEnabled = usePluginStore((state) => state.setEnabled);
 
   const browserUseCloudAvailable = serverTools['browser-use-cloud']?.status === 'available';
+  const agentEffort = normalizeAgentEffort(props.agentEffort ?? DEFAULT_AGENT_EFFORT);
 
   const connectors = (
     [
@@ -585,6 +593,8 @@ export const ChatBox: React.FC<ChatBoxProps> = (props) => {
               title="Open Apex database viewer"
             />
           )}
+          <ApexEffortControl value={agentEffort} onChange={(value) => props.setAgentEffort?.(value)} />
+          <ApexActivityMonitor activities={props.agentActivities ?? []} isStreaming={props.isStreaming} />
           <IconButton
             icon="i-ph:shield-check"
             onClick={() => useSpiderStore.getState().openPanel()}

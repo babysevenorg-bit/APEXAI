@@ -22,6 +22,7 @@ import { getFilePaths, selectContext } from '~/lib/.server/llm/select-context';
 import { streamText, type StreamingOptions } from '~/lib/.server/llm/stream-text';
 import { extractPropertiesFromMessage } from '~/lib/.server/llm/utils';
 import { getApiKeysFromCookie, getProviderSettingsFromCookie } from '~/lib/api/cookies';
+import { capAgentEffortSteps, normalizeAgentEffort, withAgentEffortInstructions } from '~/lib/common/agentEffort';
 import { getAgentLoopProgress } from '~/lib/common/agentLoop';
 import { CONTINUE_PROMPT } from '~/lib/common/prompts/prompts';
 import { getStarterBuildProgress } from '~/lib/common/starterBuild';
@@ -68,9 +69,12 @@ async function chatAction({ context, request }: ActionFunctionArgs) {
     chatMode,
     agentMode,
     maxLLMSteps,
+    agentEffort: requestedAgentEffort,
     webSearchEnabled = true,
     connectorEnabled,
   } = body;
+
+  const agentEffort = normalizeAgentEffort(requestedAgentEffort);
 
   const messages = asMessages(body.messages);
   const starterBuild = chatMode === 'build' ? getStarterBuildProgress(messages) : getStarterBuildProgress([]);
@@ -341,12 +345,15 @@ async function chatAction({ context, request }: ActionFunctionArgs) {
           ...(neon || mongodb
             ? { databaseConnections: { ...(neon ? { neon } : {}), ...(mongodb ? { mongodb } : {}) } }
             : {}),
-          system: getWebResearchInstructions({
-            browserUseToolNames,
-            webToolNames: Object.keys(projectTools).filter(
-              (toolName) => toolName === 'web_search' || toolName === 'web_fetch',
-            ),
-          }),
+          system: withAgentEffortInstructions(
+            getWebResearchInstructions({
+              browserUseToolNames,
+              webToolNames: Object.keys(projectTools).filter(
+                (toolName) => toolName === 'web_search' || toolName === 'web_fetch',
+              ),
+            }),
+            agentEffort,
+          ),
 
           ...(hasTools
             ? { tools, ...(agentProgress.status !== 'inactive' ? { prepareStep: agentLoop.prepareStep } : {}) }
@@ -361,7 +368,11 @@ async function chatAction({ context, request }: ActionFunctionArgs) {
            * Agent mode can take several inspect/edit/check cycles, but keeps a
            * hard per-request ceiling even if the user's general step setting is higher.
            */
-          stopWhen: isStepCount(agentLoopEnabled ? Math.min(maxLLMSteps ?? 12, 12) : (maxLLMSteps ?? 1)),
+          stopWhen: isStepCount(
+            agentLoopEnabled
+              ? capAgentEffortSteps(agentEffort, Math.min(maxLLMSteps ?? 12, 12))
+              : capAgentEffortSteps(agentEffort, maxLLMSteps ?? 1),
+          ),
           timeout: recoveringAgent ? { stepMs: 660_000, totalMs: 900_000 } : { chunkMs: 45_000 },
           ...(recoveringAgent
             ? {

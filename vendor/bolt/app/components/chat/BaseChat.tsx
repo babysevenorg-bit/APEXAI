@@ -18,6 +18,7 @@ import ProgressCompilation from './ProgressCompilation';
 import { ShellWatchAlert } from './ShellWatchAlert';
 import StarterTemplates from './StarterTemplates';
 import { ToolApprovalTray } from './ToolApprovalTray';
+import type { AgentActivity } from './toolActivity';
 import { ExamplePrompts } from '~/components/chat/ExamplePrompts';
 import { ImportFolderButton } from '~/components/chat/ImportFolderButton';
 import { ImportZipButton } from '~/components/chat/ImportZipButton';
@@ -103,6 +104,9 @@ interface BaseChatProps {
   setChatMode?: (mode: 'discuss' | 'build') => void;
   agentMode?: boolean;
   setAgentMode?: (enabled: boolean) => void;
+  agentEffort?: number;
+  setAgentEffort?: (value: number) => void;
+  agentActivities?: AgentActivity[];
   append?: (message: UIMessage) => void;
   designScheme?: DesignScheme;
   setDesignScheme?: (scheme: DesignScheme) => void;
@@ -160,6 +164,9 @@ export const BaseChat = React.forwardRef<HTMLDivElement, BaseChatProps>(
       setChatMode,
       agentMode,
       setAgentMode,
+      agentEffort,
+      setAgentEffort,
+      agentActivities = [],
       append,
       designScheme,
       setDesignScheme,
@@ -656,6 +663,9 @@ export const BaseChat = React.forwardRef<HTMLDivElement, BaseChatProps>(
                   setChatMode={setChatMode}
                   agentMode={agentMode}
                   setAgentMode={setAgentMode}
+                  agentEffort={agentEffort}
+                  setAgentEffort={setAgentEffort}
+                  agentActivities={agentActivities}
                   designScheme={designScheme}
                   setDesignScheme={setDesignScheme}
                   selectedElement={selectedElement}

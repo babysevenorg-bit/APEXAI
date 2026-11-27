@@ -224,6 +224,7 @@ export const chatRequestSchema = z
     neon: databaseConnectionSchema.optional(),
     mongodb: databaseConnectionSchema.optional(),
     maxLLMSteps: z.number().int().min(1).max(REQUEST_LIMITS.MAX_LLM_STEPS).optional(),
+    agentEffort: z.number().int().min(0).max(100).optional(),
     webSearchEnabled: z.boolean().optional(),
     connectorEnabled: z
       .object({

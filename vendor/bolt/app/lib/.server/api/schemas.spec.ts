@@ -42,6 +42,7 @@ describe('chatRequestSchema', () => {
         credentials: { anonKey: 'anon', supabaseUrl: 'https://example.supabase.co' },
       },
       maxLLMSteps: 5,
+      agentEffort: 40,
     });
 
     expect(result.success).toBe(true);
@@ -74,6 +75,16 @@ describe('chatRequestSchema', () => {
     it('rejects a negative or fractional maxLLMSteps', () => {
       for (const steps of [0, -1, 1.5, Number.NaN]) {
         expect(chatRequestSchema.safeParse({ messages: [userMessage()], maxLLMSteps: steps }).success).toBe(false);
+      }
+    });
+
+    it('accepts only bounded integer agent effort', () => {
+      for (const effort of [0, 40, 100]) {
+        expect(chatRequestSchema.safeParse({ messages: [userMessage()], agentEffort: effort }).success).toBe(true);
+      }
+
+      for (const effort of [-1, 101, 1.5, Number.NaN]) {
+        expect(chatRequestSchema.safeParse({ messages: [userMessage()], agentEffort: effort }).success).toBe(false);
       }
     });
 

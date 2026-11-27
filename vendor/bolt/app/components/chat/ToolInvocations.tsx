@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { memo, useMemo, useState, useEffect, useRef } from 'react';
 import { createHighlighter, type Highlighter } from 'shiki';
 import { Markdown } from './Markdown';
-import { getToolDisplayError, getToolDisplayState } from './toolActivity';
+import { getToolActivityLabel, getToolDisplayError, getToolDisplayState } from './toolActivity';
 import { isAgentPlan, isServerAgentTool } from '~/lib/common/agentLoop';
 import { APEX_QUESTION_TOOL } from '~/lib/common/apexQuestion';
 import {
@@ -479,6 +479,7 @@ const ToolCallsList = memo(
             return (
               <motion.li
                 key={index}
+                data-agent-activity-id={toolCallId}
                 variants={toolVariants}
                 initial="hidden"
                 animate="visible"
@@ -503,7 +504,7 @@ const ToolCallsList = memo(
                       className="min-w-0 flex-1 truncate text-bolt-elements-textPrimary"
                       title={annotation?.toolDescription}
                     >
-                      {activityLabel(toolName, getToolInput(tool), getToolOutput(tool), displayState)}
+                      {getToolActivityLabel(toolName, getToolInput(tool), getToolOutput(tool), displayState)}
                     </span>
                     {state === 'input-available' && !fullAccess && !isServerAgentTool(toolName) && (
                       <span className="shrink-0 text-xs text-bolt-elements-textTertiary">Awaiting approval</span>
@@ -520,79 +521,6 @@ const ToolCallsList = memo(
     );
   },
 );
-
-function activityLabel(toolName: string, rawInput: unknown, rawOutput?: unknown, state?: string): string {
-  const input = rawInput && typeof rawInput === 'object' ? (rawInput as Record<string, unknown>) : {};
-  const output = rawOutput && typeof rawOutput === 'object' ? (rawOutput as Record<string, unknown>) : {};
-  const path = typeof input.path === 'string' ? input.path : '';
-  const shortPath = path.replace(/^\/home\/project\/?/, '');
-
-  if (state === 'output-error') {
-    if (toolName === 'agent_complete') {
-      return output.blocked === true ? 'Task blocked' : 'Completion criteria not met';
-    }
-
-    const command = input.command ?? output.command;
-
-    return `Failed: ${typeof command === 'string' ? command : shortPath || toolName}`;
-  }
-
-  if (output.status === 'waiting-for-install' && typeof output.command === 'string') {
-    return `Waiting for dependencies before ${output.command}`;
-  }
-
-  if (
-    state === 'output-available' &&
-    output.changed === false &&
-    ['project_write_file', 'project_replace_lines', 'project_patch_file'].includes(toolName)
-  ) {
-    return `Unchanged ${shortPath || 'project file'}`;
-  }
-
-  switch (toolName) {
-    case 'agent_plan':
-      return 'Plan and completion criteria recorded';
-    case 'agent_complete':
-      return output.blocked === true
-        ? 'Task blocked'
-        : output.completed === true
-          ? 'Completion criteria checked'
-          : 'Checking completion criteria';
-    case 'project_read_file':
-      return `Read ${shortPath || 'project file'}`;
-    case 'project_list_paths':
-      return 'Listed project files';
-    case 'project_search_content':
-      return 'Searched project files';
-    case 'project_find_related_files':
-      return `Found related files${shortPath ? ` for ${shortPath}` : ''}`;
-    case 'project_write_file':
-      return `${output.created === true ? 'Created' : output.created === false ? 'Edited' : state === 'output-available' ? 'Wrote' : 'Writing'} ${shortPath || 'project file'}`;
-    case 'project_patch_file':
-    case 'project_replace_lines':
-      return `${state === 'output-available' ? 'Edited' : 'Editing'} ${shortPath || 'project file'}`;
-    case 'project_create_directory':
-      return `${state === 'output-available' ? 'Created' : 'Creating'} ${shortPath || 'project directory'}`;
-    case 'project_delete_path':
-      return `${state === 'output-available' ? 'Deleted' : 'Deleting'} ${shortPath || 'project path'}`;
-    case 'project_run_command':
-      return `${state === 'process-running' ? 'Started' : state === 'output-available' ? 'Finished' : 'Running'} ${typeof input.command === 'string' ? input.command : 'project command'}`;
-    case 'project_get_process_output':
-      return state === 'process-running'
-        ? 'Command is still running'
-        : state === 'output-available'
-          ? 'Command finished'
-          : 'Checking command output';
-    case 'project_stop_process':
-      return 'Stopping command';
-    case 'web_search':
-      return 'Searching the web';
-    case 'web_fetch':
-      return 'Opening a web page';
-    default:
-      return `Using ${toolName}`;
-  }
-}
 
 function isExplorationTool(toolName: string): boolean {
   return ['project_read_file', 'project_list_paths', 'project_search_content', 'project_find_related_files'].includes(
@@ -684,7 +612,7 @@ function ToolActivityRow({
             : 'i-ph:file';
 
   return (
-    <div>
+    <div data-agent-activity-id={getToolCallId(tool)}>
       <div className="flex min-w-0 items-center gap-2 py-0.5 text-sm">
         <span className="flex h-4 w-4 shrink-0 items-center justify-center text-bolt-elements-textSecondary">
           {displayState === 'output-available' ? (
@@ -700,7 +628,7 @@ function ToolActivityRow({
           )}
         </span>
         <span className="min-w-0 flex-1 truncate text-bolt-elements-textPrimary" title={annotation?.toolDescription}>
-          {activityLabel(name, getToolInput(tool), getToolOutput(tool), displayState)}
+          {getToolActivityLabel(name, getToolInput(tool), getToolOutput(tool), displayState)}
         </span>
         {state === 'input-available' && !fullAccess && !isServerAgentTool(name) && (
           <span className="shrink-0 text-xs text-bolt-elements-textTertiary">Approval needed</span>

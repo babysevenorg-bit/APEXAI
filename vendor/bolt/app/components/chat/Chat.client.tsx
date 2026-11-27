@@ -7,12 +7,13 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { toast } from 'react-toastify';
 import { BaseChat } from './BaseChat';
-import { shouldContinueAfterToolResults } from './toolActivity';
+import { getAgentActivities, shouldContinueAfterToolResults } from './toolActivity';
 import type { ElementInfo } from '~/components/workbench/Inspector';
 import { openApexDatabaseTab } from '~/lib/apex-navigation';
 import { API_KEYS_UPDATED_EVENT, type ApiKeysUpdatedDetail } from '~/lib/api/apiKeys';
 import { removeSecureCookie, setSecureCookie } from '~/lib/api/secure-cookies';
 import { playAgentDoneSound, playAgentAttentionSound } from '~/lib/audio/notificationSounds';
+import { DEFAULT_AGENT_EFFORT, normalizeAgentEffort } from '~/lib/common/agentEffort';
 import { isServerAgentTool } from '~/lib/common/agentLoop';
 import {
   APEX_QUESTION_TOOL,
@@ -279,8 +280,18 @@ export const ChatImpl = memo(
     const [chatMode, setChatMode] = useState<'discuss' | 'build'>('build');
     const terminalContexts = useStore(terminalContextAttachments);
     const [agentMode, setAgentMode] = useState(() => Cookies.get('agentMode') === 'true');
+
+    const [agentEffort, setAgentEffort] = useState(() =>
+      normalizeAgentEffort(Cookies.get('agentEffort') ?? DEFAULT_AGENT_EFFORT),
+    );
+
     const [selectedElement, setSelectedElement] = useState<ElementInfo | null>(null);
     const mcpSettings = useMCPStore((state) => state.settings);
+
+    useEffect(() => {
+      setSecureCookie('agentEffort', String(agentEffort), { expires: 30 });
+    }, [agentEffort]);
+
     const installedPlugins = usePluginStore((state) => state.plugins);
     const initializePlugins = usePluginStore((state) => state.initialize);
 
@@ -329,6 +340,7 @@ export const ChatImpl = memo(
       contextOptimization: contextOptimizationEnabled,
       chatMode,
       agentMode,
+      agentEffort,
       designScheme,
       supabase: {
         isConnected: mcpSettings.connectorEnabled.supabase && supabaseConn.isConnected,
@@ -504,6 +516,12 @@ export const ChatImpl = memo(
     });
 
     const isLoading = status === 'submitted' || status === 'streaming';
+
+    const agentActivities = useMemo(
+      () => getAgentActivities({ messages, isStreaming: isLoading }),
+      [messages, isLoading],
+    );
+
     const messagesRef = useRef(messages);
     messagesRef.current = messages;
 
@@ -515,6 +533,8 @@ export const ChatImpl = memo(
     useEffect(() => {
       const unsubscribe = workbenchStore.projectGeneration.listen(() => {
         closeDatabaseViewer();
+        clearApexQuestion();
+        executingProjectCallsRef.current.clear();
 
         for (const controller of projectToolControllersRef.current.values()) {
           controller.abort();
@@ -1131,6 +1151,8 @@ export const ChatImpl = memo(
         stop();
       }
 
+      clearApexQuestion();
+      executingProjectCallsRef.current.clear();
       setMessages(initialMessages);
 
       setChatStarted(hasStoredMessages);
@@ -1908,6 +1930,9 @@ export const ChatImpl = memo(
           setAgentMode(enabled);
           setSecureCookie('agentMode', String(enabled), { expires: 30 });
         }}
+        agentEffort={agentEffort}
+        setAgentEffort={setAgentEffort}
+        agentActivities={agentActivities}
         designScheme={designScheme}
         setDesignScheme={setDesignScheme}
         selectedElement={selectedElement}

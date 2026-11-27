@@ -61,6 +61,20 @@ Credentials are stored in an encrypted JSON vault keyed by an HTTP-only session 
    handoff summary. Modes are scoped per project/session, so one browser
    session cannot change another session's permissions.
 
+In the Electron workbench, OpenCode-style `read`, `glob`, `grep` and `shell`
+requests are repaired to Apex's native `project_read_file`,
+`project_list_paths`, `project_search_content` and `project_run_command` tools;
+shell commands still require normal approval. Apex does not ship a child
+`subagent`/`task` runtime — requested delegation becomes visible `agent_plan`
+steps executed in the same reviewed project session.
+
+The workbench chat bar also exposes a bounded `agentEffort` percentage. The
+client persists it as a secure cookie and sends it in the validated chat body;
+the route converts it into prompt guidance and a narrower step ceiling without
+changing model routing or approval boundaries. The adjacent activity monitor is
+derived from message parts only, so it reports live and recent tool/plan work
+without creating delegated sessions or executing commands.
+
 The Workbench **Hybrid** tab exposes all four helpers and applies restored or
 edited files to the current code/diff/preview views. Generated projects also
 receive an `AGENTS.md` with inspect-edit-verify and secret-handling rules.

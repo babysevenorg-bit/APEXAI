@@ -18,6 +18,7 @@ describe('native tool prompt', () => {
     expect(prompt).toContain('For production, full-stack, SaaS, business or deployment requests');
     expect(prompt).toContain('focused tests for critical paths');
     expect(prompt).toContain('OpenCode-style read, glob, grep and shell requests map');
+    expect(prompt).toContain('Apex has no child subagent or task tool');
     expect(prompt).toContain('include questions about visual direction, dark/light appearance, and finish/typography');
     expect(prompt).toContain('short attribution comment');
     expect(prompt).toContain('Apex pre-creates the starter project files before a web-app build begins');

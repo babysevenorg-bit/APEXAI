@@ -1,6 +1,11 @@
 import type { UIMessage } from 'ai';
 import { describe, expect, it } from 'vitest';
-import { getToolDisplayError, getToolDisplayState, shouldContinueAfterToolResults } from './toolActivity';
+import {
+  getAgentActivities,
+  getToolDisplayError,
+  getToolDisplayState,
+  shouldContinueAfterToolResults,
+} from './toolActivity';
 
 describe('tool activity status', () => {
   it('shows application errors as failures even when the SDK says output-available', () => {
@@ -65,5 +70,78 @@ describe('tool result continuation', () => {
 
   it('continues after the browser supplies a result for a valid call in the same step', () => {
     expect(shouldContinue([invalid, completed])).toBe(true);
+  });
+});
+
+describe('agent activity monitor', () => {
+  const turn = (parts: UIMessage['parts']): UIMessage[] => [
+    { id: 'u1', role: 'user', parts: [{ type: 'text', text: 'build it' }] },
+    { id: 'a1', role: 'assistant', parts },
+  ];
+
+  it('reports thinking while streaming with no tool activity', () => {
+    const activities = getAgentActivities({ messages: turn([{ type: 'step-start' }]), isStreaming: true });
+
+    expect(activities[0]).toMatchObject({ state: 'thinking', stillRunning: true });
+  });
+
+  it('reports a pending native tool as still running', () => {
+    const activities = getAgentActivities({
+      messages: turn([
+        {
+          type: 'tool-project_read_file',
+          toolCallId: 'read-1',
+          state: 'input-available',
+          input: { path: '/home/project/src/app.tsx' },
+        },
+      ]),
+      isStreaming: true,
+    });
+
+    expect(activities[0]).toMatchObject({ state: 'tool-pending', stillRunning: true, label: 'Read src/app.tsx' });
+  });
+
+  it('keeps a background process visible as still running', () => {
+    const activities = getAgentActivities({
+      messages: turn([
+        {
+          type: 'tool-project_run_command',
+          toolCallId: 'run-1',
+          state: 'output-available',
+          input: { command: 'npm run dev' },
+          output: { status: 'running' },
+        },
+      ]),
+      isStreaming: false,
+    });
+
+    expect(activities[0]).toMatchObject({ state: 'process-running', stillRunning: true });
+  });
+
+  it('marks clarification questions as needing the user', () => {
+    const activities = getAgentActivities({
+      messages: turn([{ type: 'tool-apex_ask_question', toolCallId: 'ask-1', state: 'input-available', input: {} }]),
+      isStreaming: false,
+    });
+
+    expect(activities[0]).toMatchObject({ state: 'approval-needed', stillRunning: false });
+  });
+
+  it('does not show thinking after work finishes', () => {
+    const activities = getAgentActivities({
+      messages: turn([
+        {
+          type: 'tool-project_list_paths',
+          toolCallId: 'list-1',
+          state: 'output-available',
+          input: {},
+          output: { entries: [] },
+        },
+      ]),
+      isStreaming: false,
+    });
+
+    expect(activities).toHaveLength(1);
+    expect(activities[0]).toMatchObject({ state: 'done', stillRunning: false });
   });
 });

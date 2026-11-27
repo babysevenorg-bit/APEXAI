@@ -57,6 +57,15 @@ The workbench boots with:
 
 Laguna was chosen after live probes showed it reliably emits real newlines in `project_write_file` content. Nemotron models remain selectable for chat and planning but often flattened generated source in local probes.
 
+## Chat composer controls
+
+The chat bar includes two Apex-owned controls:
+
+- **Agent effort** (`40%` / Medium by default) is a bounded `0–100` setting sent as `agentEffort` with the next chat request. It adds deterministic behavior guidance to the system prompt and narrows the existing agent step ceiling; it never changes the selected provider/model, tool permissions, or shell approval path.
+- **Apex activity** opens a panel derived from the current turn's message/tool parts. It lists active and recent plan/tool steps, marks running work as “Still running,” and links to the matching tool row. It is a read-only monitor and never starts a background agent.
+
+Clarification questions are reconciled against the latest streamed tool input, so late additions cannot leave an undefined answer during rendering.
+
 ## Branding applied
 
 The vendored app now identifies as **Apex by Spyro Companies** everywhere a user normally looks:
@@ -106,7 +115,12 @@ These are contracts or legal notices, not product identity.
 | `app/lib/stores/settings.ts` | one-time bootstrap enables the Apex NVIDIA provider so the workbench is never left with zero providers |
 | `app/components/onboarding/FirstRunOnboarding.tsx` | Apex-only setup: profile, “Apex community key connected” (no other provider/model choice), MCP, appearance; skipping still leaves Apex enabled |
 | `app/components/header/Header.tsx` | always-visible “Apex Settings” button |
-| `app/components/chat/BaseChat.tsx` | intro shortcuts for Apex Settings, Apex API Keys, Plugins, and local docs |
+| `app/components/chat/BaseChat.tsx` | intro shortcuts for Apex Settings, Apex API Keys, Plugins, and local docs; effort/activity props flow into the composer |
+| `app/components/chat/ApexEffortControl.tsx` | battery-style, bounded effort percentage control with tier presets; changes behavior only and keeps the selected model |
+| `app/components/chat/ApexActivityMonitor.tsx` | read-only popover for active/recent plan and tool activity with still-running status and jump-to-tool-row links |
+| `app/components/chat/ApexQuestionDialog.tsx` | reconciles streamed/restored clarification questions so late question additions cannot crash rendering |
+| `app/lib/common/agentEffort.ts` | shared effort tiers, validation/normalization, prompt guidance, and step-ceiling cap |
+| `app/components/chat/toolActivity.ts` | shared activity labels and derivation from existing message parts; no new execution capability |
 | `app/components/sidebar/Menu.client.tsx` | Apex navigation grid (settings, keys, models, plugins, docs) |
 | `app/components/chat/ModelSelector.tsx` | Apex-specific fallback with an “Open Apex settings” button; displays the internal `OpenAILike` bridge as “Apex” and no longer treats it as a local provider |
 | `app/lib/apex-dashboard.ts` | same-origin local API URL derivation and the internal `OpenAILike` → “Apex” display-name mapping |
