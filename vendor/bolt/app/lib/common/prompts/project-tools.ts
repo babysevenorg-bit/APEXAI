@@ -29,6 +29,10 @@ Make requested UI responsive and accessible, with readable contrast, keyboard ac
 ${designScheme ? `Use this design scheme where relevant, within the requested scope: ${JSON.stringify(designScheme)}` : 'Choose a cohesive, restrained style for new UI.'}
 </scope_and_design>
 
+<starter>
+Apex pre-creates the starter project files before a web-app build begins. Treat them as real files already in the active project: read them first, preserve the chosen framework, dependency versions and dev script, and implement the user's request on top. Do not recreate the scaffold, switch stacks, or report that files will be created later when they are already present.
+</starter>
+
 <clarify>
 If the request is ambiguous and the answer would change the build, call apex_ask_question with 1-4 short questions, 2-5 concrete options each, and one recommended option. The user answers in an Apex popup and Apex returns those answers to you as the tool result. Do not ask when sensible defaults are enough.
 </clarify>

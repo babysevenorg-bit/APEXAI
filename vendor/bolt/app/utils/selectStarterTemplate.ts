@@ -1,6 +1,6 @@
 import ignore from 'ignore';
+import { APEX_DEFAULT_LOCAL_TEMPLATE, APEX_LOCAL_TEMPLATES } from './apexTemplates';
 import { STARTER_TEMPLATES } from './constants';
-import { APEX_EXPO_TEMPLATE_FILES } from './expoTemplate';
 import { createCommandActionsString, detectProjectCommands } from './projectCommands';
 import type { ProviderInfo } from '~/types/model';
 
@@ -127,11 +127,22 @@ export async function getTemplates(templateName: string, title?: string, signal?
   const githubRepo = template.githubRepo;
 
   /*
-   * Apex ships the Expo starter locally: the old remote template was still on
-   * SDK 53, and generation must not depend on GitHub availability or version.
+   * Apex starters are local text files. They are committed with the workbench,
+   * so the model sees the real project files before generation starts and a
+   * GitHub outage cannot change the stack or leave the project empty.
    */
-  const files =
-    template.name === 'Expo App' ? APEX_EXPO_TEMPLATE_FILES : await getGitHubRepoContent(githubRepo, signal);
+  let files: { name: string; path: string; content: string }[];
+
+  if (githubRepo.startsWith('local:')) {
+    files = APEX_LOCAL_TEMPLATES[githubRepo] ?? [];
+
+    if (!files.length) {
+      console.error(`Apex local starter "${githubRepo}" is missing; using the current React starter.`);
+      files = APEX_LOCAL_TEMPLATES[APEX_DEFAULT_LOCAL_TEMPLATE];
+    }
+  } else {
+    files = await getGitHubRepoContent(githubRepo, signal);
+  }
 
   if (!files.length) {
     throw new Error('The starter template did not contain any files.');

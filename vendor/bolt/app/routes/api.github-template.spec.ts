@@ -7,7 +7,7 @@ describe('GitHub template loader', () => {
 
   it('uses the default branch archive when GitHub has no available release', async () => {
     const zip = new JSZip();
-    zip.file('bolt-astro-basic-template-main/package.json', '{"scripts":{"dev":"astro dev"}}');
+    zip.file('fixture-template-main/package.json', '{"scripts":{"dev":"astro dev"}}');
 
     const archive = await zip.generateAsync({ type: 'arraybuffer' });
 
@@ -18,7 +18,7 @@ describe('GitHub template loader', () => {
     vi.stubGlobal('fetch', fetchMock);
 
     const response = await loader({
-      request: new Request('http://localhost/api/github-template?repo=blueberry-llm/bolt-astro-basic-template'),
+      request: new Request('http://localhost/api/github-template?repo=fixture/template'),
       context: { cloudflare: { ctx: { waitUntil: () => undefined } } },
     });
 
@@ -30,9 +30,6 @@ describe('GitHub template loader', () => {
         content: '{"scripts":{"dev":"astro dev"}}',
       },
     ]);
-    expect(fetchMock).toHaveBeenNthCalledWith(
-      2,
-      'https://codeload.github.com/blueberry-llm/bolt-astro-basic-template/zip/refs/heads/main',
-    );
+    expect(fetchMock).toHaveBeenNthCalledWith(2, 'https://codeload.github.com/fixture/template/zip/refs/heads/main');
   });
 });

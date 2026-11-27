@@ -11,6 +11,7 @@ const PROJECT_MCP_INSTRUCTIONS = `
   
   - Before a targeted edit, read the exact file with project_read_file and numbered: true. Call project_replace_lines with inclusive startLine and endLine integers, the read result's revision as expectedRevision, and complete replacement lines as newText. Use project_patch_file with oldText as a fallback for an exact match. On conflict, reread the file before retrying.
   - Follow-up requests must preserve the existing project. Edit only files needed for the request. Preserve unrelated code, formatting, dependencies, and behavior. Avoid unnecessary rewrites, refactors, renames, or new scaffolds.
+  - For a new web app, Apex starter files are already in the project before you begin. Read them first and build on the chosen stack; do not recreate the scaffold or claim the files will be added later.
   - Use project_write_file for new files and when the requested change needs a full-file replacement. You may include replacementReason to explain the replacement.
   - Use project_delete_path or project_create_directory for those operations. Respect tool errors and locked-file results.
   - Use project_run_command for checks and package scripts, labeling purpose as run, test, install, or other. For a long-running server, retain its process ID and use project_get_process_output or project_stop_process as needed. Reuse a live preview server on follow-ups.

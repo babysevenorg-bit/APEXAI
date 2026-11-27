@@ -12,6 +12,7 @@ describe('withDevelopmentCommentaryWorkstyle', () => {
     expect(enhanced).toContain('provide frequent short progress updates in plain English Markdown');
     expect(enhanced).toContain('Keep runtime load lightweight in WebContainer');
     expect(enhanced).toContain('call apex_ask_question with 1-4 short questions');
+    expect(enhanced).toContain('Apex starter files are already in the project before you begin');
   });
 
   it('should preserve existing workstyle and append MCP guidance only once', () => {

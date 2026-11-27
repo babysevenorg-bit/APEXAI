@@ -86,7 +86,8 @@ These are contracts or legal notices, not product identity.
 | `app/lib/modules/llm/manager.ts` | honor `VITE_APEX_DEFAULT_PROVIDER` |
 | `app/utils/constants.ts` | honor `VITE_APEX_DEFAULT_MODEL` |
 | `app/lib/modules/llm/providers/openai-like.ts` | prefer the Apex bridge and explicit verified model list |
-| `app/utils/selectStarterTemplate.ts` | fail-soft local scaffold when GitHub template fetch is blocked |
+| `app/utils/apexTemplates.ts` | Apex-owned, offline text scaffolds pinned to current framework majors, including pre-generation starter instructions |
+| `app/utils/selectStarterTemplate.ts` | resolves those local starter files before generation; remote GitHub templates remain a fallback for custom entries only |
 | `app/lib/.server/llm/agent-stream.ts` | preserve AI SDK v7's non-enumerable `provider` property through stream wrappers; recover printed JSON/XML tool calls, normalize legacy tool names, deduplicate calls, retry a step when a small model returns prose instead of a call, and emit a safe read-only inspection, minimal plan, or approved verified-process fallback call instead of surfacing a tool-choice violation |
 | `app/lib/.server/api/errors.ts` | translate transient upstream `502`/`503`/`504` failures into actionable retry-or-switch-model guidance instead of the generic provider-settings message |
 | `app/lib/.server/llm/stream-text.ts` | inject a compact chef-inspired backend contract into build-mode prompts: local stack, env vars, typed data layer, realtime/uploads guidance, realistic seed data, and verify-before-claiming |

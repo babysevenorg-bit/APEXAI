@@ -15,6 +15,7 @@ describe('native tool prompt', () => {
     expect(prompt).toContain('Use project_replace_lines with path, numeric startLine and endLine');
     expect(prompt).toContain('Use project_patch_file with oldText only as a fallback');
     expect(prompt).toContain('A simple or minimal page should stay simple');
+    expect(prompt).toContain('Apex pre-creates the starter project files before a web-app build begins');
     expect(prompt).not.toContain('<boltArtifact');
     expect(prompt).not.toContain('<boltAction');
     expect(prompt).not.toContain('bespoke masterpieces');

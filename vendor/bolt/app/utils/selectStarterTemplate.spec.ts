@@ -4,26 +4,19 @@ import { getTemplates, selectStarterTemplate } from './selectStarterTemplate';
 describe('getTemplates', () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it('instructs the model to implement the original request after importing a template', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn<typeof fetch>().mockResolvedValue(
-        new Response(
-          JSON.stringify([
-            { name: 'package.json', path: 'package.json', content: '{"scripts":{"dev":"vite"}}' },
-            { name: 'prompt', path: '.bolt/prompt', content: 'Keep the starter structure.' },
-          ]),
-          { status: 200, headers: { 'Content-Type': 'application/json' } },
-        ),
-      ),
-    );
+  it('uses the local Apex scaffold and instructs the model to implement the original request', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
 
     const result = await getTemplates('Vite React', 'Kanban board');
 
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(result?.files.some((file) => file.path === 'package.json')).toBe(true);
+    expect(result?.files.some((file) => file.path === 'src/App.tsx')).toBe(true);
     expect(result?.userMessage).toContain('Do not stop after a plan');
     expect(result?.userMessage).toContain('ask whether to proceed');
     expect(result?.userMessage).toContain('install dependencies if needed, start the app, and run relevant checks');
-    expect(result?.userMessage).toContain('Keep the starter structure.');
+    expect(result?.userMessage).toContain('Apex created these starter files before generation began');
     expect(result?.assistantMessage).toContain('<boltArtifact id="imported-files"');
     expect(result?.setupMessage).toContain('<boltArtifact id="project-setup"');
     expect(result?.setupMessage).toContain('<boltAction type="shell">npm install --no-audit --no-fund</boltAction>');
