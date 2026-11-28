@@ -1,0 +1,45 @@
+import { describe, expect, it } from 'vitest';
+import { getStaleModelReplacement } from './modelSelection';
+import type { ModelInfo } from '~/lib/modules/llm/types';
+
+const model = (name: string, label = name): ModelInfo => ({
+  name,
+  label,
+  provider: 'OpenAILike',
+  maxTokenAllowed: 8000,
+});
+
+describe('getStaleModelReplacement', () => {
+  it('keeps a model that is still available', () => {
+    expect(
+      getStaleModelReplacement({
+        model: 'poolside/laguna-xs-2.1',
+        providerName: 'OpenAILike',
+        modelList: [model('poolside/laguna-xs-2.1')],
+      }),
+    ).toBeUndefined();
+  });
+
+  it('prefers the Apex active entry over a stale saved label', () => {
+    expect(
+      getStaleModelReplacement({
+        model: 'Nemotron-3-Ultra-550b-A55b (OpenAI Compatible)',
+        providerName: 'OpenAILike',
+        modelList: [model('other-model'), model('poolside/laguna-xs-2.1', 'poolside/laguna-xs-2.1 (Apex active)')],
+      }),
+    ).toBe('poolside/laguna-xs-2.1');
+  });
+
+  it('waits for a populated list and ignores other providers', () => {
+    expect(
+      getStaleModelReplacement({ model: 'stale', providerName: undefined, modelList: [model('fresh')] }),
+    ).toBeUndefined();
+    expect(
+      getStaleModelReplacement({
+        model: 'stale',
+        providerName: 'OpenAILike',
+        modelList: [{ ...model('fresh'), provider: 'Anthropic' }],
+      }),
+    ).toBeUndefined();
+  });
+});

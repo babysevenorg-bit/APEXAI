@@ -101,6 +101,18 @@ describe('Apex design palette catalog', () => {
     }
   });
 
+  it('includes researched glass, crema and cyber dashboard presets', () => {
+    const researchedIds = ['glinui-glass-violet-dark', 'blurssism-crema-light', 'aoleme-cyber-dashboard-dark'];
+
+    for (const id of researchedIds) {
+      const preset = getDesignPalettePreset(id);
+      expect(preset, id).toBeDefined();
+      expect(preset?.sourceUrl).toMatch(/^https:\/\/github\.com\//);
+      expect(preset?.license).toMatch(/MIT/);
+      expect(DESIGN_QUESTION_PRESET_IDS).toContain(id as (typeof DESIGN_QUESTION_PRESET_IDS)[number]);
+    }
+  });
+
   it('resolves every design-guide answer combination to a curated scheme', () => {
     const directions: DesignGuideDirection[] = ['clean', 'developer', 'focus', 'fintech', 'bold'];
     const appearances: DesignGuideAppearance[] = ['dark', 'light'];

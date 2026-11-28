@@ -33,6 +33,9 @@ export const DESIGN_QUESTION_PRESET_IDS = [
   'material-3-light',
   'cyber-neon-dark',
   'apex-nebula-dark',
+  'glinui-glass-violet-dark',
+  'blurssism-crema-light',
+  'aoleme-cyber-dashboard-dark',
 ] as const;
 
 const presetsById = new Map(designPalettePresets.map((preset) => [preset.id, preset]));

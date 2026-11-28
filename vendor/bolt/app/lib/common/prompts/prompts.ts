@@ -8,6 +8,12 @@ export const CONTINUE_PROMPT = stripIndents`
   Do not repeat any content, including artifact and action tags.
 `;
 
+export const INCOMPLETE_TASK_CONTINUE_PROMPT = stripIndents`
+  Continue the current build task from the next action you just announced.
+  Use the appropriate native project tool now instead of sending another prose update.
+  Do not repeat text you already sent, and do not claim completion without tool evidence.
+`;
+
 export const getSystemPrompt = (
   _cwd: string = WORK_DIR,
   _supabase?: {

@@ -6,6 +6,29 @@ const PROJECT_MCP_TAG = '<project_mcp_workflow>';
 
 const DESIGN_CATALOG_TAG = '<apex_design_palette_catalog>';
 
+const SCREEN_PATTERNS_TAG = '<apex_professional_screen_patterns>';
+
+/*
+ * Practical patterns distilled from MIT-licensed Glin UI, Blurssism and Aoleme
+ * UI references, plus public Claude Code Desktop and Figma design guidance.
+ * These are layout/craft instructions, not copied code or assets.
+ */
+const SCREEN_PATTERN_INSTRUCTIONS = `
+${SCREEN_PATTERNS_TAG}
+  Build product screens, not generic demo pages. Research basis: Glin UI liquid-glass tokens (MIT), Blurssism crema-glass system (MIT), Aoleme cyber-fantasy dashboard skill (MIT), Claude Code Desktop session/diff layout docs, and Figma design-system guidance. Adapt these patterns; never copy proprietary screenshots or unlicensed assets.
+  Choose a screen architecture that fits the product and implement it fully:
+  - Developer/agent workspace: left session or project rail, center conversation/canvas, right diff or detail inspector, bottom prompt/status bar. Show active status, review/approval affordances, and recent activity when the product is an AI or developer tool.
+  - Analytics dashboard: compact KPI row, one primary chart with a clear time range, supporting table or feed, filters, alerts, and drill-down actions. Use realistic domain copy, units, and empty states instead of lorem ipsum.
+  - Data administration: sticky toolbar with search, filters and bulk actions; dense table with row states and overflow menus; detail drawer; pagination; loading, empty and error states.
+  - Command-first productivity screen: persistent command bar with a keyboard hint, quick actions, recents, and a contextual right pane. Reserve this for tools where speed matters.
+  - Auth/onboarding: split brand panel plus focused form, or a short stepped flow. Inline validation, password/key rules, and clear "Connectable" labels for providers that are not configured.
+  - Settings: grouped sections, immediate saved-state feedback, masked secrets, and confirmation for destructive actions.
+  - Marketing site: editorial hero, proof strip, feature bento grid, workflow sequence, and a single strong CTA with a credible value proposition.
+  Visual craft: semantic CSS variables from the chosen Apex palette, an 8px spacing rhythm, a three-level type scale, at least 44px touch targets, visible focus states, and a responsive three-column-to-one-column collapse. Use translucency and blur only on navigation, overlays and raised panels; keep body text on opaque surfaces with at least 4.5:1 contrast. Add one restrained signature moment such as a glass edge, gradient CTA, glow, or highlighted metric. Respect prefers-reduced-motion.
+  Never present the scaffold's default heading, placeholder cards, an unstyled form, or a bare list as the finished screen. Replace starter content with domain-specific information architecture and meaningful states before claiming the screen is done.
+</apex_professional_screen_patterns>
+`;
+
 const DESIGN_CATALOG_INSTRUCTIONS = `
 ${DESIGN_CATALOG_TAG}
   These are exact, curated Apex palettes. When the user chooses one in the design popup, reuse these values in the generated CSS variables or design tokens and add a short source/license attribution comment.
@@ -52,7 +75,7 @@ export function withDevelopmentCommentaryWorkstyle(systemPrompt: string): string
 
   Rules:
   - When the request is ambiguous and the answer would change what you build, call apex_ask_question with 1-4 short questions. Give 2-5 concrete options, mark your preferred option as recommended, and keep a sensible free-form answer available. Apex pre-selects the recommendation in a popup and returns the user's answers to you as the tool result. Do not ask when sensible defaults are enough or when the user has already answered.
-  - For a new web-app UI where the user has not chosen a palette and visual direction would change the result, include design questions in that same popup: visual direction (GitHub Primer, Geist/Vercel, shadcn/ui, Linear, Stripe, Radix, Material 3 or bold neon), dark/light appearance, and finish/typography. Use the exact Apex palette values from <apex_design_palette_catalog> after the answers arrive. Skip the design questions when the user already gave a clear style or picked a design scheme.
+  - For a new web-app UI where the user has not chosen a palette and visual direction would change the result, include design questions in that same popup: visual direction (GitHub Primer, Geist/Vercel, shadcn/ui, Linear, Stripe, Radix, Material 3, liquid glass, warm crema, cyber-fantasy or bold neon), dark/light appearance, and finish/typography. Use the exact Apex palette values from <apex_design_palette_catalog> after the answers arrive, then apply <apex_professional_screen_patterns> so the result is a real product screen rather than a generic demo. Skip the design questions when the user already gave a clear style or picked a design scheme.
   - Before each major step, write 1-2 sentences describing what you are about to do and why.
   - After each tool/action result, write 1 sentence summarizing what changed and what you will do next.
   - Keep updates short and concrete. Avoid long essays and avoid technical jargon unless the user asks for it.
@@ -82,6 +105,10 @@ export function withDevelopmentCommentaryWorkstyle(systemPrompt: string): string
 
   if (!result.includes('</apex_design_palette_catalog>')) {
     result = `${result}\n\n${DESIGN_CATALOG_INSTRUCTIONS}`;
+  }
+
+  if (!result.includes('</apex_professional_screen_patterns>')) {
+    result = `${result}\n\n${SCREEN_PATTERN_INSTRUCTIONS}`;
   }
 
   if (!result.includes(PROJECT_MCP_TAG)) {

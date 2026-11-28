@@ -39,6 +39,7 @@ const LazyWorkbench = lazy(() =>
   import('~/components/workbench/Workbench.client').then((m) => ({ default: m.Workbench })),
 );
 import type { ApexQuestionAnswer } from '~/lib/common/apexQuestion';
+import { getStaleModelReplacement } from '~/lib/common/modelSelection';
 import { StickToBottom, useStickToBottomContext } from '~/lib/hooks';
 import { usePenguinDatabase } from '~/lib/hooks/usePenguinDatabase';
 import type { ModelInfo } from '~/lib/modules/llm/types';
@@ -343,6 +344,22 @@ export const BaseChat = React.forwardRef<HTMLDivElement, BaseChatProps>(
           });
       }
     }, [providerList]);
+
+    /*
+     * A saved model can outlive the activated Apex model. Once the live list is
+     * available, repair the selection so the picker and the server agree.
+     */
+    useEffect(() => {
+      if (isModelLoading || !provider || modelList.length === 0) {
+        return;
+      }
+
+      const replacement = getStaleModelReplacement({ model, providerName: provider.name, modelList });
+
+      if (replacement) {
+        setModel?.(replacement);
+      }
+    }, [isModelLoading, model, modelList, provider, setModel]);
 
     const onApiKeysChange = async (providerName: string, apiKey: string) => {
       const newApiKeys = { ...apiKeys, [providerName]: apiKey };

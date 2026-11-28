@@ -16,6 +16,12 @@ describe('withDevelopmentCommentaryWorkstyle', () => {
     expect(enhanced).toContain('<apex_design_palette_catalog>');
     expect(enhanced).toContain('primer-dark');
     expect(enhanced).toContain('Apex starter files are already in the project before you begin');
+    expect(enhanced).toContain('<apex_professional_screen_patterns>');
+    expect(enhanced).toContain('Build product screens, not generic demo pages');
+    expect(enhanced).toContain('Developer/agent workspace');
+    expect(enhanced).toContain('glinui-glass-violet-dark');
+    expect(enhanced).toContain('blurssism-crema-light');
+    expect(enhanced).toContain('aoleme-cyber-dashboard-dark');
     expect(enhanced).toContain('treat a visual prototype as only the first step');
     expect(enhanced).toContain('focused tests for critical paths');
     expect(enhanced).toContain('Never call the app production-ready until the relevant checks pass');
@@ -28,6 +34,7 @@ describe('withDevelopmentCommentaryWorkstyle', () => {
     expect(enhanced).toContain('<workstyle>\nExisting instructions\n</workstyle>');
     expect(enhanced.match(/<workstyle>/g)).toHaveLength(1);
     expect(enhanced).toContain('<project_mcp_workflow>');
+    expect(enhanced.match(/<apex_professional_screen_patterns>/g)).toHaveLength(1);
     expect(withDevelopmentCommentaryWorkstyle(enhanced)).toBe(enhanced);
   });
 

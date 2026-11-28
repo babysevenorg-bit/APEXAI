@@ -18,6 +18,13 @@ export const MAX_AGENT_STEPS = 32;
  */
 export const MAX_IDENTICAL_WRITE_ATTEMPTS = 2;
 
+/**
+ * A small model can end a turn with a stated next action instead of calling the
+ * tool. Resume that turn a few times, but never let prose-only "continuations"
+ * consume the whole request budget.
+ */
+export const MAX_INCOMPLETE_TASK_CONTINUATIONS = 3;
+
 function hashText(value: string) {
   let hash = 2166136261;
 
@@ -381,6 +388,37 @@ export function getAgentLoopProgress(messages: AnyMessage[], enabled: boolean) {
     evidence,
     pendingProjectCalls,
   };
+}
+
+const INCOMPLETE_ACTION_PATTERN =
+  /\b(?:let me|let's|i(?:'ll| will| need to| have to|'m going to)|now i|next i|first i)\s+(?:(?:properly|quickly|now|just|then)\s+)?(?:fix|check|continue|update|rewrite|install|run|create|add|patch|inspect|read|review|verify|start|test|apply|complete|implement|resolve|repair|finish|look|try|make|build|remove|edit|configure|debug|re-?run|address|correct|change|search|find|write|replace|record|call|use|poll|wait)\b/i;
+
+/** Detect a turn that ended on "let me fix..." instead of actually calling the tool. */
+export function hasIncompleteTaskIntent(text: string | undefined): boolean {
+  if (!text) {
+    return false;
+  }
+
+  return INCOMPLETE_ACTION_PATTERN.test(text.trim().slice(-400));
+}
+
+export function shouldAutoContinueIncompleteTask({
+  text,
+  status,
+  enabled,
+  continuationCount,
+}: {
+  text: string | undefined;
+  status: string;
+  enabled: boolean;
+  continuationCount: number;
+}): boolean {
+  return (
+    enabled &&
+    status === 'pending' &&
+    continuationCount < MAX_INCOMPLETE_TASK_CONTINUATIONS &&
+    hasIncompleteTaskIntent(text)
+  );
 }
 
 export function getAgentCompletionProblems(progress: ReturnType<typeof getAgentLoopProgress>) {

@@ -23,8 +23,12 @@ import { streamText, type StreamingOptions } from '~/lib/.server/llm/stream-text
 import { extractPropertiesFromMessage } from '~/lib/.server/llm/utils';
 import { getApiKeysFromCookie, getProviderSettingsFromCookie } from '~/lib/api/cookies';
 import { capAgentEffortSteps, normalizeAgentEffort, withAgentEffortInstructions } from '~/lib/common/agentEffort';
-import { getAgentLoopProgress } from '~/lib/common/agentLoop';
-import { CONTINUE_PROMPT } from '~/lib/common/prompts/prompts';
+import {
+  getAgentLoopProgress,
+  MAX_INCOMPLETE_TASK_CONTINUATIONS,
+  shouldAutoContinueIncompleteTask,
+} from '~/lib/common/agentLoop';
+import { CONTINUE_PROMPT, INCOMPLETE_TASK_CONTINUE_PROMPT } from '~/lib/common/prompts/prompts';
 import { getStarterBuildProgress } from '~/lib/common/starterBuild';
 import { createMessage, getMessageText } from '~/lib/persistence/messageMigration';
 import { getPluginToolDescriptions, getPluginTools } from '~/lib/plugins/adapters';
@@ -113,6 +117,7 @@ async function chatAction({ context, request }: ActionFunctionArgs) {
      * finishReason 'length' could recurse without bound.
      */
     let responseSegments = 1;
+    let incompleteContinuations = 0;
 
     const uiStream = createChatUIMessageStream(messages, {
       async execute({ writer }) {
@@ -409,7 +414,7 @@ async function chatAction({ context, request }: ActionFunctionArgs) {
 
           abortSignal: request.signal,
           telemetry: { functionId: 'apex-chat' },
-          onStepEnd: ({ toolCalls, finishReason }) => {
+          onStepEnd: ({ toolCalls, toolResults, text, finishReason }) => {
             if (finishReason !== 'error') {
               recovery.stepSucceeded();
             }
@@ -456,6 +461,33 @@ async function chatAction({ context, request }: ActionFunctionArgs) {
                 });
               }
             });
+
+            /*
+             * Keep completed tool turns in the server-side message list. A
+             * continuation then sees the same evidence the browser already has
+             * instead of repeating work it cannot remember.
+             */
+            if (toolCalls.length > 0) {
+              processedMessages.push({
+                id: generateId(),
+                role: 'assistant',
+                parts: [
+                  { type: 'step-start' },
+                  ...(text ? [{ type: 'text', text }] : []),
+                  ...toolCalls.map((toolCall) => {
+                    const result = toolResults.find((candidate) => candidate.toolCallId === toolCall.toolCallId);
+
+                    return {
+                      type: `tool-${toolCall.toolName}`,
+                      toolCallId: toolCall.toolCallId,
+                      input: toolCall.input,
+                      state: result ? 'output-available' : 'input-available',
+                      output: result?.output,
+                    };
+                  }),
+                ],
+              } as UIMessage);
+            }
           },
           onEnd: async ({ text: content, finishReason, usage }) => {
             logger.debug('usage', JSON.stringify(usage));
@@ -470,78 +502,136 @@ async function chatAction({ context, request }: ActionFunctionArgs) {
               return;
             }
 
-            if (finishReason !== 'length') {
-              writer.write({
-                type: 'data-usage',
-                data: {
-                  completionTokens: cumulativeUsage.completionTokens,
-                  promptTokens: cumulativeUsage.promptTokens,
-                  totalTokens: cumulativeUsage.totalTokens,
-                },
-              });
+            const continueStream = async (prompt: string, label: string, message: string) => {
+              const lastUserMessage = processedMessages.filter((x) => x.role == 'user').slice(-1)[0];
+              const { model, provider } = extractPropertiesFromMessage(lastUserMessage);
+
+              processedMessages.push(
+                createMessage({ id: generateId(), role: 'assistant', text: content }) as UIMessage,
+              );
+              processedMessages.push(
+                createMessage({
+                  id: generateId(),
+                  role: 'user',
+                  text: `[Model: ${model}]\n\n[Provider: ${provider}]\n\n${prompt}`,
+                }) as UIMessage,
+              );
+
               writer.write({
                 type: 'data-progress',
                 data: {
                   type: 'progress',
-                  label: 'response',
-                  status: 'complete',
+                  label,
+                  status: 'in-progress',
                   order: progressCounter++,
-                  message: 'Response Generated',
+                  message,
                 } satisfies ProgressAnnotation,
               });
-              await new Promise((resolve) => setTimeout(resolve, 0));
+
+              const result = await streamText({
+                messages: [...processedMessages],
+                env: context.cloudflare?.env,
+                options,
+                apiKeys,
+                files,
+                providerSettings,
+                promptId,
+                contextOptimization,
+                contextFiles: filteredFiles,
+                chatMode,
+                agentMode,
+                designScheme,
+                summary,
+                messageSliceId,
+              });
+
+              writer.merge(
+                toUIMessageStream({
+                  stream: result.stream,
+                  sendStart: false,
+                  sendFinish: false,
+                  onError: mapStreamError,
+                }),
+              );
+            };
+
+            if (finishReason === 'length') {
+              if (responseSegments >= MAX_RESPONSE_SEGMENTS) {
+                throw Error('Cannot continue message: Maximum segments reached');
+              }
+
+              responseSegments += 1;
+
+              const switchesLeft = MAX_RESPONSE_SEGMENTS - responseSegments;
+
+              logger.info(
+                `Reached max token limit (${MAX_TOKENS}): Continuing message (${switchesLeft} switches left)`,
+              );
+              await continueStream(
+                CONTINUE_PROMPT,
+                'agent-continue',
+                `Response reached the token limit. Resuming the current step (${switchesLeft} left).`,
+              );
 
               return;
             }
 
-            if (responseSegments >= MAX_RESPONSE_SEGMENTS) {
-              throw Error('Cannot continue message: Maximum segments reached');
+            if (
+              shouldAutoContinueIncompleteTask({
+                text: content,
+                status: agentLoop.getProgress().status,
+                enabled: agentLoopEnabled,
+                continuationCount: incompleteContinuations,
+              })
+            ) {
+              incompleteContinuations += 1;
+
+              const attemptsLeft = MAX_INCOMPLETE_TASK_CONTINUATIONS - incompleteContinuations;
+
+              logger.info(
+                `Agent stopped before finishing: resuming the current step (attempt ${incompleteContinuations}).`,
+              );
+              await continueStream(
+                INCOMPLETE_TASK_CONTINUE_PROMPT,
+                'agent-continue',
+                `The model stopped mid-task. Resuming the current step (${incompleteContinuations}/${MAX_INCOMPLETE_TASK_CONTINUATIONS})${attemptsLeft > 0 ? `; ${attemptsLeft} left` : ''}.`,
+              );
+
+              return;
             }
 
-            responseSegments += 1;
+            if (incompleteContinuations > 0) {
+              writer.write({
+                type: 'data-progress',
+                data: {
+                  type: 'progress',
+                  label: 'agent-continue',
+                  status: 'complete',
+                  order: progressCounter++,
+                  message: 'Task resumed and finished.',
+                } satisfies ProgressAnnotation,
+              });
+            }
 
-            const switchesLeft = MAX_RESPONSE_SEGMENTS - responseSegments;
-
-            logger.info(`Reached max token limit (${MAX_TOKENS}): Continuing message (${switchesLeft} switches left)`);
-
-            const lastUserMessage = processedMessages.filter((x) => x.role == 'user').slice(-1)[0];
-            const { model, provider } = extractPropertiesFromMessage(lastUserMessage);
-            processedMessages.push(createMessage({ id: generateId(), role: 'assistant', text: content }) as UIMessage);
-            processedMessages.push(
-              createMessage({
-                id: generateId(),
-                role: 'user',
-                text: `[Model: ${model}]\n\n[Provider: ${provider}]\n\n${CONTINUE_PROMPT}`,
-              }) as UIMessage,
-            );
-
-            const result = await streamText({
-              messages: [...processedMessages],
-              env: context.cloudflare?.env,
-              options,
-              apiKeys,
-              files,
-              providerSettings,
-              promptId,
-              contextOptimization,
-              contextFiles: filteredFiles,
-              chatMode,
-              agentMode,
-              designScheme,
-              summary,
-              messageSliceId,
+            writer.write({
+              type: 'data-usage',
+              data: {
+                completionTokens: cumulativeUsage.completionTokens,
+                promptTokens: cumulativeUsage.promptTokens,
+                totalTokens: cumulativeUsage.totalTokens,
+              },
             });
-
-            writer.merge(
-              toUIMessageStream({
-                stream: result.stream,
-                sendStart: false,
-                sendFinish: false,
-                onError: mapStreamError,
-              }),
-            );
-
-            return;
+            writer.write({
+              type: 'data-progress',
+              data: {
+                type: 'progress',
+                label: 'response',
+                status: 'complete',
+                order: progressCounter++,
+                message: 'Response Generated',
+              } satisfies ProgressAnnotation,
+            });
+            await new Promise((resolve) => setTimeout(resolve, 0));
           },
         };
 

@@ -3,8 +3,11 @@ import {
   getAgentCompletionProblems,
   getAgentLoopInstructions,
   getAgentLoopProgress,
+  hasIncompleteTaskIntent,
   isServerAgentTool,
   MAX_AGENT_STEPS,
+  MAX_INCOMPLETE_TASK_CONTINUATIONS,
+  shouldAutoContinueIncompleteTask,
   type AgentPlan,
 } from './agentLoop';
 import type { AnyMessage } from '~/lib/persistence/messageMigration';
@@ -348,5 +351,33 @@ describe('agent build loop', () => {
     );
     expect(progress.status).toBe('pending');
     expect(getAgentCompletionProblems(progress)).toContain('Wait for pending project tool results before completing.');
+  });
+});
+
+describe('incomplete task continuation', () => {
+  it('recognizes an announced next action instead of a finished answer', () => {
+    expect(hasIncompleteTaskIntent('Let me fix the TypeScript errors by rewriting db.ts:')).toBe(true);
+    expect(hasIncompleteTaskIntent('I need to fix the db.ts types.\n\nooh')).toBe(true);
+    expect(hasIncompleteTaskIntent("Now let's run the typecheck.")).toBe(true);
+  });
+
+  it('does not continue a normal final answer or a request for user input', () => {
+    expect(hasIncompleteTaskIntent('The app is built and the checks pass.')).toBe(false);
+    expect(hasIncompleteTaskIntent('Let me know if you want any changes.')).toBe(false);
+    expect(hasIncompleteTaskIntent(undefined)).toBe(false);
+  });
+
+  it('only resumes an active pending task, with a hard attempt cap', () => {
+    const text = 'Let me fix the page imports:';
+    const base = { text, enabled: true, status: 'pending', continuationCount: 0 };
+
+    expect(shouldAutoContinueIncompleteTask({ ...base, continuationCount: 0 })).toBe(true);
+    expect(shouldAutoContinueIncompleteTask({ ...base, continuationCount: MAX_INCOMPLETE_TASK_CONTINUATIONS })).toBe(
+      false,
+    );
+    expect(shouldAutoContinueIncompleteTask({ ...base, status: 'ready' })).toBe(false);
+    expect(shouldAutoContinueIncompleteTask({ ...base, status: 'blocked' })).toBe(false);
+    expect(shouldAutoContinueIncompleteTask({ ...base, status: 'limited' })).toBe(false);
+    expect(shouldAutoContinueIncompleteTask({ ...base, enabled: false })).toBe(false);
   });
 });
