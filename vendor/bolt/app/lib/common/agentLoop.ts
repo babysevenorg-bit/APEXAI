@@ -11,6 +11,37 @@ import {
 
 export const MAX_AGENT_STEPS = 32;
 
+/**
+ * A byte-for-byte identical failed write cannot become valid by being sent
+ * again. Stop after the second attempt so a small model cannot consume the
+ * whole step budget replaying the same rejected content.
+ */
+export const MAX_IDENTICAL_WRITE_ATTEMPTS = 2;
+
+function hashText(value: string) {
+  let hash = 2166136261;
+
+  for (let index = 0; index < value.length; index++) {
+    hash ^= value.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+
+  return (hash >>> 0).toString(36);
+}
+
+function firstErrorLine(value: unknown) {
+  const text =
+    typeof value === 'string'
+      ? value
+      : value && typeof value === 'object' && 'message' in value && typeof value.message === 'string'
+        ? value.message
+        : 'Write failed';
+
+  const [line = text] = text.split(/\r?\n/);
+
+  return line.slice(0, 240);
+}
+
 /** These tools execute on the server and must never receive a client approval result. */
 export function isServerAgentTool(name: string | undefined): boolean {
   return name === 'agent_plan' || name === 'agent_complete';
@@ -77,6 +108,37 @@ export function getAgentLoopProgress(messages: AnyMessage[], enabled: boolean) {
   let retryCreatePath: string | undefined;
   let installingProcessId: string | undefined;
   let runningProcessId: string | undefined;
+  let repeatedWriteFailure: { path: string; error: string; attempts: number } | undefined;
+
+  const failedWrites = new Map<string, { path: string; count: number; error: string }>();
+
+  const recordFailedWrite = (path: string | undefined, content: unknown, error: unknown) => {
+    if (!path) {
+      return;
+    }
+
+    const normalizedError = firstErrorLine(error);
+    const signature = `${path}\u0000${hashText(typeof content === 'string' ? content : '')}\u0000${hashText(normalizedError)}`;
+    const count = (failedWrites.get(signature)?.count ?? 0) + 1;
+
+    failedWrites.set(signature, { path, count, error: normalizedError });
+
+    if (count >= MAX_IDENTICAL_WRITE_ATTEMPTS) {
+      repeatedWriteFailure = { path, error: normalizedError, attempts: count };
+    }
+  };
+
+  const clearFailedWrites = (path: string) => {
+    for (const [signature, record] of failedWrites) {
+      if (record.path === path) {
+        failedWrites.delete(signature);
+      }
+    }
+
+    if (repeatedWriteFailure?.path === path) {
+      repeatedWriteFailure = undefined;
+    }
+  };
 
   let pendingProjectCalls = false;
 
@@ -111,6 +173,16 @@ export function getAgentLoopProgress(messages: AnyMessage[], enabled: boolean) {
 
       if (name.startsWith('project_') && state === 'output-error') {
         lastFailure = position;
+      }
+
+      if (name === 'project_write_file' && state === 'output-error') {
+        const input = getToolInput(part) as Record<string, unknown> | undefined;
+
+        recordFailedWrite(
+          typeof input?.path === 'string' ? input.path : undefined,
+          input?.content,
+          output?.error ?? 'Invalid tool call',
+        );
       }
 
       if (state !== 'output-available' || !output) {
@@ -157,8 +229,31 @@ export function getAgentLoopProgress(messages: AnyMessage[], enabled: boolean) {
         }
       }
 
-      if (name === 'project_write_file' && failed && typeof output.retryCreatePath === 'string') {
-        retryCreatePath = output.retryCreatePath;
+      if (name === 'project_write_file' && failed) {
+        const input = getToolInput(part) as Record<string, unknown> | undefined;
+
+        const path =
+          typeof output.retryCreatePath === 'string'
+            ? output.retryCreatePath
+            : typeof input?.path === 'string'
+              ? input.path
+              : undefined;
+
+        recordFailedWrite(path, input?.content, output.error ?? 'Write failed');
+
+        if (typeof output.retryCreatePath === 'string') {
+          retryCreatePath = output.retryCreatePath;
+        }
+      }
+
+      if (
+        !failed &&
+        typeof output.path === 'string' &&
+        ['project_write_file', 'project_patch_file', 'project_replace_lines'].includes(name) &&
+        output.changed !== false &&
+        (output.written === true || output.patched === true)
+      ) {
+        clearFailedWrites(output.path);
       }
 
       if (!failed && output.path === retryCreatePath && (name === 'project_read_file' || output.written === true)) {
@@ -261,7 +356,7 @@ export function getAgentLoopProgress(messages: AnyMessage[], enabled: boolean) {
     !pendingProjectCalls;
   const status = !active
     ? 'inactive'
-    : denied || blocked
+    : denied || blocked || repeatedWriteFailure
       ? 'blocked'
       : completed
         ? 'ready'
@@ -276,6 +371,7 @@ export function getAgentLoopProgress(messages: AnyMessage[], enabled: boolean) {
     needsRepair: lastFailure > Math.max(lastEdit, lastPassingTest),
     needsCommandRepair: lastCommandFailure > Math.max(lastEdit, lastPassingTest),
     retryCreatePath,
+    repeatedWriteFailure,
     installingProcessId,
     runningProcessId,
     ran,
@@ -322,6 +418,12 @@ export function getAgentCompletionProblems(progress: ReturnType<typeof getAgentL
 export function getAgentLoopInstructions(progress: ReturnType<typeof getAgentLoopProgress>) {
   if (progress.status === 'inactive') {
     return '';
+  }
+
+  if (progress.repeatedWriteFailure) {
+    const { path, error, attempts } = progress.repeatedWriteFailure;
+
+    return `Stop retrying the same invalid write to ${JSON.stringify(path)}. Identical content failed ${attempts} times with: ${error}. Explain the blocker and list unmet completion criteria. Do not call tools. If the user asks to continue, read the file and submit a smaller corrected version.`;
   }
 
   if (progress.status === 'blocked') {

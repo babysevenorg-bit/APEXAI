@@ -227,7 +227,11 @@ function processResult(processId: string, record: ProcessRecord, reused = false)
           isError: true,
           error: missingCommand
             ? `Command not found: ${missingCommand} (exit code 127). If it is a project dependency, finish installing dependencies and retry ${record.command}.`
-            : `Command exited with code ${record.exitCode}.`,
+            : record.exitCode === 143
+              ? record.purpose === 'install'
+                ? 'Dependency installation was terminated with SIGTERM (exit code 143) before it completed. Rerun the install and wait for exit code 0.'
+                : 'Command was terminated with SIGTERM (exit code 143). It did not complete successfully.'
+              : `Command exited with code ${record.exitCode}.`,
         }
       : {}),
   };
@@ -751,22 +755,11 @@ export async function createProjectMcpBridge() {
           assertNotAborted(extra.signal);
           assertProjectCurrent();
 
-          if (purpose === 'run') {
-            const normalizeCommand = (value: string) =>
-              value.trim().replace(/^cd\s+(?:\/home\/project|['"]\/home\/project['"])\s*&&\s*/, '');
-            const existing = [...processes].find(
-              ([, record]) =>
-                record.purpose === 'run' &&
-                record.exitCode === undefined &&
-                normalizeCommand(record.command) === normalizeCommand(command),
-            );
-
-            if (existing) {
-              reused = true;
-              return existing[0];
-            }
-          }
-
+          /*
+           * APEX LOCAL PATCH: check installs before reusing a dev server. A stale
+           * server from before a fresh install is not proof that dependencies
+           * are available for the current project state.
+           */
           if (purpose === 'run' || purpose === 'test') {
             const activeInstalls = [...processes].filter(
               ([, record]) => record.purpose === 'install' && record.exitCode === undefined,
@@ -795,6 +788,22 @@ export async function createProjectMcpBridge() {
                   { command, purpose, installProcessId },
                 );
               }
+            }
+          }
+
+          if (purpose === 'run') {
+            const normalizeCommand = (value: string) =>
+              value.trim().replace(/^cd\s+(?:\/home\/project|['"]\/home\/project['"])\s*&&\s*/, '');
+            const existing = [...processes].find(
+              ([, record]) =>
+                record.purpose === 'run' &&
+                record.exitCode === undefined &&
+                normalizeCommand(record.command) === normalizeCommand(command),
+            );
+
+            if (existing) {
+              reused = true;
+              return existing[0];
             }
           }
 

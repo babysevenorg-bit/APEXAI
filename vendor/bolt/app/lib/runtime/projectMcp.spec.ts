@@ -127,6 +127,61 @@ describe('project command tools', () => {
     expect(spawn).toHaveBeenCalledTimes(exitCode === 0 ? 3 : 1);
   });
 
+  it('does not reuse a running dev server until a fresh install succeeds', async () => {
+    let finishDev!: (code: number) => void;
+
+    const dev = processWithOutput(
+      'server ready\n',
+      new Promise<number>((resolve) => {
+        finishDev = resolve;
+      }),
+    );
+    dev.kill.mockImplementation(() => finishDev(143));
+
+    const installExit = Promise.withResolvers<number>();
+    const install = processWithOutput('installing\n', installExit.promise);
+    install.kill.mockImplementation(() => installExit.resolve(143));
+
+    spawn.mockReset();
+    spawn.mockResolvedValueOnce(dev).mockResolvedValueOnce(install);
+    bridge = await createProjectMcpBridge();
+
+    const first = await bridge.callTool('project_run_command', { command: 'npm run dev', purpose: 'run' });
+
+    const startedInstall = await bridge.callTool('project_run_command', {
+      command: 'npm install',
+      purpose: 'install',
+    });
+
+    const firstProcessId = (first.structuredContent as { processId: string }).processId;
+    const installProcessId = (startedInstall.structuredContent as { processId: string }).processId;
+
+    const blocked = await bridge.callTool('project_run_command', { command: 'npm run dev', purpose: 'run' });
+    expect(blocked.structuredContent).toMatchObject({ status: 'waiting-for-install', installProcessId });
+    expect(spawn).toHaveBeenCalledTimes(2);
+
+    installExit.resolve(0);
+
+    const reused = await bridge.callTool('project_run_command', {
+      command: 'cd /home/project && npm run dev',
+      purpose: 'run',
+    });
+    expect(reused.structuredContent).toMatchObject({ processId: firstProcessId, reused: true });
+    expect(spawn).toHaveBeenCalledTimes(2);
+  });
+
+  it('explains a SIGTERM install instead of reporting only the exit code', async () => {
+    spawn.mockReset();
+    spawn.mockResolvedValueOnce(processWithOutput('', 143));
+    bridge = await createProjectMcpBridge();
+
+    const result = await bridge.callTool('project_run_command', { command: 'npm install', purpose: 'install' });
+    expect(result.structuredContent).toMatchObject({
+      exitCode: 143,
+      error: expect.stringContaining('SIGTERM'),
+    });
+  });
+
   it('names a missing dependency executable when a command exits with 127', async () => {
     spawn.mockResolvedValueOnce(processWithOutput('jsh: command not found: vite\n', 127));
     bridge = await createProjectMcpBridge();

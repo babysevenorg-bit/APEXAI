@@ -1,6 +1,11 @@
 import { tool, type Instructions } from 'ai';
 import { z } from 'zod';
 import { getAgentCompletionProblems, getAgentLoopInstructions, getAgentLoopProgress } from '~/lib/common/agentLoop';
+import {
+  getStarterBuildInstructions,
+  getStarterBuildProgress,
+  getStarterBuildToolChoice,
+} from '~/lib/common/starterBuild';
 import type { AnyMessage } from '~/lib/persistence/messageMigration';
 
 export const agentPlanSchema = z
@@ -37,6 +42,7 @@ export function createAgentLoopTools<TaskToolName extends string = never>(
   enabled: boolean,
   requiresPreview: boolean,
   taskToolNames?: TaskToolName[],
+  starterBuild?: ReturnType<typeof getStarterBuildProgress>,
 ) {
   let currentMessages = messages;
 
@@ -143,8 +149,11 @@ export function createAgentLoopTools<TaskToolName extends string = never>(
       ];
 
       const progress = getAgentLoopProgress(currentMessages, enabled);
+      const starterToolChoice = starterBuild ? getStarterBuildToolChoice(starterBuild) : undefined;
+      const starterGuidance = starterBuild ? getStarterBuildInstructions(starterBuild) : '';
 
       const guidance = [
+        starterGuidance,
         getAgentLoopInstructions(progress),
         progress.status === 'pending'
           ? 'Use the supplied tools interface to make actual tool calls. Never print tool-call JSON or a promise to act in place of calling a tool. Follow each tool input schema exactly. agent_plan needs goal (string), steps (array of strings), criteria (array of objects with unique id and description strings), and requiresPreview (boolean).'
@@ -155,7 +164,9 @@ export function createAgentLoopTools<TaskToolName extends string = never>(
 
       const instructions =
         initialInstructions === undefined
-          ? {}
+          ? starterGuidance
+            ? { instructions: starterGuidance }
+            : {}
           : {
               instructions:
                 typeof initialInstructions === 'string'
@@ -166,7 +177,7 @@ export function createAgentLoopTools<TaskToolName extends string = never>(
                     ],
             };
 
-      if (['blocked', 'limited', 'ready'].includes(progress.status)) {
+      if (['blocked', 'limited', 'ready'].includes(progress.status) || starterToolChoice === 'none') {
         return { ...instructions, toolChoice: 'none' as const };
       }
 

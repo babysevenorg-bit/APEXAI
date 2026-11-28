@@ -5,6 +5,7 @@ import { createAgentLoopTools } from './agent-loop';
 import { repairBuildToolCall } from './project-tool-input';
 import { toSafeStreamErrorMessage } from '~/lib/.server/api/errors';
 import type { AgentPlan } from '~/lib/common/agentLoop';
+import { getStarterBuildProgress, MAX_STARTER_BUILD_STEPS, STARTER_BUILD_FLAG } from '~/lib/common/starterBuild';
 import type { AnyMessage } from '~/lib/persistence/messageMigration';
 
 const plan: AgentPlan = {
@@ -65,6 +66,25 @@ describe('agent plan and completion tools', () => {
   it('exposes the running preview process for a verified missing-call fallback', () => {
     const loop = createAgentLoopTools(verified, true, true);
     expect(loop.getProgress()).toMatchObject({ runningProcessId: 'server' });
+  });
+
+  it('honors the starter build step cap in prepareStep', () => {
+    const handoff: AnyMessage = {
+      role: 'user',
+      metadata: { flags: [STARTER_BUILD_FLAG] },
+      content: 'Continue the original request.',
+    };
+    const steps = Array.from({ length: MAX_STARTER_BUILD_STEPS }, (_, index) => [
+      { type: 'step-start' },
+      part('project_list_paths', { paths: [] }, `list-${index}`),
+    ]).flat();
+
+    const messages: AnyMessage[] = [handoff, { role: 'assistant', parts: steps }];
+    const loop = createAgentLoopTools(messages, true, true, ['project_list_paths'], getStarterBuildProgress(messages));
+
+    const prepared = loop.prepareStep({ steps: [], initialInstructions: 'Base instructions.' });
+    expect(prepared.toolChoice).toBe('none');
+    expect(prepared.instructions).toContain('12-step limit');
   });
 
   it.each([

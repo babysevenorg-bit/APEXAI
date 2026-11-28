@@ -296,6 +296,7 @@ async function chatAction({ context, request }: ActionFunctionArgs) {
           agentLoopEnabled,
           starterBuild.status !== 'inactive',
           [...Object.keys(mcpTools), ...Object.keys(projectTools), ...Object.keys(pluginTools)],
+          starterBuild,
         );
 
         const agentTools = agentProgress.status !== 'inactive' ? agentLoop.tools : {};
@@ -317,20 +318,22 @@ async function chatAction({ context, request }: ActionFunctionArgs) {
         const tools = { ...mcpTools, ...projectTools, ...pluginTools, ...agentTools };
         const pluginToolDescriptions = getPluginToolDescriptions(enabledPlugins);
         const hasTools = Object.keys(tools).length > 0;
-        const recoveringAgent = agentProgress.status === 'pending';
+        const starterRecoveryBlocked = starterBuild.status === 'limited' || starterBuild.status === 'denied';
+        const recoveringAgent = agentProgress.status === 'pending' && !starterRecoveryBlocked;
+
+        let retryCount = 0;
 
         const notifyRetry = (reason: 'tool-call' | 'provider') => {
+          retryCount++;
+
           writer.write({
             type: 'data-progress',
             data: {
               type: 'progress',
-              label: 'response',
+              label: 'agent-retry',
               status: 'in-progress',
               order: progressCounter++,
-              message:
-                reason === 'tool-call'
-                  ? 'The model missed a required tool call. Retrying the current step; completed work is preserved.'
-                  : 'Provider response stalled. Retrying the current step; completed work is preserved.',
+              message: `${reason === 'tool-call' ? 'The model missed a required tool call' : 'Provider response stalled'}. Retrying the current step (${retryCount}); completed work is preserved.`,
             } satisfies ProgressAnnotation,
           });
         };
@@ -373,7 +376,13 @@ async function chatAction({ context, request }: ActionFunctionArgs) {
               ? capAgentEffortSteps(agentEffort, Math.min(maxLLMSteps ?? 12, 12))
               : capAgentEffortSteps(agentEffort, maxLLMSteps ?? 1),
           ),
-          timeout: recoveringAgent ? { stepMs: 660_000, totalMs: 900_000 } : { chunkMs: 45_000 },
+
+          /*
+           * Free shared models can be slow, but an 11-minute step leaves the
+           * desktop app looking hung. Keep generous per-step and total ceilings
+           * while making a genuinely stalled response surface its error sooner.
+           */
+          timeout: recoveringAgent ? { stepMs: 300_000, totalMs: 420_000 } : { chunkMs: 45_000 },
           ...(recoveringAgent
             ? {
                 streamRetries: 0,

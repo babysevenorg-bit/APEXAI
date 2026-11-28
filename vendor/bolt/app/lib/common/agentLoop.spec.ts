@@ -106,6 +106,38 @@ describe('agent build loop', () => {
     expect(recovered.needsRepair).toBe(false);
   });
 
+  it('stops after the same invalid write content fails twice but allows a corrected attempt', () => {
+    const path = 'src/Clock.tsx';
+    const content = 'export const Clock = () => <main>';
+    const error = 'Syntax check failed for src/Clock.tsx: Unexpected token';
+
+    const failedWrite = (id: string, source = content) => ({
+      type: 'tool-project_write_file',
+      toolCallId: id,
+      input: { path, content: source, overwrite: false },
+      state: 'output-available',
+      output: { isError: true, retryCreatePath: path, error },
+    });
+
+    const first = getAgentLoopProgress([user, response(planned, failedWrite('write-1'))], true);
+    expect(first.status).toBe('pending');
+    expect(first.repeatedWriteFailure).toBeUndefined();
+
+    const repeatedMessages = [user, response(planned, failedWrite('write-1'), failedWrite('write-2'))];
+    const repeated = getAgentLoopProgress(repeatedMessages, true);
+    expect(repeated.status).toBe('blocked');
+    expect(repeated.repeatedWriteFailure).toMatchObject({ path, attempts: 2 });
+    expect(getAgentLoopInstructions(repeated)).toContain('Stop retrying the same invalid write');
+
+    const saved = result('project_write_file', { path, written: true });
+    expect(getAgentLoopProgress([...repeatedMessages, response(saved)], true).repeatedWriteFailure).toBeUndefined();
+
+    const corrected = failedWrite('write-3', 'export const Clock = () => <main />');
+    expect(getAgentLoopProgress([user, response(planned, failedWrite('write-1'), corrected)], true).status).toBe(
+      'pending',
+    );
+  });
+
   it('requires a recorded plan, real execution, passing verification and explicit completion', () => {
     const initial = getAgentLoopProgress([user, response({ type: 'text', text: 'I will build it.' })], true);
     expect(initial.status).toBe('pending');
