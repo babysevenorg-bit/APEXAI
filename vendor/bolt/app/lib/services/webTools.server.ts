@@ -613,7 +613,11 @@ async function duckDuckGoImageSearch(query: string, limit = 5): Promise<WebImage
 
     const apiType = apiResponse.headers.get('content-type')?.toLowerCase() ?? '';
 
-    if (!apiType.includes('application/json')) {
+    if (
+      !apiType.includes('application/json') &&
+      !apiType.includes('application/x-javascript') &&
+      !apiType.includes('text/javascript')
+    ) {
       await apiResponse.body?.cancel();
       throw new Error('DuckDuckGo image search returned an unexpected response');
     }
