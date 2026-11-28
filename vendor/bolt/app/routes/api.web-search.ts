@@ -174,10 +174,11 @@ export async function action({ request, context }: ActionFunctionArgs) {
       }
 
       const results = await webImageSearch(parsed.data.query, parsed.data.limit ?? 5);
+      const source = results[0]?.source ?? 'No image sources';
 
       return Response.json({
         success: true,
-        data: { query: parsed.data.query, source: 'Wikimedia Commons', results },
+        data: { query: parsed.data.query, source, results },
       });
     }
 

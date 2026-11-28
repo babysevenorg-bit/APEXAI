@@ -13,6 +13,8 @@ const MAX_REDIRECTS = 4;
 const REQUEST_TIMEOUT_MS = 10_000;
 const SEARCH_ENDPOINT = 'https://html.duckduckgo.com/html/';
 const IMAGE_SEARCH_ENDPOINT = 'https://commons.wikimedia.org/w/api.php';
+const DUCKDUCKGO_IMAGE_PAGE_ENDPOINT = 'https://duckduckgo.com/';
+const DUCKDUCKGO_IMAGE_API_ENDPOINT = 'https://duckduckgo.com/i.js';
 const MAX_IMAGE_SEARCH_BYTES = 2_000_000;
 
 const FETCH_HEADERS = {
@@ -24,6 +26,12 @@ const FETCH_HEADERS = {
 const IMAGE_SEARCH_HEADERS = {
   'User-Agent': FETCH_HEADERS['User-Agent'],
   Accept: 'application/json',
+};
+
+const DUCKDUCKGO_IMAGE_HEADERS = {
+  'User-Agent': FETCH_HEADERS['User-Agent'],
+  Accept: 'application/json, text/html;q=0.9',
+  Referer: 'https://duckduckgo.com/',
 };
 
 export interface WebFetchResult {
@@ -347,10 +355,19 @@ function metadataText(info: CommonsImageInfo, key: string): string {
 }
 
 /**
- * Search Wikimedia Commons for openly licensed image candidates. Returns URLs and
- * attribution metadata only; Apex never converts third-party images into project files.
+ * Search openly licensed image candidates first, then fall back to a general
+ * web image index when Wikimedia is unreachable. Returns URLs and attribution
+ * metadata only; Apex never converts third-party images into project files.
  */
 export async function webImageSearch(query: string, limit = 5): Promise<WebImageResult[]> {
+  try {
+    return await commonsImageSearch(query, limit);
+  } catch {
+    return duckDuckGoImageSearch(query, limit);
+  }
+}
+
+async function commonsImageSearch(query: string, limit = 5): Promise<WebImageResult[]> {
   const normalized = query.trim();
 
   if (!normalized || normalized.length > 500) {
@@ -454,6 +471,174 @@ export async function webImageSearch(query: string, limit = 5): Promise<WebImage
         license: metadataText(info, 'LicenseShortName').slice(0, 120),
         description: metadataText(info, 'ImageDescription').slice(0, 600),
         source: 'Wikimedia Commons',
+      });
+
+      if (results.length >= safeLimit) {
+        break;
+      }
+    }
+
+    return results;
+  } catch (error) {
+    if (controller.signal.aborted) {
+      throw new Error('Image search timed out after 10 seconds');
+    }
+
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+type DuckDuckGoImageResult = {
+  title?: string;
+  image?: string;
+  thumbnail?: string;
+  url?: string;
+  source?: string;
+};
+
+/** Keyless fallback for image candidates when Wikimedia's API is unreachable. */
+async function duckDuckGoImageSearch(query: string, limit = 5): Promise<WebImageResult[]> {
+  const normalized = query.trim();
+
+  if (!normalized || normalized.length > 500) {
+    throw new Error('Image search query must be between 1 and 500 characters');
+  }
+
+  const safeLimit = Math.max(1, Math.min(10, Math.floor(limit)));
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+
+  try {
+    const pageUrl = new URL(DUCKDUCKGO_IMAGE_PAGE_ENDPOINT);
+
+    pageUrl.searchParams.set('q', normalized);
+    pageUrl.searchParams.set('iax', 'images');
+    pageUrl.searchParams.set('ia', 'images');
+
+    let current = pageUrl;
+    let pageResponse: Response | undefined;
+
+    for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects++) {
+      pageResponse = await fetch(current, {
+        headers: DUCKDUCKGO_IMAGE_HEADERS,
+        signal: controller.signal,
+        redirect: 'manual',
+      });
+
+      if (![301, 302, 303, 307, 308].includes(pageResponse.status)) {
+        break;
+      }
+
+      const location = pageResponse.headers.get('location');
+
+      if (!location || redirects === MAX_REDIRECTS) {
+        await pageResponse.body?.cancel();
+        throw new Error('DuckDuckGo image search redirected too many times');
+      }
+
+      await pageResponse.body?.cancel();
+      current = validatePublicHttpUrl(new URL(location, current).href);
+
+      if (current.hostname !== 'duckduckgo.com' && !current.hostname.endsWith('.duckduckgo.com')) {
+        throw new Error('DuckDuckGo image search redirected to an unsupported host');
+      }
+    }
+
+    if (!pageResponse?.ok) {
+      await pageResponse?.body?.cancel();
+      throw new Error('DuckDuckGo image search failed to load its search token');
+    }
+
+    const pageType = pageResponse.headers.get('content-type')?.toLowerCase() ?? '';
+
+    if (!pageType.includes('text/html')) {
+      await pageResponse.body?.cancel();
+      throw new Error('DuckDuckGo image search returned an unexpected page');
+    }
+
+    const { text: html } = await readBounded(pageResponse, 1_000_000);
+
+    const vqd =
+      html.match(/\bvqd=["']?([\d-]{3,})/)?.[1] ?? html.match(/name=["']vqd["'][^>]*content=["']([\d-]{3,})/i)?.[1];
+
+    if (!vqd) {
+      throw new Error('DuckDuckGo did not return an image search token');
+    }
+
+    const apiUrl = new URL(DUCKDUCKGO_IMAGE_API_ENDPOINT);
+
+    apiUrl.searchParams.set('l', 'us-en');
+    apiUrl.searchParams.set('o', 'json');
+    apiUrl.searchParams.set('q', normalized);
+    apiUrl.searchParams.set('vqd', vqd);
+    apiUrl.searchParams.set('f', ',,,');
+    apiUrl.searchParams.set('p', '1');
+
+    current = apiUrl;
+
+    let apiResponse: Response | undefined;
+
+    for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects++) {
+      apiResponse = await fetch(current, {
+        headers: DUCKDUCKGO_IMAGE_HEADERS,
+        signal: controller.signal,
+        redirect: 'manual',
+      });
+
+      if (![301, 302, 303, 307, 308].includes(apiResponse.status)) {
+        break;
+      }
+
+      const location = apiResponse.headers.get('location');
+
+      if (!location || redirects === MAX_REDIRECTS) {
+        await apiResponse.body?.cancel();
+        throw new Error('DuckDuckGo image results redirected too many times');
+      }
+
+      await apiResponse.body?.cancel();
+      current = validatePublicHttpUrl(new URL(location, current).href);
+
+      if (current.hostname !== 'duckduckgo.com' && !current.hostname.endsWith('.duckduckgo.com')) {
+        throw new Error('DuckDuckGo image results redirected to an unsupported host');
+      }
+    }
+
+    if (!apiResponse?.ok) {
+      await apiResponse?.body?.cancel();
+      throw new Error('DuckDuckGo image search failed to return results');
+    }
+
+    const apiType = apiResponse.headers.get('content-type')?.toLowerCase() ?? '';
+
+    if (!apiType.includes('application/json')) {
+      await apiResponse.body?.cancel();
+      throw new Error('DuckDuckGo image search returned an unexpected response');
+    }
+
+    const { text } = await readBounded(apiResponse, MAX_IMAGE_SEARCH_BYTES);
+    const body = JSON.parse(text) as { results?: DuckDuckGoImageResult[] };
+    const results: WebImageResult[] = [];
+
+    for (const candidate of body.results ?? []) {
+      const imageUrl = publicImageUrl(candidate.image);
+      const pageUrl = publicImageUrl(candidate.url);
+
+      if (!imageUrl || !pageUrl) {
+        continue;
+      }
+
+      results.push({
+        title: stripTags(candidate.title ?? '').slice(0, 300) || 'Untitled image',
+        imageUrl,
+        thumbnailUrl: publicImageUrl(candidate.thumbnail) ?? imageUrl,
+        pageUrl,
+        author: '',
+        license: 'Verify license at source',
+        description: '',
+        source: 'DuckDuckGo Images',
       });
 
       if (results.length >= safeLimit) {

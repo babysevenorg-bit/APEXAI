@@ -81,4 +81,53 @@ describe('webImageSearch', () => {
 
     await expect(webImageSearch('local')).resolves.toEqual([]);
   });
+
+  it('falls back to DuckDuckGo Images when Wikimedia is unreachable', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+
+      if (url.hostname === 'commons.wikimedia.org') {
+        throw new Error('fetch failed');
+      }
+
+      if (url.pathname === '/') {
+        return new Response('<html><meta name="vqd" content="4-12345"></html>', {
+          status: 200,
+          headers: { 'content-type': 'text/html' },
+        });
+      }
+
+      return new Response(
+        JSON.stringify({
+          results: [
+            {
+              title: 'Mountain panorama',
+              image: 'https://images.example.com/mountain.jpg',
+              thumbnail: 'https://images.example.com/thumb.jpg',
+              url: 'https://photos.example.com/mountain',
+              source: 'Bing',
+            },
+          ],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    });
+
+    vi.stubGlobal('fetch', fetchMock);
+
+    const results = await webImageSearch('mountain panorama', 3);
+
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(new URL(String(fetchMock.mock.calls[1][0])).hostname).toBe('duckduckgo.com');
+    expect(new URL(String(fetchMock.mock.calls[2][0])).pathname).toBe('/i.js');
+    expect(results).toHaveLength(1);
+    expect(results[0]).toMatchObject({
+      title: 'Mountain panorama',
+      imageUrl: 'https://images.example.com/mountain.jpg',
+      thumbnailUrl: 'https://images.example.com/thumb.jpg',
+      pageUrl: 'https://photos.example.com/mountain',
+      license: 'Verify license at source',
+      source: 'DuckDuckGo Images',
+    });
+  });
 });

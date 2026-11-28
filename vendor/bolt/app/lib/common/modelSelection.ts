@@ -20,9 +20,15 @@ export function getStaleModelReplacement({
 
   const available = modelList.filter((entry) => entry.provider === providerName && entry.name);
 
-  if (available.length === 0 || available.some((entry) => entry.name === model)) {
+  if (available.length === 0) {
     return undefined;
   }
 
-  return (available.find((entry) => entry.label.includes('Apex active')) ?? available[0]).name;
+  const active = available.find((entry) => entry.label.includes('Apex active'));
+
+  if (!active || active.name === model) {
+    return undefined;
+  }
+
+  return active.name;
 }

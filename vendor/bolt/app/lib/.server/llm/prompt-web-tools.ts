@@ -24,7 +24,7 @@ export function getWebResearchInstructions({
 
     if (webToolNames.includes('web_image_search')) {
       instructions.push(
-        'For image needs, use web_image_search to find openly licensed candidates with source pages, authors and licenses. Prefer remote image URLs with visible attribution; never create binary or base64 image files in the project.',
+        'For image needs, use web_image_search to find licensed image candidates with source pages and attribution metadata. Prefer results with explicit licenses; when the license says "Verify license at source", open the source page with web_fetch before using the image and cite it. Prefer remote image URLs with visible attribution; never create binary or base64 image files in the project.',
       );
     }
   } else {

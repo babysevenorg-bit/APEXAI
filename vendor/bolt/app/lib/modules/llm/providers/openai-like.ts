@@ -144,8 +144,18 @@ export default class OpenAILikeProvider extends BaseProvider {
 
   /** Put the activated model first so it is visible and selected by default in the picker. */
   private _withActiveModel(models: ModelInfo[], activeModel: string | null): ModelInfo[] {
-    if (!activeModel || models.some((model) => model.name === activeModel)) {
+    if (!activeModel) {
       return models;
+    }
+
+    const existing = models.find((model) => model.name === activeModel);
+
+    if (existing) {
+      const labelled = existing.label.includes('Apex active')
+        ? existing
+        : { ...existing, label: `${existing.label} (Apex active)` };
+
+      return [labelled, ...models.filter((model) => model.name !== activeModel)];
     }
 
     return [

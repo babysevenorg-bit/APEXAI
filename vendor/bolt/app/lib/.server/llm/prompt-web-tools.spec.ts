@@ -32,7 +32,7 @@ describe('web research tool instructions', () => {
     });
 
     expect(prompt).toContain('web_image_search');
-    expect(prompt).toContain('source pages, authors and licenses');
+    expect(prompt).toContain('Verify license at source');
     expect(prompt).toContain('never create binary or base64 image files');
   });
 
