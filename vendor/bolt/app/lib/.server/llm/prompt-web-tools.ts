@@ -8,7 +8,7 @@ export function getWebResearchInstructions({
 }): string {
   const instructions = [
     '<web_research_tools>',
-    'Use the enabled research tools whenever the user requests a search, current information, or page research, and whenever web evidence would help you answer or build accurately. Research can happen at any stage in Build or Discuss mode. Use the results to inform your subsequent work and cite useful source URLs. Only claim to have searched or visited a page after a tool result confirms it.',
+    'Use the enabled research tools whenever the user requests a search, current information, images, or page research, and whenever web evidence would help you answer or build accurately. Research can happen at any stage in Build or Discuss mode, including before choosing dependencies or installing packages. Use the results to inform your subsequent work and cite useful source URLs. Only claim to have searched, visited a page, or found an image after a tool result confirms it.',
   ];
 
   if (browserUseToolNames.length > 0) {
@@ -21,6 +21,12 @@ export function getWebResearchInstructions({
 
   if (webToolNames.length > 0) {
     instructions.push(`Built-in Web Search is enabled. Its available tools are: ${webToolNames.join(', ')}.`);
+
+    if (webToolNames.includes('web_image_search')) {
+      instructions.push(
+        'For image needs, use web_image_search to find openly licensed candidates with source pages, authors and licenses. Prefer remote image URLs with visible attribution; never create binary or base64 image files in the project.',
+      );
+    }
   } else {
     instructions.push('Built-in Web Search is disabled or unavailable. Do not call its tools.');
 

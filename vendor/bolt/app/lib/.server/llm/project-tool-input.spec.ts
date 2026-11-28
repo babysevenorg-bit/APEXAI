@@ -161,6 +161,18 @@ describe('small-model tool call repair', () => {
       input: { command: 'npm test', purpose: 'test' },
       expected: { command: 'npm test', purpose: 'test' },
     },
+    {
+      alias: 'webfetch',
+      target: 'web_fetch' as const,
+      input: { url: 'https://example.com/docs' },
+      expected: { url: 'https://example.com/docs' },
+    },
+    {
+      alias: 'image_search',
+      target: 'web_image_search' as const,
+      input: { query: 'open licensed mountain photo', limit: 3 },
+      expected: { query: 'open licensed mountain photo', limit: 3 },
+    },
   ])(
     'maps OpenCode-style $alias to $target without widening the tool set',
     async ({ alias, target, input, expected }) => {

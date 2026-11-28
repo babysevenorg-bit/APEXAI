@@ -54,6 +54,17 @@ const TOOL_ALIASES: Record<string, string> = {
   remove_directory: 'project_delete_path',
   remove_folder: 'project_delete_path',
   rmdir: 'project_delete_path',
+  websearch: 'web_search',
+  web_search: 'web_search',
+  webSearch: 'web_search',
+  search_web: 'web_search',
+  webfetch: 'web_fetch',
+  web_fetch: 'web_fetch',
+  webFetch: 'web_fetch',
+  fetch_url: 'web_fetch',
+  image_search: 'web_image_search',
+  web_image_search: 'web_image_search',
+  webImageSearch: 'web_image_search',
 };
 
 function parseInput(value: unknown): JsonRecord | undefined {

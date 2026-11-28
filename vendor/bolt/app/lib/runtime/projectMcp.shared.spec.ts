@@ -13,18 +13,20 @@ import {
 } from './projectMcp.shared';
 
 describe('getProjectToolNames', () => {
-  it('includes both built-in web tools when web search is enabled', () => {
+  it('includes built-in web and image research tools when web search is enabled', () => {
     const tools = getProjectToolNames(true);
 
     expect(tools).toContain('web_search');
     expect(tools).toContain('web_fetch');
+    expect(tools).toContain('web_image_search');
   });
 
-  it('omits both built-in web tools when web search is disabled', () => {
+  it('omits built-in web and image research tools when web search is disabled', () => {
     const tools = getProjectToolNames(false);
 
     expect(tools).not.toContain('web_search');
     expect(tools).not.toContain('web_fetch');
+    expect(tools).not.toContain('web_image_search');
     expect(tools).toContain('project_read_file');
   });
 

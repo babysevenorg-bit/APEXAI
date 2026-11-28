@@ -116,8 +116,18 @@ export function getAgentLoopProgress(messages: AnyMessage[], enabled: boolean) {
   let installingProcessId: string | undefined;
   let runningProcessId: string | undefined;
   let repeatedWriteFailure: { path: string; error: string; attempts: number } | undefined;
+  let repeatedNoOpWrite: { path: string; attempts: number } | undefined;
 
   const failedWrites = new Map<string, { path: string; count: number; error: string }>();
+  const noOpWrites = new Map<string, number>();
+
+  const toolPath = (part: unknown, output: Record<string, unknown>) => {
+    const input = getToolInput(part) as Record<string, unknown> | undefined;
+
+    return (
+      (typeof input?.path === 'string' && input.path) || (typeof output.path === 'string' && output.path) || undefined
+    );
+  };
 
   const recordFailedWrite = (path: string | undefined, content: unknown, error: unknown) => {
     if (!path) {
@@ -297,11 +307,31 @@ export function getAgentLoopProgress(messages: AnyMessage[], enabled: boolean) {
       }
 
       if (['project_write_file', 'project_replace_lines', 'project_patch_file', 'project_delete_path'].includes(name)) {
+        const path = toolPath(part, output);
+
         if (
           output.changed !== false &&
           (output.written === true || output.patched === true || output.deleted === true)
         ) {
           lastEdit = position;
+
+          if (path) {
+            noOpWrites.delete(path);
+
+            if (repeatedNoOpWrite?.path === path) {
+              repeatedNoOpWrite = undefined;
+            }
+          }
+        }
+
+        if (name === 'project_write_file' && output.changed === false && output.written === true && path) {
+          const attempts = (noOpWrites.get(path) ?? 0) + 1;
+
+          noOpWrites.set(path, attempts);
+
+          if (attempts >= MAX_IDENTICAL_WRITE_ATTEMPTS) {
+            repeatedNoOpWrite = { path, attempts };
+          }
         }
       }
 
@@ -363,7 +393,7 @@ export function getAgentLoopProgress(messages: AnyMessage[], enabled: boolean) {
     !pendingProjectCalls;
   const status = !active
     ? 'inactive'
-    : denied || blocked || repeatedWriteFailure
+    : denied || blocked || repeatedWriteFailure || repeatedNoOpWrite
       ? 'blocked'
       : completed
         ? 'ready'
@@ -379,6 +409,7 @@ export function getAgentLoopProgress(messages: AnyMessage[], enabled: boolean) {
     needsCommandRepair: lastCommandFailure > Math.max(lastEdit, lastPassingTest),
     retryCreatePath,
     repeatedWriteFailure,
+    repeatedNoOpWrite,
     installingProcessId,
     runningProcessId,
     ran,
@@ -393,13 +424,19 @@ export function getAgentLoopProgress(messages: AnyMessage[], enabled: boolean) {
 const INCOMPLETE_ACTION_PATTERN =
   /\b(?:let me|let's|i(?:'ll| will| need to| have to|'m going to)|now i|next i|first i)\s+(?:(?:properly|quickly|now|just|then)\s+)?(?:fix|check|continue|update|rewrite|install|run|create|add|patch|inspect|read|review|verify|start|test|apply|complete|implement|resolve|repair|finish|look|try|make|build|remove|edit|configure|debug|re-?run|address|correct|change|search|find|write|replace|record|call|use|poll|wait)\b/i;
 
-/** Detect a turn that ended on "let me fix..." instead of actually calling the tool. */
+/** Small models often print tool syntax as prose; it is an unfinished action, not a final answer. */
+const PRINTED_TOOL_CALL_PATTERN =
+  /<\/?(?:tool_call|toolCall|invoke|boltAction|function|parameter)\b|\[?\s*\{\s*["'](?:name|tool)["']\s*:\s*["'][\w./-]+["']\s*,\s*["'](?:arguments|parameters|input)["']\s*:\s*\{|\b(?:project_\w+|write|read|shell|run_command)\s*\(/i;
+
+/** Detect a turn that ended on "let me fix..." or a printed call instead of a real tool call. */
 export function hasIncompleteTaskIntent(text: string | undefined): boolean {
   if (!text) {
     return false;
   }
 
-  return INCOMPLETE_ACTION_PATTERN.test(text.trim().slice(-400));
+  const tail = text.trim().slice(-600);
+
+  return INCOMPLETE_ACTION_PATTERN.test(tail) || PRINTED_TOOL_CALL_PATTERN.test(tail);
 }
 
 export function shouldAutoContinueIncompleteTask({
@@ -462,6 +499,12 @@ export function getAgentLoopInstructions(progress: ReturnType<typeof getAgentLoo
     const { path, error, attempts } = progress.repeatedWriteFailure;
 
     return `Stop retrying the same invalid write to ${JSON.stringify(path)}. Identical content failed ${attempts} times with: ${error}. Explain the blocker and list unmet completion criteria. Do not call tools. If the user asks to continue, read the file and submit a smaller corrected version.`;
+  }
+
+  if (progress.repeatedNoOpWrite) {
+    const { path, attempts } = progress.repeatedNoOpWrite;
+
+    return `Stop rewriting ${JSON.stringify(path)}: the last ${attempts} writes matched the existing file and changed nothing. Move to the next distinct step, such as installing dependencies or running a check. Do not call tools for another identical write.`;
   }
 
   if (progress.status === 'blocked') {

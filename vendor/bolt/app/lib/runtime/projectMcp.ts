@@ -1051,6 +1051,31 @@ export async function createProjectMcpBridge() {
     }
   });
 
+  server.registerTool(
+    'web_image_search',
+    projectToolDefinitions.web_image_search,
+    async ({ query, limit = 5 }, extra) => {
+      try {
+        const response = await fetch('/api/web-search', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ operation: 'image-search', query, limit }),
+          signal: extra.signal,
+        });
+
+        const body = (await response.json()) as { success?: boolean; data?: unknown; error?: string };
+
+        if (!response.ok || !body.success) {
+          throw new Error(body.error || `Image search failed (${response.status}).`);
+        }
+
+        return success(body.data);
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  );
+
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: 'apex-project-client', version: '1.0.0' });
   await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);

@@ -34,10 +34,18 @@ export function withAgentToolCallRecovery(
     provider: normalized.provider,
     doStream: async (params: Parameters<typeof normalized.doStream>[0]) => {
       const choice = params.toolChoice;
+      const choiceType = typeof choice === 'string' ? choice : (choice?.type ?? 'auto');
+      const strict = choiceType === 'required' || choiceType === 'tool';
 
-      if (!choice || (choice.type !== 'required' && choice.type !== 'tool')) {
+      /* `none` disables tools; recovering a printed call would widen capability. */
+      if (choiceType === 'none') {
         return normalized.doStream(params);
       }
+
+      const toolName = choice && typeof choice === 'object' && choice.type === 'tool' ? choice.toolName : undefined;
+
+      const recoveryChoice: ToolChoice =
+        strict && choiceType === 'tool' && toolName ? { type: 'tool', toolName } : { type: 'required' };
 
       const cancellation = new AbortController();
 
@@ -58,8 +66,9 @@ export function withAgentToolCallRecovery(
             let previousAttemptTruncated = false;
 
             try {
-              for (let attempt = 0; attempt < MAX_RECOVERY_ATTEMPTS && !cancelled; attempt++) {
-                const requiredTool = choice.type === 'tool' ? `Call ${choice.toolName}.` : 'Call an available tool.';
+              for (let attempt = 0; attempt < (strict ? MAX_RECOVERY_ATTEMPTS : 1) && !cancelled; attempt++) {
+                const requiredTool =
+                  recoveryChoice.type === 'tool' ? `Call ${recoveryChoice.toolName}.` : 'Call an available tool.';
 
                 const retryGuidance = previousAttemptTruncated
                   ? 'Your previous response reached the output limit before completing a tool call. Make one call with concise arguments and omit any preamble. For a large edit, make the first small, valid change in this call and finish the rest in later calls. Aim for about 10 lines of code in this call.'
@@ -100,7 +109,7 @@ export function withAgentToolCallRecovery(
 
                   if (
                     value.type === 'tool-call' &&
-                    (choice.type === 'required' || value.toolName === choice.toolName)
+                    (!strict || recoveryChoice.type === 'required' || value.toolName === recoveryChoice.toolName)
                   ) {
                     satisfied = true;
                   }
@@ -137,7 +146,7 @@ export function withAgentToolCallRecovery(
                     .map((part) => part.delta)
                     .join('');
 
-                  const calls = recoverToolCallsFromText(text, params.tools, choice);
+                  const calls = recoverToolCallsFromText(text, params.tools, recoveryChoice);
                   const finish = buffered.find((part) => part.type === 'finish');
 
                   if (calls.length && finish?.type === 'finish') {
@@ -166,7 +175,7 @@ export function withAgentToolCallRecovery(
                   }
                 }
 
-                if (attempt === 0 && finished && !satisfied && !failed) {
+                if (strict && attempt === 0 && finished && !satisfied && !failed) {
                   onRetry();
                   continue;
                 }
@@ -180,7 +189,7 @@ export function withAgentToolCallRecovery(
                     return false;
                   }
 
-                  if (choice.type === 'tool' && fallback.name !== choice.toolName) {
+                  if (recoveryChoice.type === 'tool' && fallback.name !== recoveryChoice.toolName) {
                     return false;
                   }
 
@@ -217,8 +226,8 @@ export function withAgentToolCallRecovery(
                  * is still unverified. Rather than surfacing a tool-choice error,
                  * complete the missing verification with the real process ID.
                  */
-                if (finished && !satisfied && !failed && missingToolCallFallback) {
-                  const fallback = missingToolCallFallback(choice);
+                if (strict && finished && !satisfied && !failed && missingToolCallFallback) {
+                  const fallback = missingToolCallFallback(recoveryChoice);
 
                   if (fallback && emitFallback(fallback, 'recoveredFromFallback')) {
                     return;
@@ -231,7 +240,7 @@ export function withAgentToolCallRecovery(
                  * call (or a minimal plan) so the build loop can continue instead
                  * of failing on a tool-choice violation.
                  */
-                if (finished && !satisfied && !failed) {
+                if (strict && finished && !satisfied && !failed) {
                   const text = buffered
                     .filter((part) => part.type === 'text-delta')
                     .map((part) => part.delta)

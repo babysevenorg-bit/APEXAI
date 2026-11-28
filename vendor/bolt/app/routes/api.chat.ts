@@ -357,7 +357,7 @@ async function chatAction({ context, request }: ActionFunctionArgs) {
             getWebResearchInstructions({
               browserUseToolNames,
               webToolNames: Object.keys(projectTools).filter(
-                (toolName) => toolName === 'web_search' || toolName === 'web_fetch',
+                (toolName) => toolName === 'web_search' || toolName === 'web_fetch' || toolName === 'web_image_search',
               ),
             }),
             agentEffort,
@@ -580,7 +580,7 @@ async function chatAction({ context, request }: ActionFunctionArgs) {
               shouldAutoContinueIncompleteTask({
                 text: content,
                 status: agentLoop.getProgress().status,
-                enabled: agentLoopEnabled,
+                enabled: agentLoopEnabled && !starterRecoveryBlocked,
                 continuationCount: incompleteContinuations,
               })
             ) {

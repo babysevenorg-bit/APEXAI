@@ -9,8 +9,9 @@ export const CONTINUE_PROMPT = stripIndents`
 `;
 
 export const INCOMPLETE_TASK_CONTINUE_PROMPT = stripIndents`
-  Continue the current build task from the next action you just announced.
-  Use the appropriate native project tool now instead of sending another prose update.
+  Continue the current build task from the next action or tool call you just printed.
+  Make the call through the native tools interface now instead of sending another prose update.
+  Never print <tool_call>, JSON, or function-style calls as text; printed calls are not executable.
   Do not repeat text you already sent, and do not claim completion without tool evidence.
 `;
 

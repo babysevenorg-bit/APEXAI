@@ -12,11 +12,18 @@ const MAX_FETCH_CHARS = 8_000;
 const MAX_REDIRECTS = 4;
 const REQUEST_TIMEOUT_MS = 10_000;
 const SEARCH_ENDPOINT = 'https://html.duckduckgo.com/html/';
+const IMAGE_SEARCH_ENDPOINT = 'https://commons.wikimedia.org/w/api.php';
+const MAX_IMAGE_SEARCH_BYTES = 2_000_000;
 
 const FETCH_HEADERS = {
   'User-Agent': 'Mozilla/5.0 (compatible; Apex by Spyro Companies/1.0; +/apex-docs/index.html)',
   Accept: 'text/html,application/xhtml+xml,text/plain;q=0.9',
   'Accept-Language': 'en-US,en;q=0.5',
+};
+
+const IMAGE_SEARCH_HEADERS = {
+  'User-Agent': FETCH_HEADERS['User-Agent'],
+  Accept: 'application/json',
 };
 
 export interface WebFetchResult {
@@ -32,6 +39,17 @@ export interface WebSearchResult {
   title: string;
   url: string;
   snippet: string;
+}
+
+export interface WebImageResult {
+  title: string;
+  imageUrl: string;
+  thumbnailUrl: string;
+  pageUrl: string;
+  author: string;
+  license: string;
+  description: string;
+  source: string;
 }
 
 function isBlockedHostname(hostname: string): boolean {
@@ -295,6 +313,163 @@ function decodeSearchUrl(href: string): string | undefined {
     return result.href;
   } catch {
     return undefined;
+  }
+}
+
+type CommonsImageInfo = {
+  thumburl?: string;
+  url?: string;
+  descriptionurl?: string;
+  extmetadata?: Record<string, { value?: string } | undefined>;
+};
+
+type CommonsImagePage = {
+  title?: string;
+  imageinfo?: CommonsImageInfo[];
+};
+
+function publicImageUrl(value: unknown): string | undefined {
+  if (typeof value !== 'string' || !value) {
+    return undefined;
+  }
+
+  try {
+    return validatePublicHttpUrl(value).href;
+  } catch {
+    return undefined;
+  }
+}
+
+function metadataText(info: CommonsImageInfo, key: string): string {
+  const value = info.extmetadata?.[key]?.value;
+
+  return typeof value === 'string' ? stripTags(value) : '';
+}
+
+/**
+ * Search Wikimedia Commons for openly licensed image candidates. Returns URLs and
+ * attribution metadata only; Apex never converts third-party images into project files.
+ */
+export async function webImageSearch(query: string, limit = 5): Promise<WebImageResult[]> {
+  const normalized = query.trim();
+
+  if (!normalized || normalized.length > 500) {
+    throw new Error('Image search query must be between 1 and 500 characters');
+  }
+
+  const safeLimit = Math.max(1, Math.min(10, Math.floor(limit)));
+  const url = new URL(IMAGE_SEARCH_ENDPOINT);
+
+  url.searchParams.set('action', 'query');
+  url.searchParams.set('generator', 'search');
+  url.searchParams.set('gsrsearch', normalized);
+  url.searchParams.set('gsrnamespace', '6');
+  url.searchParams.set('gsrlimit', String(safeLimit));
+  url.searchParams.set('prop', 'imageinfo');
+  url.searchParams.set('iiprop', 'url|extmetadata');
+  url.searchParams.set('iiurlwidth', '800');
+  url.searchParams.set('format', 'json');
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+
+  try {
+    let current = url;
+    let response: Response | undefined;
+
+    for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects++) {
+      response = await fetch(current, {
+        headers: IMAGE_SEARCH_HEADERS,
+        signal: controller.signal,
+        redirect: 'manual',
+      });
+
+      if (![301, 302, 303, 307, 308].includes(response.status)) {
+        break;
+      }
+
+      const location = response.headers.get('location');
+
+      if (!location || redirects === MAX_REDIRECTS) {
+        await response.body?.cancel();
+        throw new Error('The image search redirected too many times or returned an invalid redirect');
+      }
+
+      await response.body?.cancel();
+      current = validatePublicHttpUrl(new URL(location, current).href);
+
+      if (
+        current.protocol !== 'https:' ||
+        !(current.hostname === 'commons.wikimedia.org' || current.hostname.endsWith('.wikimedia.org'))
+      ) {
+        throw new Error('The image search redirected to an unsupported host');
+      }
+    }
+
+    if (!response) {
+      throw new Error('The image search failed to return a response');
+    }
+
+    if (!response.ok) {
+      await response.body?.cancel();
+      throw new Error(`Image search failed: ${response.status} ${response.statusText}`);
+    }
+
+    const type = response.headers.get('content-type')?.toLowerCase() ?? '';
+
+    if (!type.includes('application/json')) {
+      await response.body?.cancel();
+      throw new Error('Image search returned an unexpected response');
+    }
+
+    const read = await readBounded(response, MAX_IMAGE_SEARCH_BYTES);
+
+    const body = JSON.parse(read.text) as {
+      query?: { pages?: Record<string, CommonsImagePage> };
+    };
+
+    const pages = Object.values(body.query?.pages ?? {});
+    const results: WebImageResult[] = [];
+
+    for (const page of pages) {
+      const info = page.imageinfo?.[0];
+
+      if (!info) {
+        continue;
+      }
+
+      const imageUrl = publicImageUrl(info.thumburl ?? info.url);
+      const pageUrl = publicImageUrl(info.descriptionurl);
+
+      if (!imageUrl || !pageUrl) {
+        continue;
+      }
+
+      results.push({
+        title: (page.title ?? 'Untitled image').replace(/^File:/i, '').slice(0, 300),
+        imageUrl,
+        thumbnailUrl: publicImageUrl(info.thumburl) ?? imageUrl,
+        pageUrl,
+        author: metadataText(info, 'Artist').slice(0, 300),
+        license: metadataText(info, 'LicenseShortName').slice(0, 120),
+        description: metadataText(info, 'ImageDescription').slice(0, 600),
+        source: 'Wikimedia Commons',
+      });
+
+      if (results.length >= safeLimit) {
+        break;
+      }
+    }
+
+    return results;
+  } catch (error) {
+    if (controller.signal.aborted) {
+      throw new Error('Image search timed out after 10 seconds');
+    }
+
+    throw error;
+  } finally {
+    clearTimeout(timeout);
   }
 }
 

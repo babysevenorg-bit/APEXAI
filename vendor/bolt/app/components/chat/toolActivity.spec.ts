@@ -2,6 +2,7 @@ import type { UIMessage } from 'ai';
 import { describe, expect, it } from 'vitest';
 import {
   getAgentActivities,
+  getToolActivityLabel,
   getToolDisplayError,
   getToolDisplayState,
   shouldContinueAfterToolResults,
@@ -16,6 +17,17 @@ describe('tool activity status', () => {
     };
     expect(getToolDisplayState(part)).toBe('output-error');
     expect(getToolDisplayError(part)).toBe('ENOENT');
+  });
+
+  it('does not claim an unchanged write edited the file', () => {
+    expect(
+      getToolActivityLabel(
+        'project_write_file',
+        { path: 'package.json' },
+        { written: true, created: false, changed: false },
+        'output-available',
+      ),
+    ).toContain('Unchanged package.json');
   });
 
   it('distinguishes a started server from a completed command', () => {

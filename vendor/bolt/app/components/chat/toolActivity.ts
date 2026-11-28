@@ -121,6 +121,8 @@ export function getToolActivityLabel(toolName: string, rawInput: unknown, rawOut
       return 'Searching the web';
     case 'web_fetch':
       return 'Opening a web page';
+    case 'web_image_search':
+      return 'Searching for images';
     default:
       return `Using ${toolName}`;
   }

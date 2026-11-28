@@ -25,6 +25,17 @@ describe('web research tool instructions', () => {
     expect(prompt).not.toContain('Browser Use Cloud is enabled');
   });
 
+  it('describes image research with license and no-binary guidance', () => {
+    const prompt = getWebResearchInstructions({
+      browserUseToolNames: [],
+      webToolNames: ['web_search', 'web_fetch', 'web_image_search'],
+    });
+
+    expect(prompt).toContain('web_image_search');
+    expect(prompt).toContain('source pages, authors and licenses');
+    expect(prompt).toContain('never create binary or base64 image files');
+  });
+
   it('reports unavailable research when both sources are disabled', () => {
     const prompt = getWebResearchInstructions({ browserUseToolNames: [], webToolNames: [] });
 

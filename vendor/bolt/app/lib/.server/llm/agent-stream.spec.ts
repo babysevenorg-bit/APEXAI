@@ -7,6 +7,7 @@ import {
   withAgentStreamDeadlines,
   withAgentToolCallRecovery,
 } from './agent-stream';
+import { normalizeBuildToolCall } from './project-tool-input';
 import { toSafeStreamErrorMessage } from '~/lib/.server/api/errors';
 
 const usage = {
@@ -79,6 +80,58 @@ describe('agent provider recovery', () => {
     expect(execute).toHaveBeenCalledOnce();
     expect(execute).toHaveBeenCalledWith(
       { path: 'src/index.css' },
+      expect.objectContaining({ toolCallId: expect.any(String) }),
+    );
+    expect(chunks.some((chunk) => chunk.type === 'error')).toBe(false);
+    expect(chunks.some((chunk) => chunk.type === 'text-delta')).toBe(false);
+  });
+
+  it('executes a printed XML call under toolChoice auto without retrying', async () => {
+    const execute = vi.fn(async () => ({ started: true }));
+
+    const printed =
+      '<tool_call>project_run_command<arg_key>command</arg_key><arg_value>npm install</arg_value><arg_key>purpose</arg_key><arg_value>install</arg_value></tool_call>';
+
+    const model = new MockLanguageModelV4({
+      doStream: async () => ({
+        stream: new ReadableStream({
+          start(controller) {
+            controller.enqueue({ type: 'stream-start', warnings: [] });
+            controller.enqueue({ type: 'text-start', id: 'xml' });
+            controller.enqueue({ type: 'text-delta', id: 'xml', delta: printed });
+            controller.enqueue({ type: 'text-end', id: 'xml' });
+            finish(controller);
+          },
+        }),
+      }),
+    });
+
+    const onRetry = vi.fn();
+
+    const result = await streamText({
+      model: withAgentToolCallRecovery(withAgentStreamDeadlines(model), onRetry),
+      prompt: 'Install the dependencies.',
+      toolChoice: 'auto',
+      tools: {
+        project_run_command: tool({
+          inputSchema: jsonSchema({
+            type: 'object',
+            properties: { command: { type: 'string' }, purpose: { type: 'string' } },
+            required: ['command'],
+            additionalProperties: false,
+          }),
+          execute,
+        }),
+      },
+      streamRetries: 0,
+    });
+
+    const chunks = await collect(result);
+
+    expect(model.doStreamCalls).toHaveLength(1);
+    expect(onRetry).not.toHaveBeenCalled();
+    expect(execute).toHaveBeenCalledWith(
+      { command: 'npm install', purpose: 'install' },
       expect.objectContaining({ toolCallId: expect.any(String) }),
     );
     expect(chunks.some((chunk) => chunk.type === 'error')).toBe(false);
@@ -648,6 +701,7 @@ describe('printed tool call recovery', () => {
     { type: 'function', name: 'agent_plan', description: '', inputSchema: { type: 'object' } },
     { type: 'function', name: 'project_write_file', description: '', inputSchema: { type: 'object' } },
     { type: 'function', name: 'project_read_file', description: '', inputSchema: { type: 'object' } },
+    { type: 'function', name: 'project_run_command', description: '', inputSchema: { type: 'object' } },
   ] as never;
 
   it('recovers a JSON plan with common small-model field shortcuts', () => {
@@ -689,6 +743,30 @@ describe('printed tool call recovery', () => {
       path: 'src/Hero.tsx',
       content: 'export default function Hero() { return null; }',
     });
+  });
+
+  it('recovers the npm install calls Laguna printed as text', () => {
+    const calls = recoverToolCallsFromText(
+      [
+        '<tool_call>project_run_command<arg_key>command</arg_key><arg_value>npm install</arg_value><arg_key>purpose</arg_key><arg_value>install</arg_value></tool_call>',
+        '<tool_call>project_run_command<arg_key>command</arg_key><arg_value>npm install</arg_value><arg_key>description</arg_key><arg_value>Install dependencies with npm install</arg_value></tool_call>',
+      ].join('\n'),
+      printedTools,
+      { type: 'required' },
+    );
+
+    expect(calls.map((call) => call.name)).toEqual(['project_run_command', 'project_run_command']);
+    expect(calls[0].input).toMatchObject({ command: 'npm install', purpose: 'install' });
+
+    const normalized = normalizeBuildToolCall({
+      toolName: calls[1].name,
+      input: calls[1].input,
+      availableToolNames: ['agent_plan', 'project_write_file', 'project_read_file', 'project_run_command'],
+    });
+
+    expect(normalized?.toolName).toBe('project_run_command');
+    expect(normalized?.input).toMatchObject({ command: 'npm install' });
+    expect(normalized?.input).not.toHaveProperty('description');
   });
 
   it('recovers a function/parameter call printed as text with escaped line breaks', () => {

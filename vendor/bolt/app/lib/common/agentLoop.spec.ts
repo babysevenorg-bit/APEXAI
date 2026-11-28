@@ -141,6 +141,31 @@ describe('agent build loop', () => {
     );
   });
 
+  it('stops after the same unchanged write succeeds twice without modifying the file', () => {
+    const path = 'package.json';
+
+    const noOpWrite = (id: string) => ({
+      type: 'tool-project_write_file',
+      toolCallId: id,
+      input: { path, content: '{"scripts":{}}' },
+      state: 'output-available',
+      output: { path, written: true, created: false, changed: false },
+    });
+
+    const first = getAgentLoopProgress([user, response(planned, noOpWrite('write-1'))], true);
+    expect(first.status).toBe('pending');
+    expect(first.repeatedNoOpWrite).toBeUndefined();
+
+    const repeatedMessages = [user, response(planned, noOpWrite('write-1'), noOpWrite('write-2'))];
+    const repeated = getAgentLoopProgress(repeatedMessages, true);
+    expect(repeated.status).toBe('blocked');
+    expect(repeated.repeatedNoOpWrite).toMatchObject({ path, attempts: 2 });
+    expect(getAgentLoopInstructions(repeated)).toContain('Stop rewriting');
+
+    const changed = result('project_write_file', { path, written: true, created: false, changed: true });
+    expect(getAgentLoopProgress([...repeatedMessages, response(changed)], true).repeatedNoOpWrite).toBeUndefined();
+  });
+
   it('requires a recorded plan, real execution, passing verification and explicit completion', () => {
     const initial = getAgentLoopProgress([user, response({ type: 'text', text: 'I will build it.' })], true);
     expect(initial.status).toBe('pending');
@@ -359,6 +384,18 @@ describe('incomplete task continuation', () => {
     expect(hasIncompleteTaskIntent('Let me fix the TypeScript errors by rewriting db.ts:')).toBe(true);
     expect(hasIncompleteTaskIntent('I need to fix the db.ts types.\n\nooh')).toBe(true);
     expect(hasIncompleteTaskIntent("Now let's run the typecheck.")).toBe(true);
+  });
+
+  it('recognizes tool-call syntax printed as text as an unfinished action', () => {
+    expect(
+      hasIncompleteTaskIntent(
+        '<tool_call>project_run_command<arg_key>command</arg_key><arg_value>npm install</arg_value></tool_call>',
+      ),
+    ).toBe(true);
+    expect(hasIncompleteTaskIntent('{"name":"project_read_file","parameters":{"path":"src/App.tsx"}}')).toBe(true);
+    expect(
+      hasIncompleteTaskIntent('<invoke name="project_write_file"><parameter name="path">src/App.tsx</parameter>'),
+    ).toBe(true);
   });
 
   it('does not continue a normal final answer or a request for user input', () => {

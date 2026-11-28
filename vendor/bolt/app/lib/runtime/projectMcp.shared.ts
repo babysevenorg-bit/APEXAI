@@ -223,6 +223,14 @@ export const projectToolDefinitions = {
     description: 'Fetch readable public content at a URL.',
     inputSchema: z.strictObject({ url: z.string().min(1).max(2048) }),
   },
+  web_image_search: {
+    description:
+      'Search Wikimedia Commons for openly licensed image candidates. Returns direct image URLs, thumbnails, source pages, authors and licenses. Use it before building visual pages that need real imagery; do not download binary files into the project.',
+    inputSchema: z.strictObject({
+      query: z.string().min(1).max(500),
+      limit: z.number().int().min(1).max(10).optional(),
+    }),
+  },
 };
 
 type ProjectToolName = keyof typeof projectToolDefinitions;
@@ -230,5 +238,7 @@ type ProjectToolName = keyof typeof projectToolDefinitions;
 export const PROJECT_TOOL_NAMES = Object.keys(projectToolDefinitions) as ProjectToolName[];
 
 export function getProjectToolNames(webSearchEnabled = true) {
-  return PROJECT_TOOL_NAMES.filter((name) => webSearchEnabled || (name !== 'web_search' && name !== 'web_fetch'));
+  return PROJECT_TOOL_NAMES.filter(
+    (name) => webSearchEnabled || (name !== 'web_search' && name !== 'web_fetch' && name !== 'web_image_search'),
+  );
 }

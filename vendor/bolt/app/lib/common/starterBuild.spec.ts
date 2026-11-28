@@ -96,6 +96,7 @@ describe('starter build continuation', () => {
     expect(progress.status).toBe('limited');
     expect(getStarterBuildToolChoice(progress)).toBe('none');
     expect(getStarterBuildInstructions(progress)).toContain('unfinished work');
+    expect(getStarterBuildInstructions(progress)).toContain('Never print <tool_call>');
   });
 
   it('counts parallel calls as one model step', () => {

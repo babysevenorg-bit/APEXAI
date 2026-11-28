@@ -92,7 +92,7 @@ export function getStarterBuildInstructions(progress: ReturnType<typeof getStart
   }
 
   if (progress.status === 'limited') {
-    return `The starter build reached its ${MAX_STARTER_BUILD_STEPS}-step limit. Stop using tools and summarize the actual progress and unfinished work. Do not claim the requested app is complete.`;
+    return `The starter build reached its ${MAX_STARTER_BUILD_STEPS}-step limit. Stop using tools and summarize the actual progress and unfinished work. Do not claim the requested app is complete. Never print <tool_call>, JSON, or function-style calls as text; they are not executable here.`;
   }
 
   return `The starter is only the initial project, and the original build request is still unfinished.

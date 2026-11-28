@@ -1,16 +1,24 @@
 import type { ActionFunctionArgs } from 'react-router';
 import { z } from 'zod';
 import { getTrustedClientIP } from '~/lib/security';
-import { validatePublicHttpUrl, webFetch, webSearch } from '~/lib/services/webTools.server';
+import { validatePublicHttpUrl, webFetch, webImageSearch, webSearch } from '~/lib/services/webTools.server';
 
 const MAX_BODY_BYTES = 4_096;
 const RATE_LIMIT_WINDOW_MS = 60_000;
-const RATE_LIMITS = { search: 20, fetch: 30 } as const;
+const RATE_LIMITS = { search: 20, fetch: 30, imageSearch: 12 } as const;
 const rateLimitStore = new Map<string, { count: number; resetAt: number }>();
 
 const searchRequestSchema = z
   .object({
     operation: z.literal('search'),
+    query: z.string().trim().min(1).max(500),
+    limit: z.number().int().min(1).max(10).optional(),
+  })
+  .strict();
+
+const imageSearchRequestSchema = z
+  .object({
+    operation: z.literal('image-search'),
     query: z.string().trim().min(1).max(500),
     limit: z.number().int().min(1).max(10).optional(),
   })
@@ -147,6 +155,30 @@ export async function action({ request, context }: ActionFunctionArgs) {
       const results = await webSearch(parsed.data.query, parsed.data.limit ?? 8);
 
       return Response.json({ success: true, data: { query: parsed.data.query, source: 'DuckDuckGo', results } });
+    }
+
+    if (typeof body === 'object' && body !== null && 'operation' in body && body.operation === 'image-search') {
+      const parsed = imageSearchRequestSchema.safeParse(body);
+
+      if (!parsed.success) {
+        return Response.json(
+          { error: parsed.error.issues[0]?.message ?? 'Invalid image search request' },
+          { status: 400 },
+        );
+      }
+
+      const rateLimitResponse = applyRateLimit(request, context, 'imageSearch');
+
+      if (rateLimitResponse) {
+        return rateLimitResponse;
+      }
+
+      const results = await webImageSearch(parsed.data.query, parsed.data.limit ?? 5);
+
+      return Response.json({
+        success: true,
+        data: { query: parsed.data.query, source: 'Wikimedia Commons', results },
+      });
     }
 
     const parsed = fetchRequestSchema.safeParse(body);
