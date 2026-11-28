@@ -7,13 +7,12 @@
 
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import fs from 'node:fs/promises';
+import { existsSync, mkdirSync, mkdtempSync, promises as fs, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { networkInterfaces, tmpdir } from 'node:os';
 import path from 'node:path';
 import { app, safeStorage } from 'electron';
 import * as git from 'isomorphic-git';
-import gitHttp from 'isomorphic-git/http/node';
+import gitHttp from 'isomorphic-git/http/web';
 import {
   APEX_DATABASE_ROUTES,
   DATABASE_LIMITS,

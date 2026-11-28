@@ -143,6 +143,9 @@ export function parseGitRepoUrl(input: string, expectedProvider?: GitProviderId)
 export const GIT_TEXT_FILE_PATTERN =
   /\.(txt|md|mdx|astro|mjs|cjs|js|jsx|mts|cts|ts|tsx|json|html|htm|css|scss|less|yml|yaml|xml|svg|vue|svelte|graphql|sql|example|gitignore)$/i;
 
+const GIT_EXTENSIONLESS_TEXT_FILE =
+  /^(readme|license|licence|changelog|changes|authors|contributors|notice|dockerfile|makefile|gemfile|rakefile|procfile|jenkinsfile)$/i;
+
 export function isImportableGitFile(filePath: string): boolean {
   const normalized = filePath.split('/').pop() ?? filePath;
 
@@ -150,5 +153,5 @@ export function isImportableGitFile(filePath: string): boolean {
     return false;
   }
 
-  return GIT_TEXT_FILE_PATTERN.test(normalized) || normalized === 'Dockerfile' || normalized === 'Makefile';
+  return GIT_TEXT_FILE_PATTERN.test(normalized) || GIT_EXTENSIONLESS_TEXT_FILE.test(normalized);
 }

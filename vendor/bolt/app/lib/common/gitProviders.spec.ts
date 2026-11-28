@@ -32,6 +32,8 @@ describe('git provider contracts', () => {
   it('keeps only reviewable text files out of imported artifacts', () => {
     expect(isImportableGitFile('src/app.tsx')).toBe(true);
     expect(isImportableGitFile('README.md')).toBe(true);
+    expect(isImportableGitFile('README')).toBe(true);
+    expect(isImportableGitFile('LICENSE')).toBe(true);
     expect(isImportableGitFile('.env.example')).toBe(true);
     expect(isImportableGitFile('.env.local')).toBe(false);
     expect(isImportableGitFile('assets/logo.png')).toBe(false);
