@@ -57,6 +57,35 @@ export const KNOWN_NVIDIA_CHAT_MODELS: readonly string[] = [
 
 export const DEFAULT_APEX_MODEL = 'poolside/laguna-xs-2.1';
 
+/**
+ * The activated model is the default, not a lock. A model the user picked in
+ * the chat picker is honored when it is safe for the resolved credential.
+ * Shared NVIDIA keys remain restricted to the verified chat allowlist.
+ */
+export function resolveChatCompletionModel({
+  activeProvider,
+  activeSource,
+  activeModel,
+  requestedModel,
+  verifiedModelIds,
+}: {
+  activeProvider: ProviderId | null;
+  activeSource: 'user' | 'apex' | null;
+  activeModel: string;
+  requestedModel: string;
+  verifiedModelIds: readonly string[];
+}): string {
+  if (!requestedModel || requestedModel === activeModel) {
+    return activeModel;
+  }
+
+  if (activeProvider === 'nvidia' && activeSource === 'apex' && !verifiedModelIds.includes(requestedModel)) {
+    return activeModel;
+  }
+
+  return requestedModel;
+}
+
 const BLOCKED_PATTERNS = [
   'guard',
   'safety',

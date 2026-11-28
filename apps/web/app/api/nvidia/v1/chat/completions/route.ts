@@ -39,11 +39,13 @@ export async function POST(request: NextRequest) {
 
   if (active.status === "ready") {
     /*
-     * The workbench starts with the Laguna default baked into its build. A model
-     * activated in Apex API Keys must win, including OpenRouter models that the
-     * workbench has never seen. The active model is therefore authoritative.
+     * The activated model is the default, not a lock. Honor a model chosen in
+     * the chat picker, while shared NVIDIA keys stay inside the verified
+     * allowlist so credentials cannot be used for unvetted endpoints.
      */
-    body.model = active.model;
+    const sharedNvidia = active.provider === "nvidia" && active.source === "apex";
+    const requestedAllowed = sharedNvidia ? verifiedChatModelIds.includes(requestedModel) : Boolean(requestedModel);
+    body.model = requestedAllowed ? requestedModel : active.model;
   } else {
     if (!sharedApiKey) {
       return NextResponse.json(

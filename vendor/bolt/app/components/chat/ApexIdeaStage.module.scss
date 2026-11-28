@@ -1,0 +1,211 @@
+.stage {
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  max-width: 68rem;
+  min-height: 440px;
+  margin: clamp(1rem, 4vh, 3rem) auto 0;
+  padding: clamp(1.75rem, 4vw, 3.5rem);
+  overflow: hidden;
+  border: 1px solid rgba(158, 127, 255, 0.24);
+  border-radius: 32px;
+  background:
+    radial-gradient(circle at 82% 22%, rgba(158, 127, 255, 0.18), transparent 34%),
+    radial-gradient(circle at 12% 88%, rgba(56, 189, 248, 0.12), transparent 38%),
+    linear-gradient(140deg, rgba(255, 255, 255, 0.04), rgba(255, 255, 255, 0));
+  box-shadow:
+    0 24px 80px rgba(8, 10, 28, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background-image:
+      linear-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
+    background-size: 36px 36px;
+    mask-image: linear-gradient(120deg, rgba(0, 0, 0, 0.7), transparent 78%);
+  }
+}
+
+.discoLayer {
+  position: absolute;
+  right: clamp(-2rem, 2vw, 2rem);
+  top: clamp(2rem, 5vw, 4rem);
+  z-index: 1;
+  opacity: 0.92;
+}
+
+.templateLayer {
+  position: absolute;
+  right: clamp(1rem, 2.5vw, 2rem);
+  top: clamp(1rem, 2.5vw, 2rem);
+  z-index: 8;
+}
+
+.copy {
+  position: relative;
+  z-index: 3;
+  width: 100%;
+  max-width: 51rem;
+  padding-right: clamp(0rem, 21vw, 20rem);
+}
+
+.eyebrow {
+  margin-bottom: 0.65rem;
+  color: var(--bolt-elements-textTertiary);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+}
+
+.headlineWrap {
+  min-height: 4.6rem;
+}
+
+.headline {
+  margin: 0;
+  color: var(--bolt-elements-textPrimary);
+  font-size: clamp(2.1rem, 5vw, 4.2rem);
+  font-weight: 800;
+  letter-spacing: -0.035em;
+  line-height: 1.08;
+}
+
+.accent {
+  display: inline;
+  background: linear-gradient(100deg, #c4b5fd 0%, #818cf8 45%, #67e8f9 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.subcopyWrap {
+  min-height: 4.2rem;
+}
+
+.subcopy {
+  max-width: 42rem;
+  margin: 0.9rem 0 0;
+  color: var(--bolt-elements-textSecondary);
+  font-size: clamp(0.95rem, 1.6vw, 1.2rem);
+  line-height: 1.65;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 1.35rem;
+}
+
+.tabHint {
+  color: var(--bolt-elements-textTertiary);
+  font-size: 0.75rem;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  margin-top: 2rem;
+  min-height: 5.5rem;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.5rem 0.8rem;
+  border: 1px solid rgba(158, 127, 255, 0.28);
+  border-radius: 9999px;
+  background: rgba(17, 20, 42, 0.58);
+  box-shadow: 0 6px 20px rgba(8, 10, 28, 0.16);
+  color: var(--bolt-elements-textSecondary);
+  font-size: 0.76rem;
+  font-weight: 500;
+  backdrop-filter: blur(8px);
+  animation: chip-float 5.5s ease-in-out infinite alternate;
+  animation-delay: var(--chip-delay, 0s);
+  transition:
+    border-color 0.18s ease,
+    color 0.18s ease,
+    background-color 0.18s ease;
+
+  &:hover {
+    border-color: rgba(129, 140, 248, 0.75);
+    background: rgba(99, 102, 241, 0.18);
+    color: var(--bolt-elements-textPrimary);
+  }
+}
+
+.blankHint {
+  margin: 1.35rem 0 0;
+  color: var(--bolt-elements-textTertiary);
+  font-size: 0.72rem;
+}
+
+@keyframes chip-float {
+  from {
+    transform: translateY(0) rotate(-0.4deg);
+  }
+
+  to {
+    transform: translateY(-7px) rotate(0.4deg);
+  }
+}
+
+@media (max-width: 1100px) {
+  .copy {
+    padding-right: 0;
+  }
+
+  .discoLayer {
+    right: -3rem;
+    top: 3rem;
+    opacity: 0.35;
+    transform: scale(0.9);
+  }
+
+  .templateLayer {
+    right: 1rem;
+    top: 1rem;
+  }
+
+  .stage {
+    min-height: 460px;
+  }
+}
+
+@media (max-width: 640px) {
+  .stage {
+    min-height: 520px;
+    border-radius: 24px;
+  }
+
+  .headlineWrap {
+    min-height: 5.5rem;
+  }
+
+  .subcopyWrap {
+    min-height: 7rem;
+  }
+
+  .discoLayer {
+    right: -4rem;
+    top: 2rem;
+    opacity: 0.22;
+    transform: scale(0.78);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chip {
+    animation: none;
+  }
+}

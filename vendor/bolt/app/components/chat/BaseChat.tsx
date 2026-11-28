@@ -4,7 +4,7 @@ import type { UIMessage } from 'ai';
 import React, { lazy, Suspense, type RefCallback, useEffect, useState } from 'react';
 import { ClientOnly } from 'remix-utils/client-only';
 import { getApiKeysFromCookies } from './APIKeyManager';
-import { ApexIdeaPopover } from './ApexIdeaPopover';
+import { ApexIdeaStage } from './ApexIdeaStage';
 import { ApexQuestionDialog } from './ApexQuestionDialog';
 import styles from './BaseChat.module.scss';
 import ChatAlert from './ChatAlert';
@@ -16,10 +16,8 @@ import { Messages, type DisplayMessage } from './Messages.client';
 import { PenguinAssistant } from './PenguinAssistant';
 import ProgressCompilation from './ProgressCompilation';
 import { ShellWatchAlert } from './ShellWatchAlert';
-import StarterTemplates from './StarterTemplates';
 import { ToolApprovalTray } from './ToolApprovalTray';
 import type { AgentActivity } from './toolActivity';
-import { ExamplePrompts } from '~/components/chat/ExamplePrompts';
 import { ImportFolderButton } from '~/components/chat/ImportFolderButton';
 import { ImportZipButton } from '~/components/chat/ImportZipButton';
 import DeployChatAlert from '~/components/deploy/DeployAlert';
@@ -27,11 +25,7 @@ import { Menu } from '~/components/sidebar/Menu.client';
 import { DatabaseViewerModal } from '~/components/workbench/DatabaseViewerModal';
 import type { ElementInfo } from '~/components/workbench/Inspector';
 import { WorkbenchReopenButton } from '~/components/workbench/WorkbenchReopenButton';
-import {
-  APEX_OPEN_DATABASE_TAB_EVENT,
-  APEX_OPEN_PENGUIN_ASSISTANT_EVENT,
-  openApexSettings,
-} from '~/lib/apex-navigation';
+import { APEX_OPEN_DATABASE_TAB_EVENT, APEX_OPEN_PENGUIN_ASSISTANT_EVENT } from '~/lib/apex-navigation';
 import { API_KEYS_UPDATED_EVENT, type ApiKeysUpdatedDetail } from '~/lib/api/apiKeys';
 import { removeSecureCookie, setSecureCookie } from '~/lib/api/secure-cookies';
 
@@ -54,7 +48,7 @@ import type { ProviderInfo } from '~/types/model';
 import { classNames } from '~/utils/classNames';
 import { PROVIDER_LIST } from '~/utils/constants';
 
-const TEXTAREA_MIN_HEIGHT = 76;
+const TEXTAREA_MIN_HEIGHT = 96;
 
 interface BaseChatProps {
   textareaRef?: React.RefObject<HTMLTextAreaElement | null> | undefined;
@@ -512,60 +506,11 @@ export const BaseChat = React.forwardRef<HTMLDivElement, BaseChatProps>(
         <div className="flex flex-col lg:flex-row overflow-y-auto w-full h-full">
           <div className={classNames(styles.Chat, 'flex flex-col flex-grow lg:min-w-[var(--chat-min-width)] h-full')}>
             {!chatStarted && (
-              <div id="intro" className="mt-[10vh] max-w-2xl mx-auto text-center px-4 lg:px-0">
-                <div className={styles.ApexBotAvatar} aria-hidden="true">
-                  <span className={styles.ApexBotHalo} />
-                  <span className={styles.ApexBotCore}>
-                    <span className="i-bolt:logo text-2xl text-white" />
-                  </span>
-                </div>
-                <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-bolt-elements-textTertiary mb-2">
-                  Where ideas begin
-                </div>
-                <h1 className="text-3xl lg:text-5xl font-bold text-bolt-elements-textPrimary mb-4 animate-fade-in">
-                  How can Apex help?
-                </h1>
-                <p className="text-md lg:text-xl mb-6 text-bolt-elements-textSecondary animate-fade-in animation-delay-200">
-                  Bring ideas to life in seconds or get help on existing projects. Apex is ready with free NVIDIA NIM
-                  models — ask an idea, open a shortcut, or press Tab.
-                </p>
-                <div className="flex flex-wrap items-center justify-center gap-2">
-                  <ApexIdeaPopover
-                    open={ideasOpen}
-                    onOpenChange={setIdeasOpen}
-                    onSelect={(prompt, event) => handleSendMessage(event, prompt)}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => openApexSettings('settings')}
-                    className="rounded-md border border-bolt-elements-borderColor px-3 py-1.5 text-xs font-medium text-bolt-elements-textPrimary hover:bg-bolt-elements-background-depth-2"
-                  >
-                    Apex Settings
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => openApexSettings('cloud-providers')}
-                    className="rounded-md border border-bolt-elements-borderColor px-3 py-1.5 text-xs font-medium text-bolt-elements-textPrimary hover:bg-bolt-elements-background-depth-2"
-                  >
-                    API &amp; Keys
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => openApexSettings('plugins')}
-                    className="rounded-md border border-bolt-elements-borderColor px-3 py-1.5 text-xs font-medium text-bolt-elements-textPrimary hover:bg-bolt-elements-background-depth-2"
-                  >
-                    Plugins
-                  </button>
-                  <a
-                    href="/apex-docs/index.html"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="rounded-md border border-bolt-elements-borderColor px-3 py-1.5 text-xs font-medium text-bolt-elements-textPrimary hover:bg-bolt-elements-background-depth-2"
-                  >
-                    Apex Docs ↗
-                  </a>
-                </div>
-              </div>
+              <ApexIdeaStage
+                ideasOpen={ideasOpen}
+                onIdeasOpenChange={setIdeasOpen}
+                onSelectIdea={(event, prompt) => handleSendMessage(event, prompt)}
+              />
             )}
             <StickToBottom
               className={classNames('pt-6 px-2 sm:px-6 relative', {
@@ -724,18 +669,6 @@ export const BaseChat = React.forwardRef<HTMLDivElement, BaseChatProps>(
                   <GitCloneButton importChat={importChat} />
                 </div>
               )}
-              <div className="flex flex-col gap-5">
-                {!chatStarted &&
-                  ExamplePrompts((event, messageInput) => {
-                    if (isStreaming) {
-                      handleStop?.();
-                      return;
-                    }
-
-                    handleSendMessage?.(event, messageInput);
-                  })}
-                {!chatStarted && <StarterTemplates />}
-              </div>
             </div>
           </div>
           {(chatStarted || showWorkbench) && (

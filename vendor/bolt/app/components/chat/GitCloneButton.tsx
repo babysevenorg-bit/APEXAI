@@ -1,160 +1,150 @@
 import type { UIMessage } from 'ai';
-import ignore from 'ignore';
-import { X, GitBranch } from 'lucide-react';
-import { useState } from 'react';
+import { GitBranch, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { toast } from 'react-toastify';
-
-// Import the new repository selector components
-import { GitHubRepositorySelector } from '~/components/@settings/tabs/github/components/GitHubRepositorySelector';
-import { GitLabRepositorySelector } from '~/components/@settings/tabs/gitlab/components/GitLabRepositorySelector';
 import { Button } from '~/components/ui/Button';
 import { LoadingOverlay } from '~/components/ui/LoadingOverlay';
-import { useGit } from '~/lib/hooks/useGit';
+import { GIT_PROVIDERS, GIT_PROVIDER_IDS, isGitProviderId, type GitProviderId } from '~/lib/common/gitProviders';
 import type { IChatMetadata } from '~/lib/persistence/db';
 import { createMessage } from '~/lib/persistence/messageMigration';
+import {
+  deleteGitCredential,
+  fetchGitStatuses,
+  saveGitCredential,
+  cloneGitRepository,
+  type GitCloneResult,
+  type GitProviderStatus,
+} from '~/lib/services/gitApi';
 import { classNames } from '~/utils/classNames';
 import { generateId } from '~/utils/fileUtils';
 import { detectProjectCommands, createCommandsMessage, escapeBoltTags } from '~/utils/projectCommands';
-
-const IGNORE_PATTERNS = [
-  'node_modules/**',
-  '.git/**',
-  '.github/**',
-  '.vscode/**',
-  'dist/**',
-  'build/**',
-  '.next/**',
-  'coverage/**',
-  '.cache/**',
-  '.idea/**',
-  '**/*.log',
-  '**/.DS_Store',
-  '**/npm-debug.log*',
-  '**/yarn-debug.log*',
-  '**/yarn-error.log*',
-
-  // Include this so npm install runs much faster '**/*lock.json',
-  '**/*lock.yaml',
-];
-
-const ig = ignore().add(IGNORE_PATTERNS);
-
-const MAX_FILE_SIZE = 100 * 1024; // 100KB limit per file
-const MAX_TOTAL_SIZE = 500 * 1024; // 500KB total limit
 
 interface GitCloneButtonProps {
   className?: string;
   importChat?: (description: string, messages: UIMessage[], metadata?: IChatMetadata) => Promise<void>;
 }
 
+/** Import public or private repositories without keeping the user's token in the renderer. */
 export default function GitCloneButton({ importChat, className }: GitCloneButtonProps) {
-  const { ready, gitClone } = useGit();
   const [loading, setLoading] = useState(false);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
-  const [selectedProvider, setSelectedProvider] = useState<'github' | 'gitlab' | null>(null);
+  const [selectedProvider, setSelectedProvider] = useState<GitProviderId>('github');
+  const [repoUrl, setRepoUrl] = useState('');
+  const [branch, setBranch] = useState('');
+  const [token, setToken] = useState('');
+  const [username, setUsername] = useState('');
+  const [statuses, setStatuses] = useState<GitProviderStatus[]>([]);
+  const [error, setError] = useState<string | null>(null);
 
-  const handleClone = async (repoUrl: string) => {
-    if (!ready) {
+  useEffect(() => {
+    if (!isDialogOpen) {
       return;
     }
 
+    fetchGitStatuses()
+      .then(setStatuses)
+      .catch((statusError: unknown) => {
+        setError(statusError instanceof Error ? statusError.message : 'Git connector status is unavailable.');
+      });
+  }, [isDialogOpen]);
+
+  const status = statuses.find((entry) => entry.provider === selectedProvider);
+  const definition = GIT_PROVIDERS[selectedProvider];
+
+  const handleSaveToken = async () => {
     setLoading(true);
-    setIsDialogOpen(false);
-    setSelectedProvider(null);
+    setError(null);
 
     try {
-      const { workdir, data } = await gitClone(repoUrl);
+      const next = await saveGitCredential(selectedProvider, token, username || undefined);
+      setStatuses((current) => current.map((entry) => (entry.provider === next.provider ? next : entry)));
+      setToken('');
+      setUsername('');
+      toast.success(`${definition.label} token saved in the encrypted Apex vault.`);
+    } catch (saveError) {
+      const message = saveError instanceof Error ? saveError.message : 'Apex could not save that token.';
+      setError(message);
+      toast.error(message);
+    } finally {
+      setLoading(false);
+    }
+  };
 
-      if (importChat) {
-        const filePaths = Object.keys(data).filter((filePath) => !ig.ignores(filePath));
-        const textDecoder = new TextDecoder('utf-8');
+  const handleRemoveToken = async () => {
+    setLoading(true);
+    setError(null);
 
-        let totalSize = 0;
+    try {
+      const next = await deleteGitCredential(selectedProvider);
+      setStatuses((current) => current.map((entry) => (entry.provider === next.provider ? next : entry)));
+      toast.success(`${definition.label} token removed.`);
+    } catch (removeError) {
+      const message = removeError instanceof Error ? removeError.message : 'Apex could not remove that token.';
+      setError(message);
+    } finally {
+      setLoading(false);
+    }
+  };
 
-        const skippedFiles: string[] = [];
-        const fileContents = [];
+  const handleClone = async () => {
+    setLoading(true);
+    setError(null);
+    setIsDialogOpen(false);
 
-        for (const filePath of filePaths) {
-          const { data: content, encoding } = data[filePath];
+    try {
+      const result: GitCloneResult = await cloneGitRepository({
+        repoUrl,
+        ...(branch.trim() ? { branch: branch.trim() } : {}),
+      });
 
-          // Skip binary files
-          if (
-            content instanceof Uint8Array &&
-            !filePath.match(/\.(txt|md|astro|mjs|js|jsx|ts|tsx|json|html|css|scss|less|yml|yaml|xml|svg|vue|svelte)$/i)
-          ) {
-            skippedFiles.push(filePath);
-            continue;
-          }
-
-          try {
-            const textContent =
-              encoding === 'utf8' ? content : content instanceof Uint8Array ? textDecoder.decode(content) : '';
-
-            if (!textContent) {
-              continue;
-            }
-
-            // Check file size
-            const fileSize = new TextEncoder().encode(textContent).length;
-
-            if (fileSize > MAX_FILE_SIZE) {
-              skippedFiles.push(`${filePath} (too large: ${Math.round(fileSize / 1024)}KB)`);
-              continue;
-            }
-
-            // Check total size
-            if (totalSize + fileSize > MAX_TOTAL_SIZE) {
-              skippedFiles.push(`${filePath} (would exceed total size limit)`);
-              continue;
-            }
-
-            totalSize += fileSize;
-            fileContents.push({
-              path: filePath,
-              content: textContent,
-            });
-          } catch (e: any) {
-            skippedFiles.push(`${filePath} (error: ${e.message})`);
-          }
-        }
-
-        const commands = await detectProjectCommands(fileContents);
-        const commandsMessage = createCommandsMessage(commands);
-
-        const filesMessage = createMessage({
-          role: 'assistant',
-          id: generateId(),
-          text: `Cloning the repo ${repoUrl} into ${workdir}
-${
-  skippedFiles.length > 0
-    ? `\nSkipped files (${skippedFiles.length}):
-${skippedFiles.map((f) => `- ${f}`).join('\n')}`
-    : ''
-}
-
-<boltArtifact id="imported-files" title="Git Cloned Files" type="bundled">
-${fileContents
-  .map(
-    (file) =>
-      `<boltAction type="file" filePath="${file.path}">
-${escapeBoltTags(file.content)}
-</boltAction>`,
-  )
-  .join('\n')}
-</boltArtifact>`,
-        }) as UIMessage;
-
-        const messages: UIMessage[] = [filesMessage];
-
-        if (commandsMessage) {
-          messages.push(commandsMessage);
-        }
-
-        await importChat(`Git Project:${repoUrl.split('/').slice(-1)[0]}`, messages);
+      if (!importChat) {
+        return;
       }
-    } catch (error) {
-      console.error('Error during import:', error);
-      toast.error('Failed to import repository');
+
+      const skipped = [...result.skipped];
+      const fileContents = result.files;
+
+      if (fileContents.length === 0) {
+        throw new Error('Apex found no reviewable text files in that repository.');
+      }
+
+      const commands = await detectProjectCommands(fileContents);
+      const commandsMessage = createCommandsMessage(commands);
+
+      const filesMessage = createMessage({
+        role: 'assistant',
+        id: generateId(),
+        text: `Cloning ${result.webUrl} into the Apex workbench${result.branch ? ` from ${result.branch}` : ''}.\n${
+          skipped.length > 0
+            ? `\nSkipped files (${skipped.length}):\n${skipped.map((file) => `- ${file}`).join('\n')}\n`
+            : ''
+        }\n<boltArtifact id="imported-files" title="Git Cloned Files" type="bundled">\n${fileContents
+          .map(
+            (file) =>
+              `<boltAction type="file" filePath="${file.path}">\n${escapeBoltTags(file.content)}\n</boltAction>`,
+          )
+          .join('\n')}\n</boltArtifact>`,
+      }) as UIMessage;
+
+      const messages: UIMessage[] = [filesMessage];
+
+      if (commandsMessage) {
+        messages.push(commandsMessage);
+      }
+
+      const metadata: IChatMetadata = {
+        gitUrl: result.cloneUrl,
+        ...(result.branch ? { gitBranch: result.branch } : {}),
+      };
+
+      await importChat(`Git Project: ${result.repo}`, messages, metadata);
+      setRepoUrl('');
+      setBranch('');
+    } catch (cloneError) {
+      const message = cloneError instanceof Error ? cloneError.message : 'Failed to import repository.';
+      setError(message);
+      toast.error(message);
+      setIsDialogOpen(true);
     } finally {
       setLoading(false);
     }
@@ -164,10 +154,11 @@ ${escapeBoltTags(file.content)}
     <>
       <Button
         onClick={() => {
-          setSelectedProvider(null);
+          setSelectedProvider('github');
+          setError(null);
           setIsDialogOpen(true);
         }}
-        title="Clone a repo"
+        title="Clone a public or private repository"
         variant="default"
         size="lg"
         className={classNames(
@@ -179,66 +170,169 @@ ${escapeBoltTags(file.content)}
           'transition-all duration-200 ease-in-out',
           className,
         )}
-        disabled={!ready || loading}
+        disabled={loading}
       >
         <GitBranch className="w-4 h-4" />
         Clone a repo
       </Button>
 
-      {/* Provider Selection Dialog */}
-      {isDialogOpen && !selectedProvider && (
+      {isDialogOpen && (
         <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-gray-950 rounded-xl shadow-xl border border-bolt-elements-borderColor dark:border-bolt-elements-borderColor max-w-md w-full">
-            <div className="p-6">
-              <div className="flex items-center justify-between mb-4">
-                <h3 className="text-lg font-semibold text-bolt-elements-textPrimary dark:text-bolt-elements-textPrimary">
-                  Choose Repository Provider
-                </h3>
+          <div className="w-full max-w-xl rounded-xl border border-bolt-elements-borderColor bg-bolt-elements-background-depth-1 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-bolt-elements-borderColor p-5">
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-indigo-500/15">
+                  <GitBranch className="h-5 w-5 text-indigo-400" />
+                </div>
+                <div>
+                  <h3 className="text-base font-semibold text-bolt-elements-textPrimary">Clone a repository</h3>
+                  <p className="text-xs text-bolt-elements-textSecondary">
+                    Public repos work immediately. Private repos use your own encrypted token.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                aria-label="Close repository import"
+                onClick={() => setIsDialogOpen(false)}
+                className="rounded-lg p-2 text-bolt-elements-textSecondary hover:bg-bolt-elements-background-depth-2 hover:text-bolt-elements-textPrimary"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="space-y-4 p-5">
+              <div>
+                <label className="mb-2 block text-xs font-medium text-bolt-elements-textSecondary">Provider</label>
+                <div className="grid grid-cols-3 gap-2">
+                  {GIT_PROVIDER_IDS.filter(isGitProviderId).map((provider) => (
+                    <button
+                      key={provider}
+                      type="button"
+                      onClick={() => {
+                        setSelectedProvider(provider);
+                        setError(null);
+                      }}
+                      className={classNames(
+                        'rounded-lg border px-3 py-2 text-xs font-medium transition-colors',
+                        provider === selectedProvider
+                          ? 'border-indigo-500 bg-indigo-500/10 text-bolt-elements-textPrimary'
+                          : 'border-bolt-elements-borderColor text-bolt-elements-textSecondary hover:bg-bolt-elements-background-depth-2',
+                      )}
+                    >
+                      {GIT_PROVIDERS[provider].label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-[1fr_140px]">
+                <div>
+                  <label
+                    htmlFor="apex-git-url"
+                    className="mb-1 block text-xs font-medium text-bolt-elements-textSecondary"
+                  >
+                    Repository URL
+                  </label>
+                  <input
+                    id="apex-git-url"
+                    value={repoUrl}
+                    onChange={(event) => setRepoUrl(event.target.value)}
+                    placeholder={`https://${definition.host}/owner/repo`}
+                    className="w-full rounded-lg border border-bolt-elements-borderColor bg-bolt-elements-background-depth-2 px-3 py-2 text-xs text-bolt-elements-textPrimary outline-none focus:border-indigo-500"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="apex-git-branch"
+                    className="mb-1 block text-xs font-medium text-bolt-elements-textSecondary"
+                  >
+                    Branch (optional)
+                  </label>
+                  <input
+                    id="apex-git-branch"
+                    value={branch}
+                    onChange={(event) => setBranch(event.target.value)}
+                    placeholder="main"
+                    className="w-full rounded-lg border border-bolt-elements-borderColor bg-bolt-elements-background-depth-2 px-3 py-2 text-xs text-bolt-elements-textPrimary outline-none focus:border-indigo-500"
+                  />
+                </div>
+              </div>
+
+              <div className="rounded-lg border border-bolt-elements-borderColor bg-bolt-elements-background-depth-2 p-3">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="text-xs text-bolt-elements-textSecondary">
+                    {status?.configured
+                      ? `${definition.label} token: ${status.maskedToken ?? 'configured'}`
+                      : `No ${definition.label} token saved. Public repos still work.`}
+                  </div>
+                  {status?.configured && (
+                    <button
+                      type="button"
+                      onClick={handleRemoveToken}
+                      disabled={loading}
+                      className="text-[11px] text-bolt-elements-textTertiary hover:text-bolt-elements-textPrimary disabled:opacity-50"
+                    >
+                      Remove
+                    </button>
+                  )}
+                </div>
+                <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                  <input
+                    type="password"
+                    value={token}
+                    onChange={(event) => setToken(event.target.value)}
+                    placeholder={definition.tokenHint}
+                    aria-label={`${definition.label} access token`}
+                    className="w-full rounded-lg border border-bolt-elements-borderColor bg-bolt-elements-background-depth-1 px-3 py-2 text-xs text-bolt-elements-textPrimary outline-none focus:border-indigo-500"
+                  />
+                  <input
+                    value={username}
+                    onChange={(event) => setUsername(event.target.value)}
+                    placeholder={
+                      selectedProvider === 'bitbucket' ? 'Bitbucket username (app password)' : 'Username (optional)'
+                    }
+                    aria-label="Repository username"
+                    className="w-full rounded-lg border border-bolt-elements-borderColor bg-bolt-elements-background-depth-1 px-3 py-2 text-xs text-bolt-elements-textPrimary outline-none focus:border-indigo-500"
+                  />
+                </div>
+                <div className="mt-2 flex items-center justify-between gap-3">
+                  <a
+                    href={definition.docsUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-[11px] text-indigo-400 hover:underline"
+                  >
+                    Where to create a token ↗
+                  </a>
+                  <button
+                    type="button"
+                    onClick={handleSaveToken}
+                    disabled={loading || token.trim().length === 0}
+                    className="rounded-md border border-bolt-elements-borderColor px-3 py-1.5 text-[11px] font-medium text-bolt-elements-textPrimary hover:bg-bolt-elements-background-depth-3 disabled:opacity-50"
+                  >
+                    Save encrypted token
+                  </button>
+                </div>
+              </div>
+
+              {error && <p className="text-xs text-red-400">{error}</p>}
+
+              <div className="flex justify-end gap-2">
                 <button
+                  type="button"
                   onClick={() => setIsDialogOpen(false)}
-                  className="p-2 rounded-lg bg-transparent hover:bg-bolt-elements-background-depth-1 dark:hover:bg-bolt-elements-background-depth-1 text-bolt-elements-textSecondary dark:text-bolt-elements-textSecondary hover:text-bolt-elements-textPrimary dark:hover:text-bolt-elements-textPrimary transition-all duration-200 hover:scale-105 active:scale-95"
+                  className="rounded-lg border border-bolt-elements-borderColor px-4 py-2 text-xs text-bolt-elements-textSecondary hover:bg-bolt-elements-background-depth-2"
                 >
-                  <X className="w-5 h-5 transition-transform duration-200 hover:rotate-90" />
+                  Cancel
                 </button>
-              </div>
-
-              <div className="space-y-3">
                 <button
-                  onClick={() => setSelectedProvider('github')}
-                  className="w-full p-4 rounded-lg bg-bolt-elements-background-depth-1 dark:bg-bolt-elements-background-depth-1 hover:bg-bolt-elements-background-depth-2 dark:hover:bg-bolt-elements-background-depth-2 border border-bolt-elements-borderColor dark:border-bolt-elements-borderColor hover:border-bolt-elements-borderColorActive dark:hover:border-bolt-elements-borderColorActive transition-all duration-200 text-left group"
+                  type="button"
+                  onClick={handleClone}
+                  disabled={loading || repoUrl.trim().length === 0}
+                  className="rounded-lg bg-[linear-gradient(100deg,#7c3aed_0%,#4f46e5_55%,#0ea5e9_100%)] px-4 py-2 text-xs font-semibold text-white shadow-[0_8px_24px_rgba(99,102,241,0.3)] disabled:opacity-50"
                 >
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-lg bg-blue-500/10 dark:bg-blue-500/20 flex items-center justify-center group-hover:bg-blue-500/20 dark:group-hover:bg-blue-500/30 transition-colors">
-                      <GitBranch className="w-6 h-6 text-blue-600 dark:text-blue-400" />
-                    </div>
-                    <div>
-                      <div className="font-medium text-bolt-elements-textPrimary dark:text-bolt-elements-textPrimary">
-                        GitHub
-                      </div>
-                      <div className="text-sm text-bolt-elements-textSecondary dark:text-bolt-elements-textSecondary">
-                        Clone from GitHub repositories
-                      </div>
-                    </div>
-                  </div>
-                </button>
-
-                <button
-                  onClick={() => setSelectedProvider('gitlab')}
-                  className="w-full p-4 rounded-lg bg-bolt-elements-background-depth-1 dark:bg-bolt-elements-background-depth-1 hover:bg-bolt-elements-background-depth-2 dark:hover:bg-bolt-elements-background-depth-2 border border-bolt-elements-borderColor dark:border-bolt-elements-borderColor hover:border-bolt-elements-borderColorActive dark:hover:border-bolt-elements-borderColorActive transition-all duration-200 text-left group"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-lg bg-orange-500/10 dark:bg-orange-500/20 flex items-center justify-center group-hover:bg-orange-500/20 dark:group-hover:bg-orange-500/30 transition-colors">
-                      <GitBranch className="w-6 h-6 text-orange-600 dark:text-orange-400" />
-                    </div>
-                    <div>
-                      <div className="font-medium text-bolt-elements-textPrimary dark:text-bolt-elements-textPrimary">
-                        GitLab
-                      </div>
-                      <div className="text-sm text-bolt-elements-textSecondary dark:text-bolt-elements-textSecondary">
-                        Clone from GitLab repositories
-                      </div>
-                    </div>
-                  </div>
+                  Clone into Apex
                 </button>
               </div>
             </div>
@@ -246,79 +340,7 @@ ${escapeBoltTags(file.content)}
         </div>
       )}
 
-      {/* GitHub Repository Selection */}
-      {isDialogOpen && selectedProvider === 'github' && (
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-gray-950 rounded-xl shadow-xl border border-bolt-elements-borderColor dark:border-bolt-elements-borderColor w-full max-w-4xl max-h-[90vh] overflow-hidden">
-            <div className="p-6 border-b border-bolt-elements-borderColor dark:border-bolt-elements-borderColor flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-lg bg-blue-500/10 dark:bg-blue-500/20 flex items-center justify-center">
-                  <GitBranch className="w-6 h-6 text-blue-600 dark:text-blue-400" />
-                </div>
-                <div>
-                  <h3 className="text-lg font-semibold text-bolt-elements-textPrimary dark:text-bolt-elements-textPrimary">
-                    Import GitHub Repository
-                  </h3>
-                  <p className="text-sm text-bolt-elements-textSecondary dark:text-bolt-elements-textSecondary">
-                    Clone a repository from GitHub to your workspace
-                  </p>
-                </div>
-              </div>
-              <button
-                onClick={() => {
-                  setIsDialogOpen(false);
-                  setSelectedProvider(null);
-                }}
-                className="p-2 rounded-lg bg-transparent hover:bg-bolt-elements-background-depth-1 dark:hover:bg-bolt-elements-background-depth-1 text-bolt-elements-textSecondary dark:text-bolt-elements-textSecondary hover:text-bolt-elements-textPrimary dark:hover:text-bolt-elements-textPrimary transition-all duration-200 hover:scale-105 active:scale-95"
-              >
-                <X className="w-5 h-5 transition-transform duration-200 hover:rotate-90" />
-              </button>
-            </div>
-
-            <div className="p-6 max-h-[calc(90vh-140px)] overflow-y-auto">
-              <GitHubRepositorySelector onClone={handleClone} />
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* GitLab Repository Selection */}
-      {isDialogOpen && selectedProvider === 'gitlab' && (
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-gray-950 rounded-xl shadow-xl border border-bolt-elements-borderColor dark:border-bolt-elements-borderColor w-full max-w-4xl max-h-[90vh] overflow-hidden">
-            <div className="p-6 border-b border-bolt-elements-borderColor dark:border-bolt-elements-borderColor flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-lg bg-orange-500/10 dark:bg-orange-500/20 flex items-center justify-center">
-                  <GitBranch className="w-6 h-6 text-orange-600 dark:text-orange-400" />
-                </div>
-                <div>
-                  <h3 className="text-lg font-semibold text-bolt-elements-textPrimary dark:text-bolt-elements-textPrimary">
-                    Import GitLab Repository
-                  </h3>
-                  <p className="text-sm text-bolt-elements-textSecondary dark:text-bolt-elements-textSecondary">
-                    Clone a repository from GitLab to your workspace
-                  </p>
-                </div>
-              </div>
-              <button
-                onClick={() => {
-                  setIsDialogOpen(false);
-                  setSelectedProvider(null);
-                }}
-                className="p-2 rounded-lg bg-transparent hover:bg-bolt-elements-background-depth-1 dark:hover:bg-bolt-elements-background-depth-1 text-bolt-elements-textSecondary dark:text-bolt-elements-textSecondary hover:text-bolt-elements-textPrimary dark:hover:text-bolt-elements-textPrimary transition-all duration-200 hover:scale-105 active:scale-95"
-              >
-                <X className="w-5 h-5 transition-transform duration-200 hover:rotate-90" />
-              </button>
-            </div>
-
-            <div className="p-6 max-h-[calc(90vh-140px)] overflow-y-auto">
-              <GitLabRepositorySelector onClone={handleClone} />
-            </div>
-          </div>
-        </div>
-      )}
-
-      {loading && <LoadingOverlay message="Please wait while we clone the repository..." />}
+      {loading && <LoadingOverlay message="Please wait while Apex clones the repository..." />}
     </>
   );
 }

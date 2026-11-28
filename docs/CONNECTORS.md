@@ -4,6 +4,8 @@ Apex currently enables eight connectors from **Settings → Connectors**: GitHub
 
 The larger catalog shown in the same panel is labelled **Connectable**. Those services are documented but not silently enabled because they need user-owned OAuth clients, consent-screen verification, and server-side token storage.
 
+Repository import accepts HTTPS URLs from GitHub, GitLab, and Bitbucket. Private repositories use a user-owned access token that Apex validates once, encrypts with AES-256-GCM in the local bridge vault, and never returns to the renderer except as a masked preview. Cloning happens in the local bridge, so the token is not placed in chat artifacts, WebContainer cookies, or generated files. Google, Microsoft, Slack, and Meta remain **Connectable** until user-owned app registrations are configured.
+
 ## Phased rollout
 
 ### Phase 1 — cloud save

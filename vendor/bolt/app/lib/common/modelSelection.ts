@@ -1,9 +1,10 @@
 import type { ModelInfo } from '~/lib/modules/llm/types';
 
 /**
- * A saved model can outlive the model currently activated in Apex. Once the
- * live list is available, pick the active entry (or the first available one)
- * so the picker does not advertise a model the bridge will not use.
+ * A user's model choice is sticky. Only repair a selection that is no longer
+ * available for the selected provider; the Apex-activated model is a fallback,
+ * not an override. This keeps manual choices from snapping back to Laguna after
+ * the live model list refreshes.
  */
 export function getStaleModelReplacement({
   model,
@@ -24,11 +25,11 @@ export function getStaleModelReplacement({
     return undefined;
   }
 
-  const active = available.find((entry) => entry.label.includes('Apex active'));
-
-  if (!active || active.name === model) {
+  if (model && available.some((entry) => entry.name === model)) {
     return undefined;
   }
 
-  return active.name;
+  const active = available.find((entry) => entry.label.includes('Apex active'));
+
+  return active?.name ?? available[0].name;
 }

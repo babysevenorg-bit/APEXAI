@@ -20,17 +20,7 @@ describe('getStaleModelReplacement', () => {
     ).toBeUndefined();
   });
 
-  it('prefers the Apex active entry over a stale saved label', () => {
-    expect(
-      getStaleModelReplacement({
-        model: 'Nemotron-3-Ultra-550b-A55b (OpenAI Compatible)',
-        providerName: 'OpenAILike',
-        modelList: [model('other-model'), model('poolside/laguna-xs-2.1', 'poolside/laguna-xs-2.1 (Apex active)')],
-      }),
-    ).toBe('poolside/laguna-xs-2.1');
-  });
-
-  it('repairs a saved model that is still listed when another entry is Apex active', () => {
+  it('keeps a manual choice even when another model is Apex active', () => {
     expect(
       getStaleModelReplacement({
         model: 'nvidia/nemotron-3-ultra-550b-a55b',
@@ -40,7 +30,27 @@ describe('getStaleModelReplacement', () => {
           model('poolside/laguna-xs-2.1', 'Laguna-Xs-2.1 (OpenAI Compatible) (Apex active)'),
         ],
       }),
+    ).toBeUndefined();
+  });
+
+  it('prefers the Apex active entry when the saved model is stale', () => {
+    expect(
+      getStaleModelReplacement({
+        model: 'Nemotron-3-Ultra-550b-A55b (OpenAI Compatible)',
+        providerName: 'OpenAILike',
+        modelList: [model('other-model'), model('poolside/laguna-xs-2.1', 'poolside/laguna-xs-2.1 (Apex active)')],
+      }),
     ).toBe('poolside/laguna-xs-2.1');
+  });
+
+  it('falls back to the first available model when no active entry is listed', () => {
+    expect(
+      getStaleModelReplacement({
+        model: 'retired-model',
+        providerName: 'OpenAILike',
+        modelList: [model('fresh-one'), model('fresh-two')],
+      }),
+    ).toBe('fresh-one');
   });
 
   it('waits for a populated list and ignores other providers', () => {

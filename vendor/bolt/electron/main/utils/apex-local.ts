@@ -7,10 +7,13 @@
 
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { networkInterfaces } from 'node:os';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import fs from 'node:fs/promises';
+import { networkInterfaces, tmpdir } from 'node:os';
 import path from 'node:path';
 import { app, safeStorage } from 'electron';
+import * as git from 'isomorphic-git';
+import gitHttp from 'isomorphic-git/http/node';
 import {
   APEX_DATABASE_ROUTES,
   DATABASE_LIMITS,
@@ -29,6 +32,16 @@ import {
   type DatabaseOperation,
 } from '../../../app/lib/common/databaseConnectors';
 import {
+  APEX_GIT_ROUTES,
+  GIT_FILE_LIMITS,
+  GIT_PROVIDERS,
+  isGitProviderId,
+  isImportableGitFile,
+  parseGitRepoUrl,
+  type GitProviderId,
+  type GitRepoRef,
+} from '../../../app/lib/common/gitProviders';
+import {
   DEFAULT_APEX_MODEL,
   DEFAULT_NVIDIA_BASE_URL,
   KNOWN_NVIDIA_CHAT_MODELS,
@@ -39,6 +52,7 @@ import {
   maskApiKey,
   rankAutoCandidates,
   redactSecret,
+  resolveChatCompletionModel,
   type ModelProfileView,
   type ProviderId,
   type RawModel,
@@ -1147,7 +1161,14 @@ async function proxyChatCompletion(request: Request, body: Record<string, unknow
     body.model = requestedModel;
     credential = shared;
   } else if (active.status === 'ready') {
-    body.model = active.model;
+    body.model = resolveChatCompletionModel({
+      activeProvider: active.provider,
+      activeSource: active.source,
+      activeModel: active.model,
+      requestedModel,
+      verifiedModelIds:
+        active.provider === 'nvidia' && active.source === 'apex' ? verifiedChatModelIds() : [requestedModel],
+    });
   }
 
   const payload = JSON.stringify({ ...body, stream: body.stream === true });
@@ -1395,6 +1416,337 @@ async function handleDatabaseRoute(request: Request, pathname: string, method: s
   }
 
   return jsonResponse({ error: 'Method not allowed.' }, 405, CORS_HEADERS);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Git import credentials and cloning                                          */
+/* -------------------------------------------------------------------------- */
+
+interface GitCredentialRecord {
+  token: string;
+  username?: string;
+  provider: GitProviderId;
+  host: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+type GitVaultFile = Record<string, EncryptedRecord>;
+
+function gitCredentialsFile(): string {
+  return path.join(dataDirectory(), 'apex-local-git-credentials.json');
+}
+
+function readGitVault(): GitVaultFile {
+  if (!existsSync(gitCredentialsFile())) {
+    return {};
+  }
+
+  try {
+    const parsed = JSON.parse(readFileSync(gitCredentialsFile(), 'utf8')) as GitVaultFile;
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeGitVault(vault: GitVaultFile): void {
+  const file = gitCredentialsFile();
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, JSON.stringify(vault, null, 2), { mode: 0o600 });
+}
+
+function encryptGitRecord(value: GitCredentialRecord): EncryptedRecord {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', vaultKey(), iv);
+  const payload = Buffer.concat([cipher.update(JSON.stringify(value), 'utf8'), cipher.final()]);
+
+  return {
+    iv: iv.toString('base64url'),
+    tag: cipher.getAuthTag().toString('base64url'),
+    payload: payload.toString('base64url'),
+  };
+}
+
+function decryptGitRecord(record: EncryptedRecord): GitCredentialRecord | null {
+  try {
+    const decipher = createDecipheriv('aes-256-gcm', vaultKey(), Buffer.from(record.iv, 'base64url'));
+    decipher.setAuthTag(Buffer.from(record.tag, 'base64url'));
+
+    const decoded = Buffer.concat([
+      decipher.update(Buffer.from(record.payload, 'base64url')),
+      decipher.final(),
+    ]).toString('utf8');
+    const parsed = JSON.parse(decoded) as GitCredentialRecord;
+
+    return parsed && typeof parsed.token === 'string' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function gitCredentialId(provider: GitProviderId, host: string): string {
+  return `git:${provider}:${host}`;
+}
+
+function storedGitCredential(provider: GitProviderId, host: string): GitCredentialRecord | null {
+  const encrypted = readGitVault()[gitCredentialId(provider, host)];
+  return encrypted ? decryptGitRecord(encrypted) : null;
+}
+
+function gitStatusView(provider: GitProviderId) {
+  const definition = GIT_PROVIDERS[provider];
+  const record = storedGitCredential(provider, definition.host);
+
+  return {
+    provider,
+    label: definition.label,
+    host: definition.host,
+    configured: Boolean(record?.token),
+    maskedToken: record?.token ? maskApiKey(record.token) : null,
+    username: record?.username ?? null,
+    updatedAt: record?.updatedAt ?? null,
+    tokenScope: definition.tokenScope,
+    docsUrl: definition.docsUrl,
+  };
+}
+
+function allGitStatuses() {
+  return Object.keys(GIT_PROVIDERS)
+    .filter(isGitProviderId)
+    .map((provider) => gitStatusView(provider));
+}
+
+function gitCredentialHeaders(provider: GitProviderId, token: string, username?: string): Record<string, string> {
+  if (provider === 'gitlab') {
+    return { 'PRIVATE-TOKEN': token };
+  }
+
+  if (provider === 'bitbucket' && username) {
+    return { Authorization: `Basic ${Buffer.from(`${username}:${token}`).toString('base64')}` };
+  }
+
+  return { Authorization: `Bearer ${token}` };
+}
+
+async function validateGitCredential(
+  provider: GitProviderId,
+  token: string,
+  username: string | undefined,
+): Promise<void> {
+  const definition = GIT_PROVIDERS[provider];
+  const response = await fetch(`${definition.apiBaseUrl}/user`, {
+    headers: { ...gitCredentialHeaders(provider, token, username), 'User-Agent': 'ApexBySpyroCompanies/1.0' },
+    signal: AbortSignal.timeout(15_000),
+    cache: 'no-store',
+  });
+
+  if (!response.ok) {
+    throw new Error(`Apex could not validate that ${definition.label} token (HTTP ${response.status}).`);
+  }
+}
+
+function gitCloneAuth(record: GitCredentialRecord | null, provider: GitProviderId) {
+  if (!record) {
+    return undefined;
+  }
+
+  const defaultUsername =
+    provider === 'bitbucket' ? 'x-token-auth' : provider === 'gitlab' ? 'oauth2' : 'x-access-token';
+
+  return { username: record.username || defaultUsername, password: record.token };
+}
+
+function collectGitImportFiles(dir: string) {
+  const files: Array<{ path: string; content: string }> = [];
+  const skipped: string[] = [];
+  let totalBytes = 0;
+
+  const walk = (current: string) => {
+    for (const entry of readdirSync(current, { withFileTypes: true })) {
+      if (['.git', 'node_modules', '.github', '.vscode', 'dist', 'build'].includes(entry.name)) {
+        continue;
+      }
+
+      const absolute = path.join(current, entry.name);
+
+      if (entry.isDirectory()) {
+        walk(absolute);
+        continue;
+      }
+
+      if (!entry.isFile()) {
+        continue;
+      }
+
+      const relative = path.relative(dir, absolute).split(path.sep).join('/');
+
+      if (!isImportableGitFile(relative)) {
+        continue;
+      }
+
+      const size = statSync(absolute).size;
+
+      if (size > GIT_FILE_LIMITS.maxFileBytes) {
+        skipped.push(`${relative} (too large)`);
+        continue;
+      }
+
+      if (totalBytes + size > GIT_FILE_LIMITS.maxTotalBytes) {
+        skipped.push(`${relative} (would exceed total size limit)`);
+        continue;
+      }
+
+      const buffer = readFileSync(absolute);
+
+      if (buffer.includes(0)) {
+        skipped.push(`${relative} (binary)`);
+        continue;
+      }
+
+      totalBytes += size;
+      files.push({ path: relative, content: buffer.toString('utf8') });
+    }
+  };
+
+  walk(dir);
+  return { files, skipped };
+}
+
+async function cloneGitRepository(body: Record<string, unknown>): Promise<Response> {
+  const repoUrl = typeof body.repoUrl === 'string' ? body.repoUrl : '';
+  const branch = typeof body.branch === 'string' && body.branch.trim() ? body.branch.trim() : undefined;
+  const parsed = parseGitRepoUrl(repoUrl);
+
+  if (!parsed) {
+    return jsonResponse(
+      { error: 'Use an HTTPS GitHub, GitLab, or Bitbucket repository URL.' },
+      400,
+      CORS_HEADERS,
+    );
+  }
+
+  if (branch && !/^[A-Za-z0-9][A-Za-z0-9._~\/-]*$/.test(branch)) {
+    return jsonResponse({ error: 'That branch name is not valid.' }, 400, CORS_HEADERS);
+  }
+
+  const credential = storedGitCredential(parsed.provider, parsed.host);
+  const dir = mkdtempSync(path.join(tmpdir(), 'apex-git-'));
+
+  try {
+    await git.clone({
+      fs,
+      http: gitHttp,
+      dir,
+      url: parsed.cloneUrl,
+      ...(branch ? { ref: branch } : {}),
+      singleBranch: true,
+      depth: 1,
+      onAuth: () => gitCloneAuth(credential, parsed.provider),
+      onAuthFailure: () => {
+        throw new Error('Repository access was denied. Add a user-owned token in Apex, then retry.');
+      },
+    });
+
+    const commit = await git.resolveRef({ fs, dir, ref: 'HEAD' });
+    const { files, skipped } = collectGitImportFiles(dir);
+
+    return jsonResponse(
+      {
+        ...parsed,
+        commit,
+        files,
+        skipped,
+        credentialSource: credential ? 'user' : 'public',
+      },
+      200,
+      CORS_HEADERS,
+    );
+  } catch (error) {
+    const message = redactSecret(error instanceof Error ? error.message : String(error), [credential?.token]);
+    return jsonResponse({ error: message }, 400, CORS_HEADERS);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+async function handleGitRoute(request: Request, pathname: string, method: string): Promise<Response> {
+  if (pathname === APEX_GIT_ROUTES.status && method === 'GET') {
+    return jsonResponse({ providers: allGitStatuses() }, 200, CORS_HEADERS);
+  }
+
+  if (pathname === APEX_GIT_ROUTES.credentials) {
+    if (method === 'DELETE') {
+      const url = new URL(request.url);
+      const provider = url.searchParams.get('provider');
+
+      if (!isGitProviderId(provider)) {
+        return jsonResponse({ error: 'Choose GitHub, GitLab, or Bitbucket.' }, 400, CORS_HEADERS);
+      }
+
+      const vault = readGitVault();
+      delete vault[gitCredentialId(provider, GIT_PROVIDERS[provider].host)];
+      writeGitVault(vault);
+
+      return jsonResponse({ status: gitStatusView(provider) }, 200, CORS_HEADERS);
+    }
+
+    if (method === 'POST') {
+      const body = await readBoundedJson(request, 2048);
+      const provider = body.provider;
+
+      if (!isGitProviderId(provider)) {
+        return jsonResponse({ error: 'Choose GitHub, GitLab, or Bitbucket.' }, 400, CORS_HEADERS);
+      }
+
+      const token = typeof body.token === 'string' ? body.token.trim() : '';
+
+      if (token.length < 8 || token.length > 512 || /\s/.test(token)) {
+        return jsonResponse({ error: 'Enter a valid user-owned access token.' }, 400, CORS_HEADERS);
+      }
+
+      const username = typeof body.username === 'string' ? body.username.trim() : undefined;
+
+      if (username && !/^[A-Za-z0-9._-]{1,100}$/.test(username)) {
+        return jsonResponse({ error: 'Enter a valid Bitbucket username.' }, 400, CORS_HEADERS);
+      }
+
+      try {
+        await validateGitCredential(provider, token, username);
+      } catch (error) {
+        return jsonResponse(
+          { error: redactSecret(error instanceof Error ? error.message : String(error), [token]) },
+          400,
+          CORS_HEADERS,
+        );
+      }
+
+      const now = new Date().toISOString();
+      const previous = storedGitCredential(provider, GIT_PROVIDERS[provider].host);
+      const record: GitCredentialRecord = {
+        token,
+        ...(username ? { username } : {}),
+        provider,
+        host: GIT_PROVIDERS[provider].host,
+        createdAt: previous?.createdAt ?? now,
+        updatedAt: now,
+      };
+      const vault = readGitVault();
+      vault[gitCredentialId(provider, GIT_PROVIDERS[provider].host)] = encryptGitRecord(record);
+      writeGitVault(vault);
+
+      return jsonResponse({ status: gitStatusView(provider) }, 200, CORS_HEADERS);
+    }
+
+    return jsonResponse({ error: 'Method not allowed.' }, 405, CORS_HEADERS);
+  }
+
+  if (pathname === APEX_GIT_ROUTES.clone && method === 'POST') {
+    const body = await readBoundedJson(request, 16_384);
+    return cloneGitRepository(body);
+  }
+
+  return jsonResponse({ error: 'Unknown Apex git route.' }, 404, CORS_HEADERS);
 }
 
 async function handleProvidersRoute(request: Request, pathname: string, url: URL, method: string): Promise<Response> {
@@ -1879,6 +2231,10 @@ export async function handleApexApi(request: Request): Promise<Response | null> 
 
     if (pathname === '/database' || pathname.startsWith('/database/')) {
       return handleDatabaseRoute(request, pathname, method);
+    }
+
+    if (pathname === '/git' || pathname.startsWith('/git/')) {
+      return handleGitRoute(request, pathname, method);
     }
 
     if (pathname === '/providers' || pathname.startsWith('/providers/')) {

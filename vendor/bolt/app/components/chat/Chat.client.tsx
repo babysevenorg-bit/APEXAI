@@ -1129,7 +1129,7 @@ export const ChatImpl = memo(
     const { parsedMessages, parseMessages, resetParsedMessages } = useMessageParser();
     pendingTemplateParserRef.current = parseMessages;
 
-    const TEXTAREA_MAX_HEIGHT = chatStarted ? 400 : 200;
+    const TEXTAREA_MAX_HEIGHT = chatStarted ? 400 : 260;
 
     useEffect(() => {
       const sameChatRefresh = shouldPreserveChatMessagesOnRefresh({

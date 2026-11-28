@@ -5,6 +5,7 @@ import {
   maskApiKey,
   rankAutoCandidates,
   redactSecret,
+  resolveChatCompletionModel,
 } from '../../electron/main/utils/apex-local-contract';
 
 describe('Apex local API contracts', () => {
@@ -36,5 +37,41 @@ describe('Apex local API contracts', () => {
   it('prefers free OpenRouter models', () => {
     const models = [{ id: 'openrouter/free' }, { id: 'vendor/paid-model' }];
     expect(rankAutoCandidates('openrouter', models, false)[0]).toBe('openrouter/free');
+  });
+
+  it('honors a user-chosen model while keeping the shared NVIDIA allowlist', () => {
+    const verified = ['poolside/laguna-xs-2.1', 'nvidia/nemotron-3-ultra-550b-a55b'];
+
+    expect(
+      resolveChatCompletionModel({
+        activeProvider: 'nvidia',
+        activeSource: 'apex',
+        activeModel: 'poolside/laguna-xs-2.1',
+        requestedModel: 'nvidia/nemotron-3-ultra-550b-a55b',
+        verifiedModelIds: verified,
+      }),
+    ).toBe('nvidia/nemotron-3-ultra-550b-a55b');
+
+    expect(
+      resolveChatCompletionModel({
+        activeProvider: 'nvidia',
+        activeSource: 'apex',
+        activeModel: 'poolside/laguna-xs-2.1',
+        requestedModel: 'unverified/model',
+        verifiedModelIds: verified,
+      }),
+    ).toBe('poolside/laguna-xs-2.1');
+  });
+
+  it('honors a model chosen against a user-owned active credential', () => {
+    expect(
+      resolveChatCompletionModel({
+        activeProvider: 'openrouter',
+        activeSource: 'user',
+        activeModel: 'openrouter/active',
+        requestedModel: 'openrouter/chosen',
+        verifiedModelIds: [],
+      }),
+    ).toBe('openrouter/chosen');
   });
 });
