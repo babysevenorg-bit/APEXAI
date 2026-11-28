@@ -21,23 +21,30 @@ export function prefetchChat(database: IDBDatabase | undefined, id: string) {
   void messages
     .then((chat) => {
       if (chat && !snapshotCache.has(chat.id)) {
-        snapshotCache.set(chat.id, getSnapshot(database, chat.id));
+        const snapshot = getSnapshot(database, chat.id).catch(() => undefined);
+        snapshotCache.set(chat.id, snapshot);
       }
     })
-    .catch(() => undefined);
+    .catch(() => {
+      invalidateChatCache(id);
+    });
 }
 
 /**
  * Get messages, using the cached promise if available from prefetch.
  */
-export async function getCachedMessages(database: IDBDatabase, id: string): Promise<ChatHistoryItem> {
+export async function getCachedMessages(database: IDBDatabase, id: string): Promise<ChatHistoryItem | undefined> {
   const cached = messageCache.get(id);
 
   if (cached) {
     return cached;
   }
 
-  const promise = getMessages(database, id);
+  const promise = getMessages(database, id).catch((error) => {
+    messageCache.delete(id);
+
+    throw error;
+  });
   messageCache.set(id, promise);
 
   return promise;
@@ -53,7 +60,11 @@ export async function getCachedSnapshot(database: IDBDatabase, id: string): Prom
     return cached;
   }
 
-  const promise = getSnapshot(database, id);
+  const promise = getSnapshot(database, id).catch((error) => {
+    snapshotCache.delete(id);
+
+    throw error;
+  });
   snapshotCache.set(id, promise);
 
   return promise;

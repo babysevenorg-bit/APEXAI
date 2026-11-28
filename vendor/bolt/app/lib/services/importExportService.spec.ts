@@ -2,18 +2,48 @@ import { describe, expect, it } from 'vitest';
 import { ImportExportService } from './importExportService';
 
 /**
- * Minimal IDBDatabase stub. getAllChats only touches db.name, db.version,
- * db.transaction(['chats'], 'readonly') -> objectStore('chats').getAll().
+ * Minimal IDBDatabase stub. getAllChats first enumerates keys, then reads each
+ * record by id so one damaged large value cannot reject the whole export.
  */
 function stubDb(rows: unknown[]): IDBDatabase {
-  const request: Record<string, unknown> = {};
+  const byKey = new Map(rows.map((row) => [String((row as { id: string }).id), row]));
+
+  const deferredRequest = (result: unknown) => {
+    const request: Record<string, unknown> = {};
+
+    queueMicrotask(() => {
+      request.result = result;
+      (request.onsuccess as (() => void) | undefined)?.();
+    });
+
+    return request;
+  };
 
   const store = {
-    getAll: () => {
-      queueMicrotask(() => {
-        request.result = rows;
+    getAll: () => deferredRequest(rows),
+    get: (key: IDBValidKey) => deferredRequest(byKey.get(String(key))),
+    openKeyCursor: () => {
+      const keys = [...byKey.keys()];
+      const request: Record<string, unknown> = {};
+
+      let index = 0;
+
+      const emit = () => {
+        if (index >= keys.length) {
+          request.result = null;
+          (request.onsuccess as (() => void) | undefined)?.();
+
+          return;
+        }
+
+        const key = keys[index++];
+
+        request.result = { key, continue: () => queueMicrotask(emit) };
         (request.onsuccess as (() => void) | undefined)?.();
-      });
+      };
+
+      queueMicrotask(emit);
+
       return request;
     },
   };

@@ -16,7 +16,9 @@ import {
   setSnapshot,
   type IChatMetadata,
 } from './db';
+import { formatPersistenceError } from './idbErrors';
 import { createMessage, getMessageAnnotations, getMessageText, hasMessageFlag, type AnyPart } from './messageMigration';
+import { compactMessagesForStorage, filterSnapshotFilesForStorage } from './storageBudget';
 import type { Snapshot } from './types';
 import type { FileMap } from '~/lib/stores/files';
 import { logStore } from '~/lib/stores/logs'; // Import logStore
@@ -355,7 +357,7 @@ export function useChatHistory({ loadHistory = true }: { loadHistory?: boolean }
           console.error(error);
 
           logStore.logError('Failed to load chat messages or snapshot', error);
-          toast.error('Failed to load chat: ' + (error instanceof Error ? error.message : 'Unknown error'));
+          toast.error('Failed to load chat: ' + formatPersistenceError(error));
 
           try {
             await serializeFilesystemTransition(async () => {
@@ -444,7 +446,7 @@ export function useChatHistory({ loadHistory = true }: { loadHistory?: boolean }
 
       const snapshot: Snapshot = {
         chatIndex: chatIdx,
-        files,
+        files: filterSnapshotFilesForStorage(files),
         summary: chatSummary,
       };
 
@@ -579,6 +581,12 @@ export function useChatHistory({ loadHistory = true }: { loadHistory?: boolean }
           return;
         }
 
+        /*
+         * Persist a compact copy. The live `messages` array still holds the
+         * full streamed tool payloads for the UI and the current generation.
+         */
+        const storedMessages = compactMessagesForStorage([...archivedMessages, ...messages]);
+
         let _urlId = urlId;
 
         if (!urlId && firstArtifact?.id) {
@@ -616,7 +624,7 @@ export function useChatHistory({ loadHistory = true }: { loadHistory?: boolean }
             ownsChatCreation = true;
             creationPromise = createChatWithNextId(
               db,
-              [...archivedMessages, ...messages],
+              storedMessages,
               _urlId,
               description.get(),
               chatMetadata.get(),
@@ -668,15 +676,7 @@ export function useChatHistory({ loadHistory = true }: { loadHistory?: boolean }
         }
 
         if (!createdChat || !ownsChatCreation) {
-          await setMessages(
-            db,
-            finalChatId,
-            [...archivedMessages, ...messages],
-            _urlId,
-            description.get(),
-            undefined,
-            chatMetadata.get(),
-          );
+          await setMessages(db, finalChatId, storedMessages, _urlId, description.get(), undefined, chatMetadata.get());
         }
 
         /*
@@ -764,6 +764,12 @@ export function useChatHistory({ loadHistory = true }: { loadHistory?: boolean }
        * record exactly rather than a migrated view of it.
        */
       const chat = (await getMessagesByIdRaw(db, id)) || (await getMessagesByUrlIdRaw(db, id));
+
+      if (!chat) {
+        toast.error('This chat cannot be exported because its saved data is unreadable.');
+
+        return;
+      }
 
       const chatData = {
         messages: chat.messages,

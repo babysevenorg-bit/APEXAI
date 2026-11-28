@@ -4,6 +4,7 @@
 
 import type { UIMessage } from 'ai';
 import type { IChatMetadata } from './db'; // Import IChatMetadata
+import { isLargeValueIdbError } from './idbErrors';
 
 export interface Chat {
   id: string;
@@ -22,27 +23,42 @@ export interface Chat {
 export async function getAllChats(db: IDBDatabase): Promise<Chat[]> {
   console.log(`getAllChats: Using database '${db.name}', version ${db.version}`);
 
-  return new Promise((resolve, reject) => {
+  const keys = await new Promise<IDBValidKey[]>((resolve, reject) => {
     try {
       const transaction = db.transaction(['chats'], 'readonly');
       const store = transaction.objectStore('chats');
-      const request = store.getAll();
+      const request = store.openKeyCursor();
+      const collected: IDBValidKey[] = [];
 
       request.onsuccess = () => {
-        const result = request.result || [];
-        console.log(`getAllChats: Found ${result.length} chats in database '${db.name}'`);
-        resolve(result);
-      };
+        const cursor = request.result;
 
-      request.onerror = () => {
-        console.error(`getAllChats: Error querying database '${db.name}':`, request.error);
-        reject(request.error);
+        if (cursor) {
+          collected.push(cursor.key);
+          cursor.continue();
+        } else {
+          resolve(collected);
+        }
       };
+      request.onerror = () => reject(request.error);
     } catch (err) {
-      console.error(`getAllChats: Error creating transaction on database '${db.name}':`, err);
       reject(err);
     }
   });
+
+  const chats: Chat[] = [];
+
+  for (const key of keys) {
+    const chat = await getChatById(db, String(key));
+
+    if (chat) {
+      chats.push(chat);
+    }
+  }
+
+  console.log(`getAllChats: Found ${chats.length} readable chats in database '${db.name}'`);
+
+  return chats;
 }
 
 /**
@@ -62,6 +78,13 @@ export async function getChatById(db: IDBDatabase, id: string): Promise<Chat | n
     };
 
     request.onerror = () => {
+      if (isLargeValueIdbError(request.error)) {
+        console.warn(`getAllChats: skipping unreadable large chat record ${id}`);
+        resolve(null);
+
+        return;
+      }
+
       reject(request.error);
     };
   });

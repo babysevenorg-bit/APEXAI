@@ -1,4 +1,5 @@
 import type { UIMessage } from 'ai';
+import { isLargeValueIdbError } from './idbErrors';
 import { migrateLegacyMessages } from './messageMigration';
 import type { Snapshot } from './types'; // Import Snapshot type
 import type { ChatHistoryItem } from './useChatHistory';
@@ -53,21 +54,43 @@ export async function openDatabase(): Promise<IDBDatabase | undefined> {
 }
 
 export async function getAll(db: IDBDatabase): Promise<ChatHistoryItem[]> {
-  return new Promise((resolve, reject) => {
+  /*
+   * `store.getAll()` reads every full value in one request, so one damaged
+   * large-value record rejects the entire history list. Read keys first, then
+   * load each record through the guarded single-chat reader.
+   */
+  const keys = await new Promise<IDBValidKey[]>((resolve, reject) => {
     const transaction = db.transaction('chats', 'readonly');
     const store = transaction.objectStore('chats');
-    const request = store.getAll();
+    const request = store.openKeyCursor();
+    const collected: IDBValidKey[] = [];
 
-    /*
-     * Chats persisted by v4 have no `parts`. convertToModelMessages reads
-     * message.parts directly, so anything handed to useChat must be migrated
-     * first. migrateLegacyMessages is idempotent, so re-reading a chat that was
-     * already migrated on disk is a no-op.
-     */
-    request.onsuccess = () =>
-      resolve((request.result as ChatHistoryItem[]).map(migrateChatMessages) as ChatHistoryItem[]);
+    request.onsuccess = () => {
+      const cursor = request.result;
+
+      if (cursor) {
+        collected.push(cursor.key);
+        cursor.continue();
+      } else {
+        resolve(collected);
+      }
+    };
     request.onerror = () => reject(request.error);
   });
+
+  const chats: ChatHistoryItem[] = [];
+
+  for (const key of keys) {
+    const chat = await getMessagesByIdRaw(db, String(key));
+
+    const migrated = migrateChatMessages(chat);
+
+    if (migrated) {
+      chats.push(migrated);
+    }
+  }
+
+  return chats;
 }
 
 /*
@@ -76,7 +99,7 @@ export async function getAll(db: IDBDatabase): Promise<ChatHistoryItem[]> {
  * the export path use the *Raw readers so a pre-v7 chat keeps its original
  * shape on disk.
  */
-export function migrateChatMessages(chat: ChatHistoryItem): ChatHistoryItem {
+export function migrateChatMessages(chat: ChatHistoryItem | undefined): ChatHistoryItem | undefined {
   if (!chat || !Array.isArray(chat.messages)) {
     return chat;
   }
@@ -118,11 +141,11 @@ export async function setMessages(
   });
 }
 
-export async function getMessages(db: IDBDatabase, id: string): Promise<ChatHistoryItem> {
+export async function getMessages(db: IDBDatabase, id: string): Promise<ChatHistoryItem | undefined> {
   return (await getMessagesById(db, id)) || (await getMessagesByUrlId(db, id));
 }
 
-export async function getMessagesByUrlId(db: IDBDatabase, id: string): Promise<ChatHistoryItem> {
+export async function getMessagesByUrlId(db: IDBDatabase, id: string): Promise<ChatHistoryItem | undefined> {
   return migrateChatMessages(await getMessagesByUrlIdRaw(db, id));
 }
 
@@ -132,30 +155,50 @@ export async function getMessagesByUrlId(db: IDBDatabase, id: string): Promise<C
  * rewrite a pre-v7 chat's messages into the v5 shape and drop `content`,
  * `annotations` and any unknown fields from the original record.
  */
-export async function getMessagesByUrlIdRaw(db: IDBDatabase, id: string): Promise<ChatHistoryItem> {
+export async function getMessagesByUrlIdRaw(db: IDBDatabase, id: string): Promise<ChatHistoryItem | undefined> {
   return new Promise((resolve, reject) => {
     const transaction = db.transaction('chats', 'readonly');
     const store = transaction.objectStore('chats');
     const index = store.index('urlId');
     const request = index.get(id);
 
-    request.onsuccess = () => resolve(request.result as ChatHistoryItem);
-    request.onerror = () => reject(request.error);
+    request.onsuccess = () => resolve(request.result as ChatHistoryItem | undefined);
+
+    request.onerror = () => {
+      if (isLargeValueIdbError(request.error)) {
+        logger.warn(`Skipping unreadable large chat record for urlId ${id}`);
+        resolve(undefined);
+
+        return;
+      }
+
+      reject(request.error);
+    };
   });
 }
 
-export async function getMessagesById(db: IDBDatabase, id: string): Promise<ChatHistoryItem> {
+export async function getMessagesById(db: IDBDatabase, id: string): Promise<ChatHistoryItem | undefined> {
   return migrateChatMessages(await getMessagesByIdRaw(db, id));
 }
 
-export async function getMessagesByIdRaw(db: IDBDatabase, id: string): Promise<ChatHistoryItem> {
+export async function getMessagesByIdRaw(db: IDBDatabase, id: string): Promise<ChatHistoryItem | undefined> {
   return new Promise((resolve, reject) => {
     const transaction = db.transaction('chats', 'readonly');
     const store = transaction.objectStore('chats');
     const request = store.get(id);
 
-    request.onsuccess = () => resolve(request.result as ChatHistoryItem);
-    request.onerror = () => reject(request.error);
+    request.onsuccess = () => resolve(request.result as ChatHistoryItem | undefined);
+
+    request.onerror = () => {
+      if (isLargeValueIdbError(request.error)) {
+        logger.warn(`Skipping unreadable large chat record ${id}`);
+        resolve(undefined);
+
+        return;
+      }
+
+      reject(request.error);
+    };
   });
 }
 
@@ -327,15 +370,20 @@ async function getUrlIds(db: IDBDatabase): Promise<string[]> {
   return new Promise((resolve, reject) => {
     const transaction = db.transaction('chats', 'readonly');
     const store = transaction.objectStore('chats');
+    const index = store.index('urlId');
     const idList: string[] = [];
 
-    const request = store.openCursor();
+    // Keys only; reading full chat values here can trip a damaged large value.
+    const request = index.openKeyCursor();
 
-    request.onsuccess = (event: Event) => {
-      const cursor = (event.target as IDBRequest<IDBCursorWithValue>).result;
+    request.onsuccess = () => {
+      const cursor = request.result;
 
       if (cursor) {
-        idList.push(cursor.value.urlId);
+        if (typeof cursor.key === 'string') {
+          idList.push(cursor.key);
+        }
+
         cursor.continue();
       } else {
         resolve(idList);
@@ -424,7 +472,17 @@ export async function getSnapshot(db: IDBDatabase, chatId: string): Promise<Snap
     const request = store.get(chatId);
 
     request.onsuccess = () => resolve(request.result?.snapshot as Snapshot | undefined);
-    request.onerror = () => reject(request.error);
+
+    request.onerror = () => {
+      if (isLargeValueIdbError(request.error)) {
+        logger.warn(`Skipping unreadable large snapshot for chat ${chatId}`);
+        resolve(undefined);
+
+        return;
+      }
+
+      reject(request.error);
+    };
   });
 }
 

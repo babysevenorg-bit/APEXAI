@@ -31,10 +31,6 @@ function startsRegex(lastToken: string): boolean {
  * literals are converted, so an intentional escape inside a value is preserved.
  */
 export function restoreEscapedLineBreaks(value: string): string | undefined {
-  if (/[\r\n]/.test(value)) {
-    return undefined;
-  }
-
   const candidates: EscapedBreak[] = [];
 
   let state: ScanState = 'code';
@@ -67,6 +63,14 @@ export function restoreEscapedLineBreaks(value: string): string | undefined {
       } else if (char === '/' && !regexClass) {
         state = 'code';
         lastToken = '/';
+      }
+
+      continue;
+    }
+
+    if (char === '\n' || char === '\r') {
+      if (state === 'line-comment') {
+        state = 'code';
       }
 
       continue;

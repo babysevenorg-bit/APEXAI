@@ -33,6 +33,7 @@ import { STARTER_BUILD_FLAG } from '~/lib/common/starterBuild';
 import { useMessageParser, usePromptEnhancer, useShortcuts } from '~/lib/hooks';
 import { useSettings } from '~/lib/hooks/useSettings';
 import { description, useChatHistory } from '~/lib/persistence';
+import { formatPersistenceError } from '~/lib/persistence/idbErrors';
 import {
   createMessage,
   getMessageParts,
@@ -187,7 +188,9 @@ const processSampledMessages = createSampler(
     parseMessages(messages, isLoading, allowCodeActions);
 
     if (messages.length > initialMessages.length) {
-      storeMessageHistory(messages, isLoading || isPreparingProject).catch((error) => toast.error(error.message));
+      storeMessageHistory(messages, isLoading || isPreparingProject).catch((error) =>
+        toast.error(formatPersistenceError(error)),
+      );
     }
   },
   50,
