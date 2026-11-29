@@ -27,6 +27,7 @@ import type { ElementInfo } from '~/components/workbench/Inspector';
 import { SpiderIntroModal } from '~/components/workbench/SpiderIntroModal';
 import { SpiderPanel } from '~/components/workbench/SpiderPanel';
 import { DEFAULT_AGENT_EFFORT, normalizeAgentEffort } from '~/lib/common/agentEffort';
+import { APEX_LOCAL_AGENT_PLACEHOLDERS } from '~/lib/common/apexLocalAgents';
 import type { LocalAgentId, LocalAgentStatus } from '~/lib/common/apexLocalAgents';
 import { SPIDER_PLUGIN_ID } from '~/lib/plugins/spider';
 import { APEX_SPIDER_TRY_PROMPT, hasSeenSpiderIntro, markSpiderIntroSeen } from '~/lib/plugins/spiderEvents';
@@ -533,7 +534,7 @@ export const ChatBox: React.FC<ChatBoxProps> = (props) => {
               <DropdownMenu.Trigger asChild>
                 <button
                   type="button"
-                  title="Choose chat engine"
+                  title="Choose chat engine — switch between Apex models and Codex, Claude Code, or Gemini CLI"
                   className={classNames(
                     'transition-all flex items-center gap-1 rounded-md px-1.5 py-1 text-xs',
                     props.selectedLocalAgent
@@ -546,7 +547,7 @@ export const ChatBox: React.FC<ChatBoxProps> = (props) => {
                   ) : (
                     <span className="i-ph:cpu text-sm" />
                   )}
-                  <span>{selectedLocalAgentStatus?.shortLabel ?? 'Apex models'}</span>
+                  <span>Engine: {selectedLocalAgentStatus?.shortLabel ?? 'Apex models'}</span>
                   {props.selectedLocalAgent && selectedLocalAgentStatus?.authenticated !== false ? (
                     <span className="h-1.5 w-1.5 rounded-full bg-green-500" title="Connected" />
                   ) : null}
@@ -586,47 +587,44 @@ export const ChatBox: React.FC<ChatBoxProps> = (props) => {
                     </span>
                   </DropdownMenu.Item>
                   <DropdownMenu.Separator className="my-1 h-px bg-bolt-elements-borderColor" />
-                  {props.localAgents?.length ? (
-                    props.localAgents.map((agent) => {
-                      const AgentIcon = LOCAL_AGENT_ICONS[agent.id];
-                      const connected = agent.available && agent.authenticated !== false;
-                      const isSelected = props.selectedLocalAgent === agent.id;
+                  {(props.localAgents ?? APEX_LOCAL_AGENT_PLACEHOLDERS).map((agent) => {
+                    const AgentIcon = LOCAL_AGENT_ICONS[agent.id];
+                    const checking = agent.detail === 'Checking local agent...';
+                    const connected = agent.available && agent.authenticated !== false;
+                    const isSelected = props.selectedLocalAgent === agent.id;
 
-                      return (
-                        <DropdownMenu.Item
-                          key={agent.id}
-                          disabled={!connected}
-                          className={classNames(
-                            'flex items-center gap-2 rounded-md px-3 py-2 text-sm',
-                            'text-bolt-elements-textPrimary hover:bg-bolt-elements-item-backgroundActive',
-                            'focus:outline-none data-[disabled]:opacity-50 data-[disabled]:cursor-not-allowed',
-                            isSelected && 'bg-bolt-elements-item-backgroundAccent',
-                          )}
-                          onSelect={() => {
-                            props.setSelectedLocalAgent?.(agent.id);
-                            props.setChatMode?.('build');
-                            props.setAgentMode?.(true);
-                          }}
-                        >
-                          <AgentIcon className="text-base text-purple-500" />
-                          <span className="flex flex-col">
-                            <span>{agent.shortLabel}</span>
-                            <span className="text-xs text-bolt-elements-textSecondary">
-                              {!agent.available
+                    return (
+                      <DropdownMenu.Item
+                        key={agent.id}
+                        disabled={!connected && !checking}
+                        className={classNames(
+                          'flex items-center gap-2 rounded-md px-3 py-2 text-sm',
+                          'text-bolt-elements-textPrimary hover:bg-bolt-elements-item-backgroundActive',
+                          'focus:outline-none data-[disabled]:opacity-50 data-[disabled]:cursor-not-allowed',
+                          isSelected && 'bg-bolt-elements-item-backgroundAccent',
+                        )}
+                        onSelect={() => {
+                          props.setSelectedLocalAgent?.(agent.id);
+                          props.setChatMode?.('build');
+                          props.setAgentMode?.(true);
+                        }}
+                      >
+                        <AgentIcon className="text-base text-purple-500" />
+                        <span className="flex flex-col">
+                          <span>{agent.shortLabel}</span>
+                          <span className="text-xs text-bolt-elements-textSecondary">
+                            {checking
+                              ? 'Checking status — select to try'
+                              : !agent.available
                                 ? agent.detail
                                 : connected
                                   ? 'Connected — uses your sign-in, no API key'
                                   : 'Connect in Apex API Keys'}
-                            </span>
                           </span>
-                        </DropdownMenu.Item>
-                      );
-                    })
-                  ) : (
-                    <DropdownMenu.Item disabled className="px-3 py-2 text-xs text-bolt-elements-textSecondary">
-                      Checking local agents...
-                    </DropdownMenu.Item>
-                  )}
+                        </span>
+                      </DropdownMenu.Item>
+                    );
+                  })}
                 </DropdownMenu.Content>
               </DropdownMenu.Portal>
             </DropdownMenu.Root>
@@ -716,26 +714,36 @@ export const ChatBox: React.FC<ChatBoxProps> = (props) => {
                 </DropdownMenu.Content>
               </DropdownMenu.Portal>
             </DropdownMenu.Root>
-            <IconButton
-              title="Model Settings"
-              className={classNames('transition-all flex items-center gap-1', {
-                'bg-bolt-elements-item-backgroundAccent text-bolt-elements-item-contentAccent':
-                  props.isModelSettingsCollapsed,
-                'bg-bolt-elements-item-backgroundDefault text-bolt-elements-item-contentDefault':
-                  !props.isModelSettingsCollapsed,
-              })}
-              onClick={() => props.setIsModelSettingsCollapsed(!props.isModelSettingsCollapsed)}
-              disabled={!props.providerList || props.providerList.length === 0}
-            >
-              {props.isModelSettingsCollapsed ? (
-                <span className="text-xs" title={props.model}>
-                  {props.model && props.model.length > 25 ? `${props.model.slice(0, 22)}...` : props.model}
-                </span>
-              ) : (
-                <span className="text-xs">Model Settings</span>
-              )}
-              <div className={`i-ph:caret-${props.isModelSettingsCollapsed ? 'right' : 'down'} text-lg`} />
-            </IconButton>
+            {props.selectedLocalAgent ? (
+              <div
+                className="flex items-center gap-1 rounded-md bg-bolt-elements-item-backgroundAccent px-2 py-1 text-xs text-bolt-elements-item-contentAccent"
+                title={`${selectedLocalAgentStatus?.shortLabel ?? 'This agent'} uses your own sign-in — no model needed`}
+              >
+                <span className="i-ph:sparkle text-sm" />
+                No model needed
+              </div>
+            ) : (
+              <IconButton
+                title="Model Settings"
+                className={classNames('transition-all flex items-center gap-1', {
+                  'bg-bolt-elements-item-backgroundAccent text-bolt-elements-item-contentAccent':
+                    props.isModelSettingsCollapsed,
+                  'bg-bolt-elements-item-backgroundDefault text-bolt-elements-item-contentDefault':
+                    !props.isModelSettingsCollapsed,
+                })}
+                onClick={() => props.setIsModelSettingsCollapsed(!props.isModelSettingsCollapsed)}
+                disabled={!props.providerList || props.providerList.length === 0}
+              >
+                {props.isModelSettingsCollapsed ? (
+                  <span className="text-xs" title={props.model}>
+                    {props.model && props.model.length > 25 ? `${props.model.slice(0, 22)}...` : props.model}
+                  </span>
+                ) : (
+                  <span className="text-xs">Model Settings</span>
+                )}
+                <div className={`i-ph:caret-${props.isModelSettingsCollapsed ? 'right' : 'down'} text-lg`} />
+              </IconButton>
+            )}
           </div>
           {expoUrl && (
             <IconButton icon="i-ph:qr-code" onClick={() => props.setQrModalOpen(true)} title="Show Expo Go QR" />

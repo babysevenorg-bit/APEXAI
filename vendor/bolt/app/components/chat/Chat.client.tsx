@@ -15,7 +15,7 @@ import { removeSecureCookie, setSecureCookie } from '~/lib/api/secure-cookies';
 import { playAgentDoneSound, playAgentAttentionSound } from '~/lib/audio/notificationSounds';
 import { DEFAULT_AGENT_EFFORT, normalizeAgentEffort } from '~/lib/common/agentEffort';
 import { isServerAgentTool } from '~/lib/common/agentLoop';
-import { APEX_LOCAL_AGENTS_UPDATED_EVENT } from '~/lib/common/apexLocalAgents';
+import { APEX_LOCAL_AGENT_PLACEHOLDERS, APEX_LOCAL_AGENTS_UPDATED_EVENT } from '~/lib/common/apexLocalAgents';
 import type { LocalAgentId, LocalAgentRunResult, LocalAgentStatus } from '~/lib/common/apexLocalAgents';
 import {
   APEX_QUESTION_TOOL,
@@ -290,7 +290,7 @@ export const ChatImpl = memo(
       normalizeAgentEffort(Cookies.get('agentEffort') ?? DEFAULT_AGENT_EFFORT),
     );
 
-    const [localAgents, setLocalAgents] = useState<LocalAgentStatus[]>([]);
+    const [localAgents, setLocalAgents] = useState<LocalAgentStatus[]>(APEX_LOCAL_AGENT_PLACEHOLDERS);
     const [selectedLocalAgent, setSelectedLocalAgent] = useState<LocalAgentId | null>(null);
     const [pendingLocalAgentPrompt, setPendingLocalAgentPrompt] = useState<string | null>(null);
     const [localAgentBusy, setLocalAgentBusy] = useState(false);
@@ -311,33 +311,60 @@ export const ChatImpl = memo(
 
     useEffect(() => {
       let cancelled = false;
+      let retryTimer: number | undefined;
 
-      const loadLocalAgents = async () => {
+      const loadLocalAgents = async (): Promise<boolean> => {
         try {
           const response = await fetch('/apex-api/agents', { cache: 'no-store' });
 
           if (!response.ok) {
-            return;
+            return false;
           }
 
-          const payload = (await response.json()) as { agents?: LocalAgentStatus[] };
+          const agents = ((await response.json()) as { agents?: LocalAgentStatus[] }).agents ?? [];
 
-          if (!cancelled) {
-            setLocalAgents(payload.agents ?? []);
+          if (cancelled) {
+            return true;
           }
+
+          setLocalAgents(agents.length ? agents : APEX_LOCAL_AGENT_PLACEHOLDERS);
+
+          return agents.length > 0;
         } catch {
-          // Optional helpers stay hidden when the local agent bridge is unavailable.
+          // The local bridge can start a moment after the renderer mounts.
+          return false;
         }
       };
 
-      void loadLocalAgents();
-      window.addEventListener('focus', loadLocalAgents);
-      window.addEventListener(APEX_LOCAL_AGENTS_UPDATED_EVENT, loadLocalAgents);
+      /*
+       * The packaged app serves /apex-api from Electron main. Retry briefly so
+       * Codex is visible even if the renderer mounts before that bridge is ready.
+       */
+      const loadWithRetry = async (attempt = 0) => {
+        const loaded = await loadLocalAgents();
+
+        if (!cancelled && !loaded && attempt < 5) {
+          retryTimer = window.setTimeout(() => void loadWithRetry(attempt + 1), 1000 * 2 ** attempt);
+        }
+      };
+
+      const refreshLocalAgents = () => {
+        void loadWithRetry();
+      };
+
+      void loadWithRetry();
+      window.addEventListener('focus', refreshLocalAgents);
+      window.addEventListener(APEX_LOCAL_AGENTS_UPDATED_EVENT, refreshLocalAgents);
 
       return () => {
         cancelled = true;
-        window.removeEventListener('focus', loadLocalAgents);
-        window.removeEventListener(APEX_LOCAL_AGENTS_UPDATED_EVENT, loadLocalAgents);
+
+        if (retryTimer !== undefined) {
+          window.clearTimeout(retryTimer);
+        }
+
+        window.removeEventListener('focus', refreshLocalAgents);
+        window.removeEventListener(APEX_LOCAL_AGENTS_UPDATED_EVENT, refreshLocalAgents);
       };
     }, []);
 

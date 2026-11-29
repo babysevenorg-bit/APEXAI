@@ -112,6 +112,25 @@ export interface LocalAgentStatus {
   description: string;
 }
 
+/**
+ * Shown before the local bridge answers so the engine menu always lists the
+ * optional agents instead of briefly reading "Checking local agents...".
+ */
+export const APEX_LOCAL_AGENT_PLACEHOLDERS: LocalAgentStatus[] = LOCAL_AGENT_IDS.map((id) => {
+  const definition = LOCAL_AGENT_DEFINITIONS[id];
+
+  return {
+    id,
+    label: definition.label,
+    shortLabel: definition.shortLabel,
+    available: false,
+    detail: 'Checking local agent...',
+    authLabel: definition.authLabel,
+    docsUrl: definition.docsUrl,
+    description: definition.description,
+  };
+});
+
 export interface LocalAgentRunResult {
   ok: boolean;
   agent: LocalAgentId;
