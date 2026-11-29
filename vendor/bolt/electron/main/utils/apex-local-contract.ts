@@ -197,6 +197,38 @@ export function validateAgentRunInput(body: Record<string, unknown>): AgentRunVa
   return { ok: true, agent: body.agent, prompt };
 }
 
+export type AgentWorkspaceValidation =
+  | { ok: true; files: Record<string, string> }
+  | { ok: false; status: number; error: string };
+
+/**
+ * The renderer supplies the visible Apex project files so an approved agent
+ * works in the same workspace the user sees. Paths and sizes stay bounded here.
+ */
+export function validateAgentWorkspaceInput(body: Record<string, unknown>): AgentWorkspaceValidation {
+  const raw = body.files;
+
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { ok: false, status: 400, error: 'Send the current Apex project files.' };
+  }
+
+  const files: Record<string, string> = {};
+
+  for (const [path, content] of Object.entries(raw)) {
+    if (typeof content !== 'string') {
+      continue;
+    }
+
+    files[path] = content;
+  }
+
+  if (Object.keys(files).length === 0) {
+    return { ok: false, status: 400, error: 'The Apex project has no text files to share.' };
+  }
+
+  return { ok: true, files };
+}
+
 export type AgentLoginValidation =
   | { ok: true; agent: 'codex' }
   | { ok: false; status: number; error: string };

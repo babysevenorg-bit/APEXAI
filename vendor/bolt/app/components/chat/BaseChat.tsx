@@ -32,7 +32,7 @@ import { removeSecureCookie, setSecureCookie } from '~/lib/api/secure-cookies';
 const LazyWorkbench = lazy(() =>
   import('~/components/workbench/Workbench.client').then((m) => ({ default: m.Workbench })),
 );
-import type { LocalAgentId, LocalAgentStatus } from '~/lib/common/apexLocalAgents';
+import type { LocalAgentId, LocalAgentRunView, LocalAgentStatus } from '~/lib/common/apexLocalAgents';
 import type { ApexQuestionAnswer } from '~/lib/common/apexQuestion';
 import { getStaleModelReplacement } from '~/lib/common/modelSelection';
 import { StickToBottom, useStickToBottomContext } from '~/lib/hooks';
@@ -107,9 +107,12 @@ interface BaseChatProps {
   selectedLocalAgent?: LocalAgentId | null;
   setSelectedLocalAgent?: (agent: LocalAgentId | null) => void;
   localAgentBusy?: boolean;
+  localAgentRun?: LocalAgentRunView | null;
   pendingLocalAgentPrompt?: string | null;
   onApproveLocalAgent?: () => void;
   onCancelLocalAgent?: () => void;
+  onStopLocalAgentRun?: () => void;
+  onDismissLocalAgentRun?: () => void;
   append?: (message: UIMessage) => void;
   designScheme?: DesignScheme;
   setDesignScheme?: (scheme: DesignScheme) => void;
@@ -174,9 +177,12 @@ export const BaseChat = React.forwardRef<HTMLDivElement, BaseChatProps>(
       selectedLocalAgent = null,
       setSelectedLocalAgent,
       localAgentBusy = false,
+      localAgentRun = null,
       pendingLocalAgentPrompt = null,
       onApproveLocalAgent,
       onCancelLocalAgent,
+      onStopLocalAgentRun,
+      onDismissLocalAgentRun,
       append,
       designScheme,
       setDesignScheme,
@@ -647,9 +653,12 @@ export const BaseChat = React.forwardRef<HTMLDivElement, BaseChatProps>(
                   selectedLocalAgent={selectedLocalAgent}
                   setSelectedLocalAgent={setSelectedLocalAgent}
                   localAgentBusy={localAgentBusy}
+                  localAgentRun={localAgentRun}
                   pendingLocalAgentPrompt={pendingLocalAgentPrompt}
                   onApproveLocalAgent={onApproveLocalAgent}
                   onCancelLocalAgent={onCancelLocalAgent}
+                  onStopLocalAgentRun={onStopLocalAgentRun}
+                  onDismissLocalAgentRun={onDismissLocalAgentRun}
                   designScheme={designScheme}
                   setDesignScheme={setDesignScheme}
                   selectedElement={selectedElement}

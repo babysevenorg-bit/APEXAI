@@ -16,7 +16,13 @@ import { playAgentDoneSound, playAgentAttentionSound } from '~/lib/audio/notific
 import { DEFAULT_AGENT_EFFORT, normalizeAgentEffort } from '~/lib/common/agentEffort';
 import { isServerAgentTool } from '~/lib/common/agentLoop';
 import { APEX_LOCAL_AGENT_PLACEHOLDERS, APEX_LOCAL_AGENTS_UPDATED_EVENT } from '~/lib/common/apexLocalAgents';
-import type { LocalAgentId, LocalAgentRunResult, LocalAgentStatus } from '~/lib/common/apexLocalAgents';
+import type {
+  LocalAgentId,
+  LocalAgentRunEvent,
+  LocalAgentRunResult,
+  LocalAgentRunView,
+  LocalAgentStatus,
+} from '~/lib/common/apexLocalAgents';
 import {
   APEX_QUESTION_TOOL,
   buildApexQuestionAnswerPrompt,
@@ -58,6 +64,7 @@ import type { PluginManifest } from '~/lib/plugins/schema';
 import { pluginManifestSchema } from '~/lib/plugins/schema';
 import { SPIDER_PLUGIN_ID } from '~/lib/plugins/spider';
 import { APEX_SPIDER_SEND_TO_APEX_EVENT, type ApexSpiderSendDetail } from '~/lib/plugins/spiderEvents';
+import { cancelLocalAgentRun, prepareLocalAgentWorkspace, streamLocalAgentRun } from '~/lib/runtime/apexLocalAgentRun';
 import { isExpoProjectFiles, projectFilesForExpo, startExpoDeviceQr } from '~/lib/runtime/expoDeviceQr';
 import { applyLocalDatabaseKit } from '~/lib/runtime/localDatabaseKit';
 import { fetchLocalDatabaseApi } from '~/lib/runtime/localDatabaseSettings';
@@ -294,6 +301,9 @@ export const ChatImpl = memo(
     const [selectedLocalAgent, setSelectedLocalAgent] = useState<LocalAgentId | null>(null);
     const [pendingLocalAgentPrompt, setPendingLocalAgentPrompt] = useState<string | null>(null);
     const [localAgentBusy, setLocalAgentBusy] = useState(false);
+    const [localAgentRun, setLocalAgentRun] = useState<LocalAgentRunView | null>(null);
+    const localAgentAbortRef = useRef<AbortController | null>(null);
+    const localAgentStartedRef = useRef<number>(0);
 
     const [selectedElement, setSelectedElement] = useState<ElementInfo | null>(null);
     const mcpSettings = useMCPStore((state) => state.settings);
@@ -367,6 +377,20 @@ export const ChatImpl = memo(
         window.removeEventListener(APEX_LOCAL_AGENTS_UPDATED_EVENT, refreshLocalAgents);
       };
     }, []);
+
+    useEffect(() => {
+      if (!localAgentBusy) {
+        return undefined;
+      }
+
+      const timer = window.setInterval(() => {
+        setLocalAgentRun((current) =>
+          current ? { ...current, elapsedMs: Date.now() - localAgentStartedRef.current } : current,
+        );
+      }, 1000);
+
+      return () => window.clearInterval(timer);
+    }, [localAgentBusy]);
 
     /*
      * v5 removed the managed input state: `input`, `setInput` and
@@ -1506,15 +1530,45 @@ export const ChatImpl = memo(
         return;
       }
 
+      const stamp = Date.now();
+      const assistantId = `local-agent-${stamp}`;
+      const label = status.shortLabel;
+      const controller = new AbortController();
+
+      localAgentStartedRef.current = stamp;
+      localAgentAbortRef.current = controller;
       setLocalAgentBusy(true);
       setPendingLocalAgentPrompt(null);
       setInput('');
       removeSecureCookie(PROMPT_COOKIE_KEY);
       runAnimation();
 
-      const stamp = Date.now();
-      const assistantId = `local-agent-${stamp}`;
-      const label = status.shortLabel;
+      const updateRun = (patch: Partial<LocalAgentRunView>) => {
+        setLocalAgentRun((current) =>
+          current ? { ...current, ...patch, elapsedMs: Date.now() - localAgentStartedRef.current } : current,
+        );
+      };
+
+      const replaceAssistant = (text: string) => {
+        setMessages((current) =>
+          current.map((message) =>
+            message.id === assistantId
+              ? (createMessage({ id: assistantId, role: 'assistant', text }) as UIMessage)
+              : message,
+          ),
+        );
+      };
+
+      setLocalAgentRun({
+        agent,
+        phase: 'preparing',
+        label,
+        message: 'Copying your Apex project into the agent workspace…',
+        activities: [],
+        output: '',
+        elapsedMs: 0,
+        fileCount: 0,
+      });
 
       setMessages((current) => [
         ...current,
@@ -1523,56 +1577,136 @@ export const ChatImpl = memo(
           role: 'user',
           text: `[${label} · your sign-in]\n\n${prompt}`,
         }) as UIMessage,
-        createMessage({ id: assistantId, role: 'assistant', text: `Running ${label}...` }) as UIMessage,
+        createMessage({
+          id: assistantId,
+          role: 'assistant',
+          text: `Preparing your Apex project for ${label}…`,
+        }) as UIMessage,
       ]);
 
+      const outcomes: LocalAgentRunResult[] = [];
+
+      let failure: string | null = null;
+
       try {
-        const response = await fetch('/apex-api/agents/run', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ agent, prompt, confirmed: true }),
+        const prepared = await prepareLocalAgentWorkspace(agent, projectFilesForExpo(workbenchStore.files.get()));
+
+        updateRun({
+          phase: 'running',
+          message: `${label} is working on ${prepared.fileCount} project files…`,
+          fileCount: prepared.fileCount,
         });
+        replaceAssistant(`Working on ${prepared.fileCount} Apex project files…`);
 
-        const payload = (await response.json()) as LocalAgentRunResult & { error?: string };
-
-        if (!response.ok || !payload.ok) {
-          throw new Error(payload.error ?? 'The local agent could not run this task.');
-        }
-
-        const output = payload.output.trim() || 'The agent finished without output.';
-
-        setMessages((current) =>
-          current.map((message) =>
-            message.id === assistantId
-              ? (createMessage({
-                  id: assistantId,
-                  role: 'assistant',
-                  text: `[${label} output]\n\n${output}`,
-                }) as UIMessage)
-              : message,
-          ),
-        );
-
-        toast.success(`${label} finished`);
+        await streamLocalAgentRun({
+          agent,
+          prompt,
+          signal: controller.signal,
+          onEvent: (event: LocalAgentRunEvent) => {
+            if (event.type === 'status') {
+              updateRun({ phase: event.phase, message: event.message });
+            } else if (event.type === 'activity') {
+              setLocalAgentRun((current) =>
+                current
+                  ? {
+                      ...current,
+                      activities: [...current.activities.slice(-5), { label: event.label, detail: event.detail }],
+                      elapsedMs: Date.now() - localAgentStartedRef.current,
+                    }
+                  : current,
+              );
+            } else if (event.type === 'output') {
+              setLocalAgentRun((current) =>
+                current
+                  ? {
+                      ...current,
+                      output: `${current.output}${event.text}`.slice(-8000),
+                      elapsedMs: Date.now() - localAgentStartedRef.current,
+                    }
+                  : current,
+              );
+            } else if (event.type === 'result') {
+              outcomes.push(event.result);
+            } else if (event.type === 'error') {
+              failure = event.error;
+            }
+          },
+        });
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-
-        setMessages((current) =>
-          current.map((messageItem) =>
-            messageItem.id === assistantId
-              ? (createMessage({
-                  id: assistantId,
-                  role: 'assistant',
-                  text: `[${label} could not finish]\n\n${message}`,
-                }) as UIMessage)
-              : messageItem,
-          ),
-        );
-
-        toast.error(message);
-      } finally {
-        setLocalAgentBusy(false);
+        failure = controller.signal.aborted
+          ? 'Run stopped by you.'
+          : error instanceof Error
+            ? error.message
+            : String(error);
       }
+
+      const finalResult = outcomes.at(-1) ?? null;
+
+      if (!finalResult && !failure) {
+        failure = `${label} ended without a result.`;
+      }
+
+      if (failure) {
+        updateRun({ phase: 'error', message: failure });
+        replaceAssistant(`[${label} could not finish]\n\n${failure}`);
+        toast.error(failure);
+        localAgentAbortRef.current = null;
+        setLocalAgentBusy(false);
+
+        return;
+      }
+
+      updateRun({ phase: 'applying', message: 'Reviewing changed files…' });
+      replaceAssistant(`Reviewing ${label}'s project changes…`);
+
+      let applied = 0;
+
+      for (const [filePath, content] of Object.entries(finalResult?.files ?? {})) {
+        await workbenchStore.createFile(filePath, content);
+        applied += 1;
+      }
+
+      for (const filePath of finalResult?.deleted ?? []) {
+        await workbenchStore.deleteFile(filePath);
+      }
+
+      const output = finalResult?.output.trim() || 'The agent finished without a text summary.';
+      const durationMs = finalResult?.durationMs ?? Date.now() - localAgentStartedRef.current;
+      const seconds = Math.max(1, Math.round(durationMs / 1000));
+
+      replaceAssistant(
+        [
+          `[${label} output]`,
+          '',
+          output,
+          '',
+          `— ${applied} project file${applied === 1 ? '' : 's'} changed in ${seconds}s. Review the diff before keeping it.`,
+        ].join('\n'),
+      );
+
+      updateRun({
+        phase: finalResult?.ok ? 'done' : 'error',
+        message: finalResult?.ok ? `${label} finished` : (finalResult?.error ?? `${label} stopped early`),
+        fileCount: applied,
+      });
+
+      if (finalResult?.ok) {
+        toast.success(`${label} finished`);
+      } else {
+        toast.error(finalResult?.error ?? `${label} stopped early`);
+      }
+
+      localAgentAbortRef.current = null;
+      setLocalAgentBusy(false);
+    };
+
+    const stopApprovedLocalAgent = () => {
+      if (!selectedLocalAgent) {
+        return;
+      }
+
+      localAgentAbortRef.current?.abort();
+      void cancelLocalAgentRun(selectedLocalAgent);
     };
 
     useEffect(() => {
@@ -2110,9 +2244,12 @@ export const ChatImpl = memo(
         selectedLocalAgent={selectedLocalAgent}
         setSelectedLocalAgent={setSelectedLocalAgent}
         localAgentBusy={localAgentBusy}
+        localAgentRun={localAgentRun}
         pendingLocalAgentPrompt={pendingLocalAgentPrompt}
         onApproveLocalAgent={() => void runApprovedLocalAgent()}
         onCancelLocalAgent={() => setPendingLocalAgentPrompt(null)}
+        onStopLocalAgentRun={stopApprovedLocalAgent}
+        onDismissLocalAgentRun={() => setLocalAgentRun(null)}
         designScheme={designScheme}
         setDesignScheme={setDesignScheme}
         selectedElement={selectedElement}

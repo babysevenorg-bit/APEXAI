@@ -11,6 +11,7 @@ import {
   redactSecret,
   resolveChatCompletionModel,
   validateAgentRunInput,
+  validateAgentWorkspaceInput,
   validateProviderCredentialInput,
   withApexCors,
 } from '../../electron/main/utils/apex-local-contract';
@@ -238,5 +239,19 @@ describe('Apex local API contracts', () => {
       agent: 'gemini-cli',
       prompt: 'go',
     });
+  });
+
+  it('accepts only text files when sharing the Apex workspace with an agent', () => {
+    expect(validateAgentWorkspaceInput({}).ok).toBe(false);
+    expect(validateAgentWorkspaceInput({ files: [] }).ok).toBe(false);
+
+    const accepted = validateAgentWorkspaceInput({
+      files: { 'src/App.tsx': 'export default null;', 'README.md': null },
+    });
+
+    expect(accepted.ok).toBe(true);
+    if (accepted.ok) {
+      expect(accepted.files).toEqual({ 'src/App.tsx': 'export default null;' });
+    }
   });
 });

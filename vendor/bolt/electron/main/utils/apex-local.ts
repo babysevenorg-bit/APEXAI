@@ -47,8 +47,10 @@ import {
   isLocalAgentId,
   type LocalAgentId,
   type LocalAgentLoginResult,
+  type LocalAgentRunEvent,
   type LocalAgentRunResult,
   type LocalAgentStatus,
+  type LocalAgentWorkspaceResult,
 } from '../../../app/lib/common/apexLocalAgents';
 import {
   apexCorsHeaders,
@@ -67,6 +69,7 @@ import {
   resolveChatCompletionModel,
   validateAgentLoginInput,
   validateAgentRunInput,
+  validateAgentWorkspaceInput,
   validateProviderCredentialInput,
   type ModelProfileView,
   type ProviderId,
@@ -147,8 +150,14 @@ const APP_SECRET_FIELD = 'apexLocalAppSecretEncrypted';
 const APP_SECRET_FALLBACK_FIELD = 'apexLocalAppSecret';
 const PROBE_MESSAGE = 'Reply with exactly OK.';
 const MAX_AUTO_CANDIDATES = 6;
-const LOCAL_AGENT_TIMEOUT_MS = 180_000;
+/* A real build can take much longer than a quick Q&A. Stream progress instead
+ * of cutting the agent off at three minutes. */
+const LOCAL_AGENT_TIMEOUT_MS = 1_200_000;
 const LOCAL_AGENT_OUTPUT_LIMIT = 24_000;
+const AGENT_WORKSPACE_BODY_LIMIT = 24 * 1024 * 1024;
+const AGENT_WORKSPACE_MAX_FILES = 500;
+const AGENT_WORKSPACE_FILE_LIMIT = 512_000;
+const AGENT_WORKSPACE_IGNORED_DIRS = new Set(['node_modules', '.git', 'dist', 'build', '.expo', '.apex', 'coverage']);
 
 let cachedAppSecret: string | null = null;
 
@@ -2081,8 +2090,125 @@ function agentWorkspace(agent: LocalAgentId): string {
   return root;
 }
 
+function isAgentWorkspaceFile(relativePath: string): boolean {
+  const segments = relativePath.split('/');
+
+  if (segments.some((segment) => AGENT_WORKSPACE_IGNORED_DIRS.has(segment))) {
+    return false;
+  }
+
+  return !segments.some((segment) => segment.startsWith('.apex-'));
+}
+
+/**
+ * Copy the visible Apex project into the agent's isolated CWD. The agent sees
+ * the same files the user sees, but never the encrypted Apex vault directory.
+ */
+function prepareAgentWorkspace(agent: LocalAgentId, files: Record<string, string>): LocalAgentWorkspaceResult {
+  const root = agentWorkspace(agent);
+
+  for (const entry of readdirSync(root, { withFileTypes: true })) {
+    rmSync(path.join(root, entry.name), { recursive: true, force: true });
+  }
+
+  let fileCount = 0;
+  let skipped = 0;
+
+  for (const [rawPath, content] of Object.entries(files)) {
+    if (fileCount >= AGENT_WORKSPACE_MAX_FILES || Buffer.byteLength(content, 'utf8') > AGENT_WORKSPACE_FILE_LIMIT) {
+      skipped += 1;
+      continue;
+    }
+
+    const relativePath = normalizeExpoDevicePath(rawPath);
+
+    if (!relativePath || !isAgentWorkspaceFile(relativePath) || relativePath.includes('\0')) {
+      skipped += 1;
+      continue;
+    }
+
+    const target = path.join(root, relativePath);
+    mkdirSync(path.dirname(target), { recursive: true });
+    writeFileSync(target, content, 'utf8');
+    fileCount += 1;
+  }
+
+  return { ok: true, fileCount, skipped };
+}
+
+function agentWorkspaceFiles(root: string): Record<string, string> {
+  const files: Record<string, string> = {};
+
+  const walk = (directory: string) => {
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      if (entry.name.startsWith('.apex-')) {
+        continue;
+      }
+
+      const fullPath = path.join(directory, entry.name);
+
+      if (entry.isDirectory()) {
+        if (isAgentWorkspaceFile(path.relative(root, fullPath).split(path.sep).join('/'))) {
+          walk(fullPath);
+        }
+        continue;
+      }
+
+      if (!entry.isFile()) {
+        continue;
+      }
+
+      const relativePath = path.relative(root, fullPath).split(path.sep).join('/');
+
+      if (!isAgentWorkspaceFile(relativePath) || Buffer.byteLength(relativePath, 'utf8') > 4096) {
+        continue;
+      }
+
+      try {
+        const content = readFileSync(fullPath, 'utf8');
+
+        if (content.includes('\0') || Buffer.byteLength(content, 'utf8') > AGENT_WORKSPACE_FILE_LIMIT) {
+          continue;
+        }
+
+        files[relativePath] = content;
+      } catch {
+        // Unreadable agent scratch files are not project changes.
+      }
+    }
+  };
+
+  walk(root);
+  return files;
+}
+
+/** Only changes to the copied project are sent back for review-first apply. */
+function collectAgentWorkspaceChanges(
+  agent: LocalAgentId,
+  before: Record<string, string>,
+): { files: Record<string, string>; deleted: string[] } {
+  const after = agentWorkspaceFiles(agentWorkspace(agent));
+  const files: Record<string, string> = {};
+  const deleted: string[] = [];
+
+  for (const [relativePath, content] of Object.entries(after)) {
+    if (before[relativePath] !== content) {
+      files[`${APEX_WORK_DIR_PREFIX}${relativePath}`] = content;
+    }
+  }
+
+  for (const relativePath of Object.keys(before)) {
+    if (!(relativePath in after)) {
+      deleted.push(`${APEX_WORK_DIR_PREFIX}${relativePath}`);
+    }
+  }
+
+  return { files, deleted };
+}
+
 // Keep interactive login children alive after the route returns the device code.
 const agentLoginProcesses = new Map<LocalAgentId, ChildProcess>();
+const agentRunProcesses = new Map<LocalAgentId, ChildProcess>();
 
 function agentEnvironment(): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env };
@@ -2291,23 +2417,127 @@ async function localAgentStatuses(): Promise<LocalAgentStatus[]> {
   );
 }
 
-async function runLocalAgent(agent: LocalAgentId, prompt: string): Promise<LocalAgentRunResult> {
+interface AgentRunOptions {
+  onEvent?: (event: LocalAgentRunEvent) => void;
+}
+
+/** Codex's JSONL events become the same activity labels Apex uses for its own tools. */
+function parseCodexEventLine(line: string):
+  | { text?: string; kind?: 'message' | 'log'; activity?: { label: string; detail?: string } }
+  | undefined {
+  const trimmed = line.trim();
+
+  if (!trimmed) {
+    return undefined;
+  }
+
+  if (!trimmed.startsWith('{')) {
+    return { text: line, kind: 'log' };
+  }
+
+  try {
+    const parsed = JSON.parse(trimmed) as Record<string, unknown>;
+    const item = parsed.item && typeof parsed.item === 'object' ? (parsed.item as Record<string, unknown>) : undefined;
+    const itemType = typeof item?.type === 'string' ? item.type : undefined;
+    const completed = parsed.type === 'item.completed';
+
+    if (itemType === 'agent_message' || itemType === 'assistant_message') {
+      return typeof item?.text === 'string' ? { text: item.text, kind: 'message' } : undefined;
+    }
+
+    if (itemType === 'reasoning') {
+      return {
+        activity: {
+          label: completed ? 'Finished thinking' : 'Thinking',
+          detail: typeof item?.text === 'string' ? item.text.replace(/\s+/g, ' ').slice(0, 140) : undefined,
+        },
+      };
+    }
+
+    if (itemType === 'command_execution') {
+      return {
+        activity: {
+          label: completed ? 'Command finished' : 'Running command',
+          detail: typeof item?.command === 'string' ? item.command.replace(/\s+/g, ' ').slice(0, 180) : undefined,
+        },
+      };
+    }
+
+    if (itemType === 'file_change' || itemType === 'file_edit') {
+      const count = Array.isArray(item?.changes) ? item.changes.length : 0;
+
+      return {
+        activity: {
+          label: completed ? 'Project files updated' : 'Updating project files',
+          detail: count ? `${count} change${count === 1 ? '' : 's'}` : undefined,
+        },
+      };
+    }
+
+    if (parsed.type === 'error') {
+      return {
+        activity: {
+          label: 'Agent error',
+          detail: typeof parsed.message === 'string' ? parsed.message.replace(/\s+/g, ' ').slice(0, 180) : undefined,
+        },
+      };
+    }
+
+    return undefined;
+  } catch {
+    return { text: line, kind: 'log' };
+  }
+}
+
+function redactWorkspaceFiles(files: Record<string, string>): Record<string, string> {
+  const secrets = internalSecretValues();
+  const result: Record<string, string> = {};
+
+  for (const [filePath, content] of Object.entries(files)) {
+    result[filePath] = redactSecret(content, secrets);
+  }
+
+  return result;
+}
+
+const agentRunCancellers = new Map<LocalAgentId, () => void>();
+
+async function runLocalAgent(
+  agent: LocalAgentId,
+  prompt: string,
+  options: AgentRunOptions = {},
+): Promise<LocalAgentRunResult> {
   const definition = LOCAL_AGENT_DEFINITIONS[agent];
   const cwd = agentWorkspace(agent);
-  const task = `Apex approved one-time task:\n${prompt}`;
+  const before = agentWorkspaceFiles(cwd);
+  const task = `Apex approved task. Work in the current directory, which mirrors the user's visible Apex project. Edit those files directly and keep changes reviewable. If the directory is empty, create the project from scratch here instead of asking what to build.\n\n${prompt}`;
   const args =
     agent === 'codex'
-      ? ['exec', '--sandbox', 'workspace-write', '--skip-git-repo-check', '--ephemeral', '--color', 'never', '-C', cwd, '-']
-      : agent === 'claude-code'
-        ? ['-p', task]
-        : ['-p', task];
+      ? [
+          'exec',
+          '--approve-for-me',
+          '--skip-git-repo-check',
+          '--ephemeral',
+          '--color',
+          'never',
+          '--json',
+          '-C',
+          cwd,
+          '-',
+        ]
+      : ['-p', task];
 
   return new Promise((resolve) => {
     const started = Date.now();
     let stdout = '';
     let stderr = '';
+    let pendingLine = '';
+    let lastActivity = '';
     let settled = false;
+    let timedOut = false;
+    let cancelled = false;
     let timer: NodeJS.Timeout | undefined;
+
     const child = spawn(definition.command, args, {
       cwd,
       env: agentEnvironment(),
@@ -2315,43 +2545,178 @@ async function runLocalAgent(agent: LocalAgentId, prompt: string): Promise<Local
       stdio: ['pipe', 'pipe', 'pipe'],
     });
 
+    agentRunProcesses.set(agent, child);
+    agentRunCancellers.set(agent, () => {
+      cancelled = true;
+      child.kill();
+    });
+
+    const consumeLine = (line: string) => {
+      const parsed = agent === 'codex' ? parseCodexEventLine(line) : { text: line };
+
+      if (parsed?.text) {
+        // Codex emits several agent messages per turn; only the last is the answer.
+        stdout = parsed.kind === 'message' ? parsed.text : `${stdout}${parsed.text}`;
+
+        options.onEvent?.({ type: 'output', text: stripAnsi(parsed.text) });
+      }
+
+      if (parsed?.activity) {
+        const key = `${parsed.activity.label}:${parsed.activity.detail ?? ''}`;
+
+        if (key !== lastActivity) {
+          lastActivity = key;
+          options.onEvent?.({ type: 'activity', ...parsed.activity });
+        }
+      }
+    };
+
+    const consumeChunk = (chunk: Buffer, stream: 'stdout' | 'stderr') => {
+      const raw = chunk.toString();
+
+      if (stream === 'stderr') {
+        stderr += raw.slice(0, LOCAL_AGENT_OUTPUT_LIMIT * 2);
+        return;
+      }
+
+      pendingLine += raw;
+      let newline = pendingLine.indexOf('\n');
+
+      while (newline >= 0) {
+        const line = pendingLine.slice(0, newline);
+        pendingLine = pendingLine.slice(newline + 1);
+        consumeLine(line);
+        newline = pendingLine.indexOf('\n');
+      }
+
+      if (pendingLine.length > LOCAL_AGENT_OUTPUT_LIMIT * 2) {
+        consumeLine(pendingLine);
+        pendingLine = '';
+      }
+    };
+
     const finish = (result: Omit<LocalAgentRunResult, 'agent' | 'durationMs'>) => {
       if (settled) return;
       settled = true;
+
       if (timer) clearTimeout(timer);
+
+      agentRunProcesses.delete(agent);
+      agentRunCancellers.delete(agent);
+
+      if (pendingLine.trim()) {
+        consumeLine(pendingLine);
+      }
+
+      const changes = collectAgentWorkspaceChanges(agent, before);
+      const output = stdout || result.output;
+
       resolve({
         ...result,
         agent,
-        output: redactSecret(stripAnsi(result.output), internalSecretValues()),
-        error: result.error ? redactSecret(stripAnsi(result.error), internalSecretValues()) : undefined,
+        output: redactSecret(stripAnsi(output), internalSecretValues()).slice(0, LOCAL_AGENT_OUTPUT_LIMIT),
+        error: result.error
+          ? redactSecret(stripAnsi(result.error), internalSecretValues()).slice(0, LOCAL_AGENT_OUTPUT_LIMIT)
+          : undefined,
+        files: redactWorkspaceFiles(changes.files),
+        deleted: changes.deleted,
         durationMs: Date.now() - started,
       });
     };
 
-    child.stdout?.on('data', (chunk: Buffer) => {
-      stdout += chunk.toString().slice(0, LOCAL_AGENT_OUTPUT_LIMIT * 2);
-    });
-    child.stderr?.on('data', (chunk: Buffer) => {
-      stderr += chunk.toString().slice(0, LOCAL_AGENT_OUTPUT_LIMIT * 2);
-    });
+    child.stdout?.on('data', (chunk: Buffer) => consumeChunk(chunk, 'stdout'));
+    child.stderr?.on('data', (chunk: Buffer) => consumeChunk(chunk, 'stderr'));
     child.on('error', () => finish({ ok: false, output: '', error: `${definition.command} could not be started.` }));
     child.on('close', (code) => {
-      finish({
-        ok: code === 0,
-        output: stdout,
-        error: code === 0 ? undefined : stderr || `${definition.command} exited with code ${code ?? 'unknown'}.`,
-      });
+      if (cancelled) {
+        finish({ ok: false, output: stdout, error: 'Run stopped by you.' });
+      } else if (timedOut) {
+        finish({
+          ok: false,
+          output: stdout,
+          error: `${definition.command} kept working for ${LOCAL_AGENT_TIMEOUT_MS / 60_000} minutes. Use a smaller task, then run it again. Any file changes are still shown for review.`,
+        });
+      } else {
+        finish({
+          ok: code === 0,
+          output: stdout,
+          error: code === 0 ? undefined : stderr || `${definition.command} exited with code ${code ?? 'unknown'}.`,
+        });
+      }
     });
-    timer = setTimeout(() => {
-      child.kill();
-      finish({ ok: false, output: stdout, error: `${definition.command} timed out after ${LOCAL_AGENT_TIMEOUT_MS / 1000} seconds.` });
-    }, LOCAL_AGENT_TIMEOUT_MS);
 
+    timer = setTimeout(() => {
+      timedOut = true;
+      child.kill();
+    }, LOCAL_AGENT_TIMEOUT_MS);
     timer.unref?.();
 
-    if (agent === 'codex') {
-      child.stdin?.end(task);
-    }
+    child.stdin?.end(agent === 'codex' ? task : '');
+  });
+}
+
+async function agentRunGate(agent: LocalAgentId): Promise<{ status: number; error: string } | null> {
+  const status = (await localAgentStatuses()).find((item) => item.id === agent);
+
+  if (!status?.available) {
+    return { status: 400, error: status?.detail ?? `${LOCAL_AGENT_DEFINITIONS[agent].command} is not available.` };
+  }
+
+  if (status.authenticated === false) {
+    return { status: 401, error: 'Connect this agent to your own account before running a task.' };
+  }
+
+  return null;
+}
+
+function agentEventStream(agent: LocalAgentId, prompt: string): Response {
+  const encoder = new TextEncoder();
+
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      let closed = false;
+
+      const send = (event: LocalAgentRunEvent) => {
+        if (closed) return;
+
+        try {
+          controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
+        } catch {
+          closed = true;
+        }
+      };
+
+      send({
+        type: 'status',
+        phase: 'running',
+        message: `${LOCAL_AGENT_DEFINITIONS[agent].shortLabel} is working in your Apex project…`,
+      });
+
+      void runLocalAgent(agent, prompt, { onEvent: send })
+        .then((result) => {
+          send({ type: 'result', result });
+          closed = true;
+          controller.close();
+        })
+        .catch((error: unknown) => {
+          send({ type: 'error', error: error instanceof Error ? error.message : String(error) });
+          closed = true;
+          controller.close();
+        });
+    },
+    cancel() {
+      agentRunCancellers.get(agent)?.();
+    },
+  });
+
+  return new Response(stream, {
+    status: 200,
+    headers: {
+      'content-type': 'text/event-stream; charset=utf-8',
+      'cache-control': 'no-store',
+      connection: 'keep-alive',
+      'x-accel-buffering': 'no',
+    },
   });
 }
 
@@ -2371,7 +2736,38 @@ async function handleAgentRoute(request: Request, pathname: string, method: stri
     return jsonResponse(await runAgentLogin(validation.agent), 200, CORS_HEADERS);
   }
 
-  if (pathname === '/agents/run' && method === 'POST') {
+  if (pathname === '/agents/workspace' && method === 'POST') {
+    const body = await readBoundedJson(request, AGENT_WORKSPACE_BODY_LIMIT);
+    const validation = validateAgentWorkspaceInput(body);
+
+    if (!validation.ok) {
+      return jsonResponse({ error: validation.error }, validation.status, CORS_HEADERS);
+    }
+
+    const agent = isLocalAgentId(body.agent) ? body.agent : 'codex';
+
+    return jsonResponse(prepareAgentWorkspace(agent, validation.files), 200, CORS_HEADERS);
+  }
+
+  if (pathname === '/agents/cancel' && method === 'POST') {
+    const body = await readBoundedJson(request, 32_768);
+    const agent = isLocalAgentId(body.agent) ? body.agent : undefined;
+
+    if (!agent) {
+      return jsonResponse({ error: 'Choose an agent to stop.' }, 400, CORS_HEADERS);
+    }
+
+    const cancel = agentRunCancellers.get(agent);
+
+    if (!cancel) {
+      return jsonResponse({ error: 'That agent is not running.' }, 409, CORS_HEADERS);
+    }
+
+    cancel();
+    return jsonResponse({ ok: true }, 200, CORS_HEADERS);
+  }
+
+  if ((pathname === '/agents/run' || pathname === '/agents/run-stream') && method === 'POST') {
     const body = await readBoundedJson(request, 32_768);
     const validation = validateAgentRunInput(body);
 
@@ -2380,22 +2776,14 @@ async function handleAgentRoute(request: Request, pathname: string, method: stri
     }
 
     const { agent, prompt } = validation;
-    const status = (await localAgentStatuses()).find((item) => item.id === agent);
+    const gate = await agentRunGate(agent);
 
-    if (!status?.available) {
-      return jsonResponse(
-        { error: status?.detail ?? `${LOCAL_AGENT_DEFINITIONS[agent].command} is not available.` },
-        400,
-        CORS_HEADERS,
-      );
+    if (gate) {
+      return jsonResponse({ error: gate.error }, gate.status, CORS_HEADERS);
     }
 
-    if (status.authenticated === false) {
-      return jsonResponse(
-        { error: 'Connect Codex to your ChatGPT account before running a task.' },
-        401,
-        CORS_HEADERS,
-      );
+    if (pathname === '/agents/run-stream') {
+      return agentEventStream(agent, prompt);
     }
 
     return jsonResponse(await runLocalAgent(agent, prompt), 200, CORS_HEADERS);

@@ -28,7 +28,7 @@ import { SpiderIntroModal } from '~/components/workbench/SpiderIntroModal';
 import { SpiderPanel } from '~/components/workbench/SpiderPanel';
 import { DEFAULT_AGENT_EFFORT, normalizeAgentEffort } from '~/lib/common/agentEffort';
 import { APEX_LOCAL_AGENT_PLACEHOLDERS } from '~/lib/common/apexLocalAgents';
-import type { LocalAgentId, LocalAgentStatus } from '~/lib/common/apexLocalAgents';
+import type { LocalAgentId, LocalAgentRunView, LocalAgentStatus } from '~/lib/common/apexLocalAgents';
 import { SPIDER_PLUGIN_ID } from '~/lib/plugins/spider';
 import { APEX_SPIDER_TRY_PROMPT, hasSeenSpiderIntro, markSpiderIntroSeen } from '~/lib/plugins/spiderEvents';
 import { databaseViewerUrl, openDatabaseViewer, selectReadyDatabasePreview } from '~/lib/stores/databaseViewer';
@@ -99,9 +99,12 @@ interface ChatBoxProps {
   selectedLocalAgent?: LocalAgentId | null;
   setSelectedLocalAgent?: (agent: LocalAgentId | null) => void;
   localAgentBusy?: boolean;
+  localAgentRun?: LocalAgentRunView | null;
   pendingLocalAgentPrompt?: string | null;
   onApproveLocalAgent?: () => void;
   onCancelLocalAgent?: () => void;
+  onStopLocalAgentRun?: () => void;
+  onDismissLocalAgentRun?: () => void;
   designScheme?: DesignScheme;
   setDesignScheme?: (scheme: DesignScheme) => void;
   selectedElement?: ElementInfo | null;
@@ -371,7 +374,7 @@ export const ChatBox: React.FC<ChatBoxProps> = (props) => {
               : null}
             <strong>Approve {selectedLocalAgentStatus?.shortLabel ?? 'agent'} run</strong>
             <span className="text-bolt-elements-textSecondary">
-              Uses your own sign-in — no API key. Output stays review-first.
+              Works on your Apex project files with your own sign-in — no API key. Changes stay review-first.
             </span>
           </div>
           <p className="mt-1 max-h-20 overflow-auto whitespace-pre-wrap rounded-lg bg-bolt-elements-background-depth-2 p-2 text-[11px] text-bolt-elements-textSecondary">
@@ -394,6 +397,79 @@ export const ChatBox: React.FC<ChatBoxProps> = (props) => {
               Cancel
             </button>
           </div>
+        </div>
+      ) : null}
+      {props.localAgentRun ? (
+        <div className="mb-2 rounded-lg border border-purple-500/40 bg-bolt-elements-background-depth-2 p-2.5 text-xs text-bolt-elements-textPrimary">
+          <div className="flex flex-wrap items-center gap-2">
+            {React.createElement(LOCAL_AGENT_ICONS[props.localAgentRun.agent], {
+              className: 'text-sm text-purple-500',
+            })}
+            <strong>{props.localAgentRun.label}</strong>
+            <span
+              className={classNames(
+                'flex items-center gap-1 text-bolt-elements-textSecondary',
+                (props.localAgentRun.phase === 'running' || props.localAgentRun.phase === 'preparing') &&
+                  'animate-pulse',
+              )}
+            >
+              <span className="i-ph:brain h-3.5 w-3.5" aria-hidden="true" />
+              {props.localAgentRun.message}
+              {(props.localAgentRun.phase === 'running' || props.localAgentRun.phase === 'preparing') && (
+                <span className="thinking-ellipsis" aria-hidden="true">
+                  <span>.</span>
+                  <span>.</span>
+                  <span>.</span>
+                </span>
+              )}
+            </span>
+            <span className="ml-auto tabular-nums text-bolt-elements-textSecondary">
+              {Math.floor(props.localAgentRun.elapsedMs / 1000)}s
+            </span>
+            {(props.localAgentRun.phase === 'running' || props.localAgentRun.phase === 'preparing') &&
+              props.onStopLocalAgentRun && (
+                <button
+                  type="button"
+                  className="rounded-lg border border-bolt-elements-borderColor px-2 py-0.5 text-[11px] text-bolt-elements-textSecondary"
+                  onClick={props.onStopLocalAgentRun}
+                >
+                  Stop
+                </button>
+              )}
+            {['done', 'error', 'cancelled'].includes(props.localAgentRun.phase) && props.onDismissLocalAgentRun && (
+              <button
+                type="button"
+                className="rounded-lg border border-bolt-elements-borderColor px-2 py-0.5 text-[11px] text-bolt-elements-textSecondary"
+                onClick={props.onDismissLocalAgentRun}
+              >
+                Dismiss
+              </button>
+            )}
+          </div>
+          <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-bolt-elements-textSecondary">
+            <span>Permission: workspace-write only</span>
+            <span>Sign-in: your own CLI</span>
+            <span>Apex keys: never shared</span>
+            {props.localAgentRun.fileCount ? <span>{props.localAgentRun.fileCount} project files</span> : null}
+          </div>
+          {props.localAgentRun.activities.length ? (
+            <div className="mt-2 flex flex-wrap gap-1">
+              {props.localAgentRun.activities.slice(-4).map((activity, index) => (
+                <span
+                  key={`${index}-${activity.label}`}
+                  className="rounded-full border border-bolt-elements-borderColor px-2 py-0.5 text-[10px]"
+                >
+                  {activity.label}
+                  {activity.detail ? ` · ${activity.detail}` : ''}
+                </span>
+              ))}
+            </div>
+          ) : null}
+          {props.localAgentRun.output ? (
+            <pre className="mt-2 max-h-24 overflow-auto whitespace-pre-wrap rounded bg-bolt-elements-background-depth-1 p-2 font-mono text-[10px] leading-relaxed text-bolt-elements-textSecondary">
+              {props.localAgentRun.output.slice(-2000)}
+            </pre>
+          ) : null}
         </div>
       ) : null}
       <div

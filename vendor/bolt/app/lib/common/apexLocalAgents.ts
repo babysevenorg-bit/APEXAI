@@ -73,7 +73,7 @@ export const LOCAL_AGENT_DEFINITIONS: Record<LocalAgentId, LocalAgentDefinition>
     command: 'codex',
     authLabel: 'Uses your ChatGPT or OpenAI CLI sign-in',
     docsUrl: 'https://developers.openai.com/codex/cli/',
-    description: 'Runs a one-time task with the installed Codex CLI in an Apex-managed workspace.',
+    description: 'Runs a one-time task on your Apex project files with the installed Codex CLI.',
   },
   'claude-code': {
     id: 'claude-code',
@@ -82,7 +82,7 @@ export const LOCAL_AGENT_DEFINITIONS: Record<LocalAgentId, LocalAgentDefinition>
     command: 'claude',
     authLabel: 'Uses your Claude Code sign-in',
     docsUrl: 'https://code.claude.com/docs/en/overview',
-    description: 'Runs a one-time task with the installed Claude Code CLI in an Apex-managed workspace.',
+    description: 'Runs a one-time task on your Apex project files with the installed Claude Code CLI.',
   },
   'gemini-cli': {
     id: 'gemini-cli',
@@ -91,7 +91,7 @@ export const LOCAL_AGENT_DEFINITIONS: Record<LocalAgentId, LocalAgentDefinition>
     command: 'gemini',
     authLabel: 'Uses your Gemini CLI sign-in',
     docsUrl: 'https://geminicli.com/docs/',
-    description: 'Runs a one-time task with the installed Gemini CLI in an Apex-managed workspace.',
+    description: 'Runs a one-time task on your Apex project files with the installed Gemini CLI.',
   },
 };
 
@@ -137,6 +137,41 @@ export interface LocalAgentRunResult {
   output: string;
   error?: string;
   durationMs: number;
+
+  /** Text files created or changed by the agent, keyed by Apex project path. */
+  files?: Record<string, string>;
+
+  /** Project files the agent removed. */
+  deleted?: string[];
+}
+
+export type LocalAgentRunPhase = 'preparing' | 'running' | 'applying' | 'done' | 'error' | 'cancelled';
+
+/** Wire format for the agent run stream. Renderer never sees raw CLI args or secrets. */
+export type LocalAgentRunEvent =
+  | { type: 'status'; phase: LocalAgentRunPhase; message: string }
+  | { type: 'activity'; label: string; detail?: string }
+  | { type: 'output'; text: string }
+  | { type: 'result'; result: LocalAgentRunResult }
+  | { type: 'error'; error: string };
+
+/** Live progress surfaced in the main prompt while an approved agent works. */
+export interface LocalAgentRunView {
+  agent: LocalAgentId;
+  phase: LocalAgentRunPhase;
+  label: string;
+  message: string;
+  activities: Array<{ label: string; detail?: string }>;
+  output: string;
+  elapsedMs: number;
+  fileCount: number;
+}
+
+export interface LocalAgentWorkspaceResult {
+  ok: boolean;
+  fileCount: number;
+  skipped: number;
+  error?: string;
 }
 
 /** Result of the fixed Codex ChatGPT device-login flow started from Apex. */
