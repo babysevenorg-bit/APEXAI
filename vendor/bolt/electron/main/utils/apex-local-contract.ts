@@ -222,10 +222,7 @@ export function validateAgentWorkspaceInput(body: Record<string, unknown>): Agen
     files[path] = content;
   }
 
-  if (Object.keys(files).length === 0) {
-    return { ok: false, status: 400, error: 'The Apex project has no text files to share.' };
-  }
-
+  /* An empty map is a fresh Apex project; the agent is told to create it here. */
   return { ok: true, files };
 }
 

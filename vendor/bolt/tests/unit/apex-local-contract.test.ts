@@ -244,6 +244,7 @@ describe('Apex local API contracts', () => {
   it('accepts only text files when sharing the Apex workspace with an agent', () => {
     expect(validateAgentWorkspaceInput({}).ok).toBe(false);
     expect(validateAgentWorkspaceInput({ files: [] }).ok).toBe(false);
+    expect(validateAgentWorkspaceInput({ files: {} })).toEqual({ ok: true, files: {} });
 
     const accepted = validateAgentWorkspaceInput({
       files: { 'src/App.tsx': 'export default null;', 'README.md': null },

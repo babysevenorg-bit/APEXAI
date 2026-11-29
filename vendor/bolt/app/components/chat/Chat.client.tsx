@@ -1593,10 +1593,16 @@ export const ChatImpl = memo(
 
         updateRun({
           phase: 'running',
-          message: `${label} is working on ${prepared.fileCount} project files…`,
+          message: prepared.fileCount
+            ? `${label} is working on ${prepared.fileCount} project files…`
+            : `${label} is creating a fresh Apex project…`,
           fileCount: prepared.fileCount,
         });
-        replaceAssistant(`Working on ${prepared.fileCount} Apex project files…`);
+        replaceAssistant(
+          prepared.fileCount
+            ? `Working on ${prepared.fileCount} Apex project files…`
+            : `Creating a fresh Apex project with ${label}…`,
+        );
 
         await streamLocalAgentRun({
           agent,
