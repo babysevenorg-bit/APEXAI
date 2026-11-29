@@ -15,7 +15,11 @@ import { logger } from '~/utils/logger';
  */
 const apexEnv = import.meta.env as Record<string, string | undefined>;
 
-const APEX_BRIDGE_KEY = apexEnv.OPENAI_LIKE_API_KEY || 'apex-local-bridge';
+/*
+ * The local bridge is same-origin and adds shared credentials in Electron main.
+ * Keeping this a fixed sentinel prevents Vite from inlining a real provider key.
+ */
+const APEX_BRIDGE_KEY = 'apex-local-bridge';
 
 interface OpenAIModelsResponse {
   data: Array<{ id: string }>;
