@@ -2,8 +2,33 @@
   position: relative;
   width: clamp(180px, 25vw, 320px);
   aspect-ratio: 1;
-  pointer-events: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  pointer-events: auto;
   filter: saturate(1.15);
+  transition: transform 0.2s ease;
+
+  &:hover {
+    transform: scale(1.05);
+  }
+
+  &:focus-visible {
+    outline: 2px solid rgba(196, 181, 253, 0.9);
+    outline-offset: 8px;
+    border-radius: 50%;
+  }
+}
+
+.spinning {
+  transform: scale(1.08);
+
+  .glow,
+  .beam,
+  .ball {
+    animation-duration: 1.2s;
+  }
 }
 
 .glow {
@@ -178,6 +203,10 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .spinning {
+    transform: none;
+  }
+
   .glow,
   .beam,
   .ball,

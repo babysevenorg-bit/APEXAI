@@ -1,6 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import type { IconType } from 'react-icons';
+import { SiClaudecode, SiGooglegemini } from 'react-icons/si';
+import { TbBrandOpenai } from 'react-icons/tb';
 import { toast } from 'react-toastify';
-import type { LocalAgentLoginResult, LocalAgentRunResult, LocalAgentStatus } from '~/lib/common/apexLocalAgents';
+import type {
+  LocalAgentId,
+  LocalAgentLoginResult,
+  LocalAgentRunResult,
+  LocalAgentStatus,
+} from '~/lib/common/apexLocalAgents';
 import type { ApexProviderId } from '~/lib/common/apexLocalProviders';
 import { classNames } from '~/utils/classNames';
 
@@ -73,6 +81,12 @@ async function readError(response: Response): Promise<string> {
   const payload = (await response.json().catch(() => null)) as { error?: string } | null;
   return payload?.error ?? `Request failed (${response.status}).`;
 }
+
+const AGENT_ICONS: Record<LocalAgentId, IconType> = {
+  codex: TbBrandOpenai,
+  'claude-code': SiClaudecode,
+  'gemini-cli': SiGooglegemini,
+};
 
 const ApexConnectionDialog: React.FC<ApexConnectionDialogProps> = ({ open, onClose }) => {
   const [providers, setProviders] = useState<ApexProvider[]>([]);
@@ -290,7 +304,8 @@ const ApexConnectionDialog: React.FC<ApexConnectionDialogProps> = ({ open, onClo
         setApiKey('');
         setAwsSecretAccessKey('');
         await load();
-        setNotice('Credentials verified and encrypted in Apex. Pulling models...');
+        setNotice(`${selectedProvider?.label ?? selected} connected. Credentials are encrypted on this device.`);
+        toast.success(`${selectedProvider?.label ?? selected} connected`);
         await loadModels(selected);
 
         if (autoConnect) {
@@ -307,6 +322,7 @@ const ApexConnectionDialog: React.FC<ApexConnectionDialogProps> = ({ open, onClo
     [
       apiKey,
       selected,
+      selectedProvider,
       baseUrl,
       isAwsProvider,
       awsRegion,
@@ -636,7 +652,11 @@ const ApexConnectionDialog: React.FC<ApexConnectionDialogProps> = ({ open, onClo
                 onClick={() => setSelected(provider.id)}
               >
                 {provider.shortLabel}
-                {provider.configured ? ' •' : ''}
+                {provider.configured ? (
+                  <span className="ml-1 text-[10px] text-green-500" title="Connected" aria-label="Connected">
+                    ✓
+                  </span>
+                ) : null}
               </button>
             ))
           ) : (
@@ -648,6 +668,20 @@ const ApexConnectionDialog: React.FC<ApexConnectionDialogProps> = ({ open, onClo
           <div className="mt-4 space-y-3 rounded-lg border border-bolt-elements-borderColor bg-bolt-elements-background-depth-2 p-3">
             <div className="flex flex-wrap items-center gap-2 text-xs text-bolt-elements-textSecondary">
               <span>{selectedProvider.label}</span>
+              {selectedProvider.configured ? (
+                <span className="rounded-full bg-green-500/10 px-2 py-0.5 text-[10px] font-medium text-green-500">
+                  Connected
+                </span>
+              ) : (
+                <span className="rounded-full bg-bolt-elements-background-depth-3 px-2 py-0.5 text-[10px] text-bolt-elements-textTertiary">
+                  Not connected
+                </span>
+              )}
+              {selectedProvider.source === 'apex' ? (
+                <span className="rounded-full bg-purple-500/10 px-2 py-0.5 text-[10px] text-purple-500">
+                  Apex free key
+                </span>
+              ) : null}
               {selectedProvider.maskedApiKey ? (
                 <code className="text-bolt-elements-textPrimary">{selectedProvider.maskedApiKey}</code>
               ) : (
@@ -844,43 +878,62 @@ const ApexConnectionDialog: React.FC<ApexConnectionDialogProps> = ({ open, onClo
         </div>
 
         <div className="mt-5 rounded-lg border border-bolt-elements-borderColor bg-bolt-elements-background-depth-2 p-3">
-          <h4 className="text-sm font-medium text-bolt-elements-textPrimary">Local coding agents (optional)</h4>
+          <div className="flex flex-wrap items-center gap-2">
+            <h4 className="text-sm font-medium text-bolt-elements-textPrimary">Bring your own coding agent</h4>
+            {selectedAgent?.authenticated ? (
+              <span className="rounded-full bg-green-500/10 px-2 py-0.5 text-[10px] font-medium text-green-500">
+                Connected
+              </span>
+            ) : (
+              <span className="rounded-full bg-bolt-elements-background-depth-3 px-2 py-0.5 text-[10px] text-bolt-elements-textTertiary">
+                Optional
+              </span>
+            )}
+          </div>
           <p className="mt-1 text-xs text-bolt-elements-textSecondary">
-            Use your own ChatGPT/Codex, Claude Code, or Gemini CLI sign-in. Each task runs once in an Apex-managed
-            workspace only after you approve it. Apex does not pass provider keys to these CLIs.
+            Apex works on its own with free NVIDIA models. These optional helpers use your existing Codex, Claude Code,
+            or Gemini CLI sign-in — no external API key to add here. Each task runs once in an Apex-managed workspace
+            only after you approve it, and Apex never passes its provider keys to these CLIs.
           </p>
 
           <div className="mt-3 flex flex-wrap gap-2">
             {agentStatuses.length ? (
-              agentStatuses.map((agent) => (
-                <button
-                  key={agent.id}
-                  type="button"
-                  aria-pressed={agentSelected === agent.id}
-                  disabled={!agent.available}
-                  className={classNames(
-                    'rounded-lg px-2.5 py-1.5 text-xs',
-                    agentSelected === agent.id
-                      ? 'bg-purple-500/15 text-purple-500'
-                      : 'text-bolt-elements-textSecondary hover:bg-bolt-elements-background-depth-3',
-                    !agent.available ? 'cursor-not-allowed opacity-50' : '',
-                  )}
-                  onClick={() => {
-                    setAgentSelected(agent.id);
-                    setAgentApproved(false);
-                    setAgentResult(null);
-                    setAgentError(null);
-                  }}
-                  title={agent.detail}
-                >
-                  {agent.shortLabel}
-                  {!agent.available
-                    ? ' • not installed'
-                    : agent.authenticated === false
-                      ? ' • sign in needed'
-                      : ' • ready'}
-                </button>
-              ))
+              agentStatuses.map((agent) => {
+                const AgentIcon = AGENT_ICONS[agent.id];
+
+                return (
+                  <button
+                    key={agent.id}
+                    type="button"
+                    aria-pressed={agentSelected === agent.id}
+                    disabled={!agent.available}
+                    className={classNames(
+                      'flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs',
+                      agentSelected === agent.id
+                        ? 'bg-purple-500/15 text-purple-500'
+                        : 'text-bolt-elements-textSecondary hover:bg-bolt-elements-background-depth-3',
+                      !agent.available ? 'cursor-not-allowed opacity-50' : '',
+                    )}
+                    onClick={() => {
+                      setAgentSelected(agent.id);
+                      setAgentApproved(false);
+                      setAgentResult(null);
+                      setAgentError(null);
+                    }}
+                    title={agent.detail}
+                  >
+                    <AgentIcon className="text-sm" aria-hidden="true" />
+                    <span>{agent.shortLabel}</span>
+                    <span className="text-[11px] text-bolt-elements-textTertiary">
+                      {!agent.available
+                        ? 'Not installed'
+                        : agent.authenticated === false
+                          ? 'Sign in needed'
+                          : 'Connected'}
+                    </span>
+                  </button>
+                );
+              })
             ) : (
               <span className="text-xs text-bolt-elements-textSecondary">Checking installed agents...</span>
             )}
@@ -892,9 +945,10 @@ const ApexConnectionDialog: React.FC<ApexConnectionDialogProps> = ({ open, onClo
                 <button
                   type="button"
                   disabled={agentLoggingIn}
-                  className="rounded-lg bg-purple-500 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
+                  className="flex items-center gap-1.5 rounded-lg bg-purple-500 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
                   onClick={() => void connectCodex()}
                 >
+                  <TbBrandOpenai className="text-sm" aria-hidden="true" />
                   {agentLoggingIn
                     ? 'Opening sign-in...'
                     : agentConnected || selectedAgent?.authenticated
@@ -913,13 +967,18 @@ const ApexConnectionDialog: React.FC<ApexConnectionDialogProps> = ({ open, onClo
                 ) : null}
               </div>
 
+              <p className="mt-2 text-[11px] text-bolt-elements-textTertiary">
+                No API key needed. Codex uses your ChatGPT sign-in; Apex stays the main app and these agents stay
+                optional.
+              </p>
+
               {agentLogin?.code ? (
                 <p className="mt-2 text-xs text-bolt-elements-textSecondary">
                   Sign in to ChatGPT, then enter code{' '}
                   <code className="rounded bg-bolt-elements-background-depth-2 px-1.5 py-0.5 text-bolt-elements-textPrimary">
                     {agentLogin.code}
                   </code>
-                  . {agentConnected ? 'Codex is connected.' : 'Waiting for the browser sign-in to finish...'}
+                  . {agentConnected ? 'Codex is connected to ChatGPT.' : 'Waiting for the browser sign-in to finish...'}
                 </p>
               ) : null}
 
@@ -928,12 +987,12 @@ const ApexConnectionDialog: React.FC<ApexConnectionDialogProps> = ({ open, onClo
           ) : null}
 
           <label className="mt-3 block text-xs text-bolt-elements-textSecondary">
-            One-time task
+            Task for {selectedAgent?.shortLabel ?? 'your agent'}
             <textarea
               value={agentPrompt}
               onChange={(event) => setAgentPrompt(event.target.value)}
               rows={3}
-              placeholder="Ask the selected agent to review, fix, or build something in its Apex workspace."
+              placeholder={`Give ${selectedAgent?.shortLabel ?? 'the agent'} a one-time task in its Apex workspace.`}
               className="mt-1 w-full resize-y rounded-lg border border-bolt-elements-borderColor bg-bolt-elements-background-depth-3 px-3 py-2 text-sm text-bolt-elements-textPrimary outline-none focus:border-purple-500"
             />
           </label>

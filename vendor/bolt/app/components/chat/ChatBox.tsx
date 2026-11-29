@@ -411,7 +411,9 @@ export const ChatBox: React.FC<ChatBoxProps> = (props) => {
             minHeight: props.TEXTAREA_MIN_HEIGHT,
             maxHeight: props.TEXTAREA_MAX_HEIGHT,
           }}
-          placeholder={props.chatMode === 'build' ? 'How can Apex help you today?' : 'What would you like to discuss?'}
+          placeholder={
+            props.chatMode === 'build' ? 'Hello! How can Apex help today?' : 'What would you like to discuss?'
+          }
           translate="no"
         />
         <ClientOnly>
@@ -483,7 +485,7 @@ export const ChatBox: React.FC<ChatBoxProps> = (props) => {
               <DropdownMenu.Trigger asChild>
                 <button
                   type="button"
-                  title={props.chatMode === 'discuss' ? 'Discuss Mode' : 'Agent Mode'}
+                  title={props.chatMode === 'discuss' ? 'Discuss Mode' : 'Apex Agent Mode'}
                   className={classNames(
                     'transition-all flex items-center gap-1 rounded-md px-1.5 py-1 text-xs',
                     props.chatMode === 'discuss'
@@ -501,7 +503,7 @@ export const ChatBox: React.FC<ChatBoxProps> = (props) => {
                   ) : (
                     <>
                       <div className="i-ph:robot text-lg" />
-                      <span>Agent</span>
+                      <span>Apex Agent</span>
                     </>
                   )}
                   <div className="i-ph:caret-down text-sm" />
@@ -534,8 +536,8 @@ export const ChatBox: React.FC<ChatBoxProps> = (props) => {
                   >
                     <div className="i-ph:robot text-lg" />
                     <div className="flex flex-col">
-                      <span>Agent</span>
-                      <span className="text-xs text-bolt-elements-textSecondary">Plans & uses tools</span>
+                      <span>Apex Agent</span>
+                      <span className="text-xs text-bolt-elements-textSecondary">Apex's own planner and tools</span>
                     </div>
                   </DropdownMenu.Item>
                   <DropdownMenu.Item

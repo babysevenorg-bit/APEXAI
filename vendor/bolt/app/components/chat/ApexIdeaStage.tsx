@@ -1,12 +1,12 @@
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ApexDisco } from './ApexDisco';
 import { ApexIdeaPopover } from './ApexIdeaPopover';
 import styles from './ApexIdeaStage.module.scss';
 import { ApexTemplatePopover } from './ApexTemplatePopover';
 
 const HEADLINE_PHRASES = [
-  { lead: 'How can Apex', accent: 'help?' },
+  { lead: 'Hello! How can Apex', accent: 'help today?' },
   { lead: 'Turn an idea', accent: 'into code' },
   { lead: 'From an MVP', accent: 'to full stack' },
   { lead: 'Bring your next', accent: 'idea to life' },
@@ -35,9 +35,12 @@ interface ApexIdeaStageProps {
   onSelectIdea: (event: React.UIEvent, prompt: string) => void;
 }
 
-/** Larger, animated welcome surface with floating idea chips and the disco visual. */
+/** Larger, animated welcome surface with templates, ideas, and a spinnable disco. */
 export function ApexIdeaStage({ ideasOpen, onIdeasOpenChange, onSelectIdea }: ApexIdeaStageProps) {
   const [phraseIndex, setPhraseIndex] = useState(0);
+  const [spunIdea, setSpunIdea] = useState<string | null>(null);
+  const [spinning, setSpinning] = useState(false);
+  const spinTimer = useRef<number | null>(null);
   const reduceMotion = useReducedMotion();
 
   useEffect(() => {
@@ -52,6 +55,33 @@ export function ApexIdeaStage({ ideasOpen, onIdeasOpenChange, onSelectIdea }: Ap
     return () => window.clearInterval(timer);
   }, [reduceMotion]);
 
+  useEffect(
+    () => () => {
+      if (spinTimer.current) {
+        window.clearTimeout(spinTimer.current);
+      }
+    },
+    [],
+  );
+
+  const spinIdea = useCallback(() => {
+    if (spinTimer.current) {
+      window.clearTimeout(spinTimer.current);
+    }
+
+    setSpinning(true);
+
+    spinTimer.current = window.setTimeout(
+      () => {
+        const pool = FLOATING_IDEAS.filter((idea) => idea !== spunIdea);
+        setSpunIdea(pool[Math.floor(Math.random() * pool.length)] ?? FLOATING_IDEAS[0]);
+        setSpinning(false);
+        spinTimer.current = null;
+      },
+      reduceMotion ? 0 : 700,
+    );
+  }, [reduceMotion, spunIdea]);
+
   const headline = HEADLINE_PHRASES[phraseIndex % HEADLINE_PHRASES.length];
   const subcopy = SUBCOPY_PHRASES[phraseIndex % SUBCOPY_PHRASES.length];
   const transition = reduceMotion ? { duration: 0 } : { duration: 0.45, ease: [0.4, 0, 0.2, 1] as const };
@@ -59,10 +89,7 @@ export function ApexIdeaStage({ ideasOpen, onIdeasOpenChange, onSelectIdea }: Ap
   return (
     <section id="intro" className={styles.stage} aria-label="Apex welcome and ideas">
       <div className={styles.discoLayer}>
-        <ApexDisco />
-      </div>
-      <div className={styles.templateLayer}>
-        <ApexTemplatePopover />
+        <ApexDisco onSpin={spinIdea} spinning={spinning} />
       </div>
 
       <div className={styles.copy}>
@@ -97,6 +124,7 @@ export function ApexIdeaStage({ ideasOpen, onIdeasOpenChange, onSelectIdea }: Ap
         </div>
 
         <div className={styles.actions}>
+          <ApexTemplatePopover />
           <ApexIdeaPopover
             open={ideasOpen}
             onOpenChange={onIdeasOpenChange}
@@ -105,7 +133,39 @@ export function ApexIdeaStage({ ideasOpen, onIdeasOpenChange, onSelectIdea }: Ap
           <span className={styles.tabHint}>
             or press <kbd className="kdb">Tab</kbd> for more ideas
           </span>
+          <button type="button" className={styles.spinLink} onClick={spinIdea} disabled={spinning}>
+            <span className="i-ph:sparkles text-sm" aria-hidden="true" />
+            {spinning ? 'Spinning...' : 'Spin for an idea'}
+          </button>
         </div>
+
+        <AnimatePresence initial={false}>
+          {spunIdea ? (
+            <motion.div
+              key={spunIdea}
+              className={styles.spunIdea}
+              initial={{ opacity: 0, y: reduceMotion ? 0 : 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: reduceMotion ? 0 : -8 }}
+              transition={transition}
+            >
+              <span className={styles.spunLabel}>Apex spun this for you</span>
+              <strong className={styles.spunPrompt}>{spunIdea}</strong>
+              <div className={styles.spunButtons}>
+                <button
+                  type="button"
+                  className={styles.spunButtonPrimary}
+                  onClick={(event) => onSelectIdea(event, spunIdea)}
+                >
+                  Build this idea
+                </button>
+                <button type="button" className={styles.spunButtonSecondary} onClick={spinIdea} disabled={spinning}>
+                  Spin again
+                </button>
+              </div>
+            </motion.div>
+          ) : null}
+        </AnimatePresence>
 
         <div id="examples" className={styles.chips} aria-label="Quick ideas">
           {FLOATING_IDEAS.map((idea, index) => (
@@ -122,7 +182,7 @@ export function ApexIdeaStage({ ideasOpen, onIdeasOpenChange, onSelectIdea }: Ap
           ))}
         </div>
         <p className={styles.blankHint}>
-          Or start a blank app with your favorite stack from <strong>Templates</strong> in the corner.
+          Templates and ideas are right here. Optional coding agents use your own CLI sign-in — no API key needed.
         </p>
       </div>
     </section>
