@@ -19,6 +19,13 @@ export const MAX_AGENT_STEPS = 32;
 export const MAX_IDENTICAL_WRITE_ATTEMPTS = 2;
 
 /**
+ * Distinct invalid attempts to the same path can also consume the whole step
+ * budget. Cap those as well, while still allowing a small number of genuine
+ * corrections after reading the exact validation error.
+ */
+export const MAX_PATH_WRITE_FAILURES = 4;
+
+/**
  * A small model can end a turn with a stated next action instead of calling the
  * tool. Resume that turn a few times, but never let prose-only "continuations"
  * consume the whole request budget.
@@ -117,8 +124,10 @@ export function getAgentLoopProgress(messages: AnyMessage[], enabled: boolean) {
   let runningProcessId: string | undefined;
   let repeatedWriteFailure: { path: string; error: string; attempts: number } | undefined;
   let repeatedNoOpWrite: { path: string; attempts: number } | undefined;
+  let exhaustedWritePath: { path: string; attempts: number; error: string } | undefined;
 
   const failedWrites = new Map<string, { path: string; count: number; error: string }>();
+  const pathFailures = new Map<string, number>();
   const noOpWrites = new Map<string, number>();
 
   const toolPath = (part: unknown, output: Record<string, unknown>) => {
@@ -137,11 +146,17 @@ export function getAgentLoopProgress(messages: AnyMessage[], enabled: boolean) {
     const normalizedError = firstErrorLine(error);
     const signature = `${path}\u0000${hashText(typeof content === 'string' ? content : '')}\u0000${hashText(normalizedError)}`;
     const count = (failedWrites.get(signature)?.count ?? 0) + 1;
+    const pathAttempts = (pathFailures.get(path) ?? 0) + 1;
 
     failedWrites.set(signature, { path, count, error: normalizedError });
+    pathFailures.set(path, pathAttempts);
 
     if (count >= MAX_IDENTICAL_WRITE_ATTEMPTS) {
       repeatedWriteFailure = { path, error: normalizedError, attempts: count };
+    }
+
+    if (pathAttempts >= MAX_PATH_WRITE_FAILURES) {
+      exhaustedWritePath = { path, attempts: pathAttempts, error: normalizedError };
     }
   };
 
@@ -152,8 +167,14 @@ export function getAgentLoopProgress(messages: AnyMessage[], enabled: boolean) {
       }
     }
 
+    pathFailures.delete(path);
+
     if (repeatedWriteFailure?.path === path) {
       repeatedWriteFailure = undefined;
+    }
+
+    if (exhaustedWritePath?.path === path) {
+      exhaustedWritePath = undefined;
     }
   };
 
@@ -393,7 +414,7 @@ export function getAgentLoopProgress(messages: AnyMessage[], enabled: boolean) {
     !pendingProjectCalls;
   const status = !active
     ? 'inactive'
-    : denied || blocked || repeatedWriteFailure || repeatedNoOpWrite
+    : denied || blocked || repeatedWriteFailure || repeatedNoOpWrite || exhaustedWritePath
       ? 'blocked'
       : completed
         ? 'ready'
@@ -410,6 +431,7 @@ export function getAgentLoopProgress(messages: AnyMessage[], enabled: boolean) {
     retryCreatePath,
     repeatedWriteFailure,
     repeatedNoOpWrite,
+    exhaustedWritePath,
     installingProcessId,
     runningProcessId,
     ran,
@@ -505,6 +527,12 @@ export function getAgentLoopInstructions(progress: ReturnType<typeof getAgentLoo
     const { path, attempts } = progress.repeatedNoOpWrite;
 
     return `Stop rewriting ${JSON.stringify(path)}: the last ${attempts} writes matched the existing file and changed nothing. Move to the next distinct step, such as installing dependencies or running a check. Do not call tools for another identical write.`;
+  }
+
+  if (progress.exhaustedWritePath) {
+    const { path, attempts, error } = progress.exhaustedWritePath;
+
+    return `Stop writing ${JSON.stringify(path)}: ${attempts} separate attempts failed validation, most recently with: ${error}. Read the file, explain the blocker and list unmet completion criteria. Do not call tools until the user gives new direction.`;
   }
 
   if (progress.status === 'blocked') {

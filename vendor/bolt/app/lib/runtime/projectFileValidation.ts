@@ -1,4 +1,8 @@
-import { repairCollapsedDeclarations, restoreEscapedLineBreaks } from '~/lib/common/sourceText';
+import {
+  repairCollapsedDeclarations,
+  repairUnbacktickedJsxTemplateExpressions,
+  restoreEscapedLineBreaks,
+} from '~/lib/common/sourceText';
 
 /** Stable revision for exact file concurrency checks without asking the model to copy the whole file. */
 export async function getFileRevision(content: string): Promise<string> {
@@ -38,32 +42,36 @@ export async function validateProjectSource(
   } catch (error) {
     const corrected = /\.tsx$/i.test(filePath) ? fixEarlyJsxMapBrace(content, error) : undefined;
     const withLineBreaks = restoreEscapedLineBreaks(content);
+    const base = withLineBreaks ?? content;
+    const structured = repairCollapsedDeclarations(base);
     const repairs: Array<{ source: string; message: string }> = [];
+    const seen = new Set<string>();
+
+    const addRepair = (source: string | undefined, message: string) => {
+      if (!source || seen.has(source)) {
+        return;
+      }
+
+      seen.add(source);
+      repairs.push({ source, message });
+    };
 
     if (withLineBreaks) {
-      repairs.push({
-        source: withLineBreaks,
-        message: 'Converted escaped line breaks in the generated source to real line breaks.',
-      });
-
-      const structured = repairCollapsedDeclarations(withLineBreaks);
-
-      if (structured) {
-        repairs.push({
-          source: structured,
-          message: 'Restored line breaks and separators between collapsed imports, declarations, and type fields.',
-        });
-      }
-    } else {
-      const structured = repairCollapsedDeclarations(content);
-
-      if (structured) {
-        repairs.push({
-          source: structured,
-          message: 'Restored line breaks and separators between collapsed imports, declarations, and type fields.',
-        });
-      }
+      addRepair(withLineBreaks, 'Converted escaped line breaks in the generated source to real line breaks.');
     }
+
+    addRepair(
+      structured,
+      'Restored line breaks and separators between collapsed imports, declarations, and type fields.',
+    );
+    addRepair(
+      repairUnbacktickedJsxTemplateExpressions(base),
+      'Wrapped unbackticked JSX template expressions in backticks.',
+    );
+    addRepair(
+      structured ? repairUnbacktickedJsxTemplateExpressions(structured) : undefined,
+      'Restored collapsed source and wrapped unbackticked JSX template expressions in backticks.',
+    );
 
     for (const repair of repairs) {
       try {

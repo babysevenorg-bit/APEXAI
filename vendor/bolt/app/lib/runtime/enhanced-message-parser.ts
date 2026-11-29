@@ -402,7 +402,7 @@ export class EnhancedStreamingMessageParser extends StreamingMessageParser {
       }
     }
 
-    if (!['file', 'write', 'write_file', 'writefile'].includes(functionName)) {
+    if (!['file', 'write', 'write_file', 'writefile', 'project_write_file'].includes(functionName)) {
       return [];
     }
 

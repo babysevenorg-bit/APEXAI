@@ -69,6 +69,29 @@ describe('project source validation', () => {
     });
   });
 
+  it('repairs a JSX template expression emitted without backticks', async () => {
+    const broken = [
+      "import { forwardRef } from 'react';",
+      'export const Button = forwardRef((props, ref) => {',
+      '  const baseClasses = "btn";',
+      '  const variantClasses = { primary: "btn-primary" };',
+      '  return (',
+      '    <button ref={ref} className={${baseClasses} ${variantClasses.primary}} />',
+      '  );',
+      '});',
+      '',
+    ].join('\n');
+    const repaired = broken.replace(
+      'className={${baseClasses} ${variantClasses.primary}}',
+      'className={`${baseClasses} ${variantClasses.primary}`}',
+    );
+
+    await expect(validateProjectSource('src/components/Button.tsx', broken)).resolves.toEqual({
+      content: repaired,
+      sourceRepair: expect.stringContaining('backticks'),
+    });
+  });
+
   it('rejects incomplete JSX while allowing non-JS files to use their own syntax', async () => {
     await expect(validateProjectSource('App.tsx', 'export const App = () => <main>')).rejects.toThrow(
       'Syntax check failed',

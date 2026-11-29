@@ -141,6 +141,33 @@ describe('agent build loop', () => {
     );
   });
 
+  it('stops after four distinct failed writes to the same path', () => {
+    const path = 'src/components/Button.tsx';
+    const error = 'Syntax check failed for src/components/Button.tsx: Expression expected';
+
+    const failedWrite = (id: string, source: string) => ({
+      type: 'tool-project_write_file',
+      toolCallId: id,
+      input: { path, content: source, overwrite: false },
+      state: 'output-available',
+      output: { isError: true, retryCreatePath: path, error },
+    });
+
+    const attempts = [1, 2, 3, 4].map((index) => failedWrite(`write-${index}`, `export const Button = ${index};`));
+
+    expect(getAgentLoopProgress([user, response(planned, ...attempts.slice(0, 3))], true).status).toBe('pending');
+
+    const exhausted = getAgentLoopProgress([user, response(planned, ...attempts)], true);
+    expect(exhausted.status).toBe('blocked');
+    expect(exhausted.exhaustedWritePath).toMatchObject({ path, attempts: 4 });
+    expect(getAgentLoopInstructions(exhausted)).toContain('Stop writing');
+
+    const saved = result('project_write_file', { path, written: true });
+    expect(
+      getAgentLoopProgress([user, response(planned, ...attempts, saved)], true).exhaustedWritePath,
+    ).toBeUndefined();
+  });
+
   it('stops after the same unchanged write succeeds twice without modifying the file', () => {
     const path = 'package.json';
 

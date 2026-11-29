@@ -326,3 +326,33 @@ export function repairCollapsedDeclarations(value: string): string | undefined {
 
   return changed ? repaired.join('') : undefined;
 }
+
+const UNBACKTICKED_JSX_TEMPLATE =
+  /(\=\{)(\$\{(?:[^{}]|\{[^{}]*\})*\}(?:\s*\$\{(?:[^{}]|\{[^{}]*\})*\})*)(\})(?=[\s/>])/g;
+
+/**
+ * Repair a JSX attribute where a model emitted `${...}` directly inside `{}`
+ * instead of wrapping the interpolation in a template literal.
+ */
+export function repairUnbacktickedJsxTemplateExpressions(value: string): string | undefined {
+  let changed = false;
+
+  const repaired = sourceCodeSpans(value)
+    .map((span) => {
+      if (!span.code) {
+        return span.text;
+      }
+
+      return span.text.replace(
+        UNBACKTICKED_JSX_TEMPLATE,
+        (_match, prefix: string, expression: string, suffix: string) => {
+          changed = true;
+
+          return `${prefix}\`${expression}\`${suffix}`;
+        },
+      );
+    })
+    .join('');
+
+  return changed ? repaired : undefined;
+}

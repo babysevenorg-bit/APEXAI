@@ -233,6 +233,38 @@ describe('EnhancedStreamingMessageParser', () => {
     );
   });
 
+  it('renders a printed project_write_file function/parameter call as a file action', () => {
+    const callbacks = {
+      onArtifactOpen: vi.fn(),
+      onArtifactClose: vi.fn(),
+      onActionOpen: vi.fn(),
+      onActionClose: vi.fn(),
+    };
+
+    const parser = new EnhancedStreamingMessageParser({ callbacks });
+
+    const printed = [
+      '<tool_call>',
+      '<function=project_write_file>',
+      '<parameter=path>src/Button.tsx</parameter>',
+      '<parameter=content>export const Button = () =&gt; null;</parameter>',
+      '</function>',
+      '</tool_call>',
+    ].join('');
+
+    const output = parser.parse('test_id', printed);
+
+    expect(output).not.toContain('unsupported tool call');
+    expect(callbacks.onActionOpen).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: expect.objectContaining({
+          type: 'file',
+          filePath: expect.stringContaining('Button.tsx'),
+        }),
+      }),
+    );
+  });
+
   it('should detect shell commands in code blocks', () => {
     const callbacks = {
       onArtifactOpen: vi.fn(),
