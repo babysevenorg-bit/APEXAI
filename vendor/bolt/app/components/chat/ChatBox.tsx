@@ -1,6 +1,9 @@
 import { useStore } from '@nanostores/react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import React from 'react';
+import type { IconType } from 'react-icons';
+import { SiClaudecode, SiGooglegemini } from 'react-icons/si';
+import { TbBrandOpenai } from 'react-icons/tb';
 import { ClientOnly } from 'remix-utils/client-only';
 import { APIKeyManager } from './APIKeyManager';
 import { ApexActivityMonitor } from './ApexActivityMonitor';
@@ -24,6 +27,7 @@ import type { ElementInfo } from '~/components/workbench/Inspector';
 import { SpiderIntroModal } from '~/components/workbench/SpiderIntroModal';
 import { SpiderPanel } from '~/components/workbench/SpiderPanel';
 import { DEFAULT_AGENT_EFFORT, normalizeAgentEffort } from '~/lib/common/agentEffort';
+import type { LocalAgentId, LocalAgentStatus } from '~/lib/common/apexLocalAgents';
 import { SPIDER_PLUGIN_ID } from '~/lib/plugins/spider';
 import { APEX_SPIDER_TRY_PROMPT, hasSeenSpiderIntro, markSpiderIntroSeen } from '~/lib/plugins/spiderEvents';
 import { databaseViewerUrl, openDatabaseViewer, selectReadyDatabasePreview } from '~/lib/stores/databaseViewer';
@@ -90,13 +94,28 @@ interface ChatBoxProps {
   agentEffort?: number;
   setAgentEffort?: (value: number) => void;
   agentActivities?: AgentActivity[];
+  localAgents?: LocalAgentStatus[];
+  selectedLocalAgent?: LocalAgentId | null;
+  setSelectedLocalAgent?: (agent: LocalAgentId | null) => void;
+  localAgentBusy?: boolean;
+  pendingLocalAgentPrompt?: string | null;
+  onApproveLocalAgent?: () => void;
+  onCancelLocalAgent?: () => void;
   designScheme?: DesignScheme;
   setDesignScheme?: (scheme: DesignScheme) => void;
   selectedElement?: ElementInfo | null;
   setSelectedElement?: ((element: ElementInfo | null) => void) | undefined;
 }
 
+const LOCAL_AGENT_ICONS: Record<LocalAgentId, IconType> = {
+  codex: TbBrandOpenai,
+  'claude-code': SiClaudecode,
+  'gemini-cli': SiGooglegemini,
+};
+
 export const ChatBox: React.FC<ChatBoxProps> = (props) => {
+  const selectedLocalAgentStatus = props.localAgents?.find((agent) => agent.id === props.selectedLocalAgent);
+  const SelectedLocalAgentIcon = props.selectedLocalAgent ? LOCAL_AGENT_ICONS[props.selectedLocalAgent] : null;
   const [isMcpToolsOpen, setIsMcpToolsOpen] = React.useState(false);
   const [spiderIntroOpen, setSpiderIntroOpen] = React.useState(false);
   const [spiderIntroBusy, setSpiderIntroBusy] = React.useState(false);
@@ -341,6 +360,41 @@ export const ChatBox: React.FC<ChatBoxProps> = (props) => {
           </button>
         </div>
       )}
+      {props.pendingLocalAgentPrompt ? (
+        <div className="mb-2 rounded-lg border border-purple-500/40 bg-purple-500/10 p-2 text-xs text-bolt-elements-textPrimary">
+          <div className="flex flex-wrap items-center gap-2">
+            {props.selectedLocalAgent
+              ? React.createElement(LOCAL_AGENT_ICONS[props.selectedLocalAgent], {
+                  className: 'text-sm text-purple-500',
+                })
+              : null}
+            <strong>Approve {selectedLocalAgentStatus?.shortLabel ?? 'agent'} run</strong>
+            <span className="text-bolt-elements-textSecondary">
+              Uses your own sign-in — no API key. Output stays review-first.
+            </span>
+          </div>
+          <p className="mt-1 max-h-20 overflow-auto whitespace-pre-wrap rounded-lg bg-bolt-elements-background-depth-2 p-2 text-[11px] text-bolt-elements-textSecondary">
+            {props.pendingLocalAgentPrompt}
+          </p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={props.localAgentBusy}
+              className="rounded-lg bg-purple-500 px-2.5 py-1 text-[11px] font-semibold text-white disabled:opacity-50"
+              onClick={props.onApproveLocalAgent}
+            >
+              {props.localAgentBusy ? 'Running...' : 'Approve & run'}
+            </button>
+            <button
+              type="button"
+              className="rounded-lg border border-bolt-elements-borderColor px-2.5 py-1 text-[11px] text-bolt-elements-textSecondary"
+              onClick={props.onCancelLocalAgent}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : null}
       <div
         className={classNames('relative shadow-xs border border-bolt-elements-borderColor backdrop-blur rounded-lg')}
       >
@@ -426,7 +480,7 @@ export const ChatBox: React.FC<ChatBoxProps> = (props) => {
                 attachedTerminalContexts.length > 0
               }
               isStreaming={props.isStreaming}
-              disabled={!props.providerList || props.providerList.length === 0}
+              disabled={!props.providerList || props.providerList.length === 0 || props.localAgentBusy}
               onClick={(event) => {
                 if (props.isStreaming) {
                   props.handleStop?.();
@@ -475,6 +529,107 @@ export const ChatBox: React.FC<ChatBoxProps> = (props) => {
               disabled={props.isStreaming}
             />
             <ClientOnly>{() => <ToolAccessMenu />}</ClientOnly>
+            <DropdownMenu.Root>
+              <DropdownMenu.Trigger asChild>
+                <button
+                  type="button"
+                  title="Choose chat engine"
+                  className={classNames(
+                    'transition-all flex items-center gap-1 rounded-md px-1.5 py-1 text-xs',
+                    props.selectedLocalAgent
+                      ? 'bg-bolt-elements-item-backgroundAccent text-bolt-elements-item-contentAccent'
+                      : 'bg-bolt-elements-item-backgroundDefault text-bolt-elements-item-contentDefault hover:bg-bolt-elements-item-backgroundActive',
+                  )}
+                >
+                  {SelectedLocalAgentIcon ? (
+                    <SelectedLocalAgentIcon className="text-sm" />
+                  ) : (
+                    <span className="i-ph:cpu text-sm" />
+                  )}
+                  <span>{selectedLocalAgentStatus?.shortLabel ?? 'Apex models'}</span>
+                  {props.selectedLocalAgent && selectedLocalAgentStatus?.authenticated !== false ? (
+                    <span className="h-1.5 w-1.5 rounded-full bg-green-500" title="Connected" />
+                  ) : null}
+                  <div className="i-ph:caret-down text-sm" />
+                </button>
+              </DropdownMenu.Trigger>
+              <DropdownMenu.Portal>
+                <DropdownMenu.Content
+                  className={classNames(
+                    'min-w-[240px] rounded-lg p-1',
+                    'bg-bolt-elements-background-depth-2',
+                    'border border-bolt-elements-borderColor',
+                    'shadow-lg',
+                    'z-50',
+                  )}
+                  sideOffset={5}
+                  align="start"
+                >
+                  <DropdownMenu.Label className="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-bolt-elements-textTertiary">
+                    Chat engine
+                  </DropdownMenu.Label>
+                  <DropdownMenu.Item
+                    className={classNames(
+                      'flex items-center gap-2 rounded-md px-3 py-2 text-sm cursor-pointer',
+                      'text-bolt-elements-textPrimary hover:bg-bolt-elements-item-backgroundActive',
+                      'focus:outline-none',
+                      !props.selectedLocalAgent && 'bg-bolt-elements-item-backgroundAccent',
+                    )}
+                    onSelect={() => props.setSelectedLocalAgent?.(null)}
+                  >
+                    <span className="i-ph:cpu text-base" />
+                    <span className="flex flex-col">
+                      <span>Apex models</span>
+                      <span className="text-xs text-bolt-elements-textSecondary">
+                        Free NVIDIA and your configured APIs
+                      </span>
+                    </span>
+                  </DropdownMenu.Item>
+                  <DropdownMenu.Separator className="my-1 h-px bg-bolt-elements-borderColor" />
+                  {props.localAgents?.length ? (
+                    props.localAgents.map((agent) => {
+                      const AgentIcon = LOCAL_AGENT_ICONS[agent.id];
+                      const connected = agent.available && agent.authenticated !== false;
+                      const isSelected = props.selectedLocalAgent === agent.id;
+
+                      return (
+                        <DropdownMenu.Item
+                          key={agent.id}
+                          disabled={!connected}
+                          className={classNames(
+                            'flex items-center gap-2 rounded-md px-3 py-2 text-sm',
+                            'text-bolt-elements-textPrimary hover:bg-bolt-elements-item-backgroundActive',
+                            'focus:outline-none data-[disabled]:opacity-50 data-[disabled]:cursor-not-allowed',
+                            isSelected && 'bg-bolt-elements-item-backgroundAccent',
+                          )}
+                          onSelect={() => {
+                            props.setSelectedLocalAgent?.(agent.id);
+                            props.setChatMode?.('build');
+                            props.setAgentMode?.(true);
+                          }}
+                        >
+                          <AgentIcon className="text-base text-purple-500" />
+                          <span className="flex flex-col">
+                            <span>{agent.shortLabel}</span>
+                            <span className="text-xs text-bolt-elements-textSecondary">
+                              {!agent.available
+                                ? agent.detail
+                                : connected
+                                  ? 'Connected — uses your sign-in, no API key'
+                                  : 'Connect in Apex API Keys'}
+                            </span>
+                          </span>
+                        </DropdownMenu.Item>
+                      );
+                    })
+                  ) : (
+                    <DropdownMenu.Item disabled className="px-3 py-2 text-xs text-bolt-elements-textSecondary">
+                      Checking local agents...
+                    </DropdownMenu.Item>
+                  )}
+                </DropdownMenu.Content>
+              </DropdownMenu.Portal>
+            </DropdownMenu.Root>
             {/* Hidden components for programmatic access from menu */}
             <div className="hidden">
               <ColorSchemeDialog designScheme={props.designScheme} setDesignScheme={props.setDesignScheme} />

@@ -15,6 +15,7 @@ import { removeSecureCookie, setSecureCookie } from '~/lib/api/secure-cookies';
 import { playAgentDoneSound, playAgentAttentionSound } from '~/lib/audio/notificationSounds';
 import { DEFAULT_AGENT_EFFORT, normalizeAgentEffort } from '~/lib/common/agentEffort';
 import { isServerAgentTool } from '~/lib/common/agentLoop';
+import type { LocalAgentId, LocalAgentRunResult, LocalAgentStatus } from '~/lib/common/apexLocalAgents';
 import {
   APEX_QUESTION_TOOL,
   buildApexQuestionAnswerPrompt,
@@ -288,6 +289,11 @@ export const ChatImpl = memo(
       normalizeAgentEffort(Cookies.get('agentEffort') ?? DEFAULT_AGENT_EFFORT),
     );
 
+    const [localAgents, setLocalAgents] = useState<LocalAgentStatus[]>([]);
+    const [selectedLocalAgent, setSelectedLocalAgent] = useState<LocalAgentId | null>(null);
+    const [pendingLocalAgentPrompt, setPendingLocalAgentPrompt] = useState<string | null>(null);
+    const [localAgentBusy, setLocalAgentBusy] = useState(false);
+
     const [selectedElement, setSelectedElement] = useState<ElementInfo | null>(null);
     const mcpSettings = useMCPStore((state) => state.settings);
 
@@ -301,6 +307,36 @@ export const ChatImpl = memo(
     useEffect(() => {
       void initializePlugins();
     }, [initializePlugins]);
+
+    useEffect(() => {
+      let cancelled = false;
+
+      const loadLocalAgents = async () => {
+        try {
+          const response = await fetch('/apex-api/agents', { cache: 'no-store' });
+
+          if (!response.ok) {
+            return;
+          }
+
+          const payload = (await response.json()) as { agents?: LocalAgentStatus[] };
+
+          if (!cancelled) {
+            setLocalAgents(payload.agents ?? []);
+          }
+        } catch {
+          // Optional helpers stay hidden when the local agent bridge is unavailable.
+        }
+      };
+
+      void loadLocalAgents();
+      window.addEventListener('focus', loadLocalAgents);
+
+      return () => {
+        cancelled = true;
+        window.removeEventListener('focus', loadLocalAgents);
+      };
+    }, []);
 
     /*
      * v5 removed the managed input state: `input`, `setInput` and
@@ -1425,6 +1461,90 @@ export const ChatImpl = memo(
       return parts;
     };
 
+    const runApprovedLocalAgent = async () => {
+      const prompt = pendingLocalAgentPrompt?.trim();
+      const agent = selectedLocalAgent;
+
+      if (!agent || !prompt || localAgentBusy) {
+        return;
+      }
+
+      const status = localAgents.find((item) => item.id === agent);
+
+      if (!status?.available || status.authenticated === false) {
+        toast.error(status?.detail ?? 'Connect this agent before running it.');
+        return;
+      }
+
+      setLocalAgentBusy(true);
+      setPendingLocalAgentPrompt(null);
+      setInput('');
+      removeSecureCookie(PROMPT_COOKIE_KEY);
+      runAnimation();
+
+      const stamp = Date.now();
+      const assistantId = `local-agent-${stamp}`;
+      const label = status.shortLabel;
+
+      setMessages((current) => [
+        ...current,
+        createMessage({
+          id: `local-agent-user-${stamp}`,
+          role: 'user',
+          text: `[${label} · your sign-in]\n\n${prompt}`,
+        }) as UIMessage,
+        createMessage({ id: assistantId, role: 'assistant', text: `Running ${label}...` }) as UIMessage,
+      ]);
+
+      try {
+        const response = await fetch('/apex-api/agents/run', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ agent, prompt, confirmed: true }),
+        });
+
+        const payload = (await response.json()) as LocalAgentRunResult & { error?: string };
+
+        if (!response.ok || !payload.ok) {
+          throw new Error(payload.error ?? 'The local agent could not run this task.');
+        }
+
+        const output = payload.output.trim() || 'The agent finished without output.';
+
+        setMessages((current) =>
+          current.map((message) =>
+            message.id === assistantId
+              ? (createMessage({
+                  id: assistantId,
+                  role: 'assistant',
+                  text: `[${label} output]\n\n${output}`,
+                }) as UIMessage)
+              : message,
+          ),
+        );
+
+        toast.success(`${label} finished`);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+
+        setMessages((current) =>
+          current.map((messageItem) =>
+            messageItem.id === assistantId
+              ? (createMessage({
+                  id: assistantId,
+                  role: 'assistant',
+                  text: `[${label} could not finish]\n\n${message}`,
+                }) as UIMessage)
+              : messageItem,
+          ),
+        );
+
+        toast.error(message);
+      } finally {
+        setLocalAgentBusy(false);
+      }
+    };
+
     useEffect(() => {
       const handleSpiderHandoff = (event: Event) => {
         const detail = (event as CustomEvent<ApexSpiderSendDetail>).detail;
@@ -1627,6 +1747,26 @@ export const ChatImpl = memo(
       queuedShellWatchRef.current = null;
 
       const messageContent = messageInput || input;
+
+      if (selectedLocalAgent) {
+        const localPrompt = messageContent?.trim() ?? '';
+
+        if (!localPrompt || localAgentBusy) {
+          return;
+        }
+
+        const status = localAgents.find((item) => item.id === selectedLocalAgent);
+
+        if (!status?.available || status.authenticated === false) {
+          toast.error(status?.detail ?? 'Connect this agent before using it on the main page.');
+          return;
+        }
+
+        setPendingLocalAgentPrompt(localPrompt);
+        setInput('');
+
+        return;
+      }
 
       if (!messageContent?.trim() && uploadedFiles.length === 0 && terminalContexts.length === 0) {
         return;
@@ -1936,6 +2076,13 @@ export const ChatImpl = memo(
         agentEffort={agentEffort}
         setAgentEffort={setAgentEffort}
         agentActivities={agentActivities}
+        localAgents={localAgents}
+        selectedLocalAgent={selectedLocalAgent}
+        setSelectedLocalAgent={setSelectedLocalAgent}
+        localAgentBusy={localAgentBusy}
+        pendingLocalAgentPrompt={pendingLocalAgentPrompt}
+        onApproveLocalAgent={() => void runApprovedLocalAgent()}
+        onCancelLocalAgent={() => setPendingLocalAgentPrompt(null)}
         designScheme={designScheme}
         setDesignScheme={setDesignScheme}
         selectedElement={selectedElement}

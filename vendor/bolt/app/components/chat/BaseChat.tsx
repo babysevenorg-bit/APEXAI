@@ -32,6 +32,7 @@ import { removeSecureCookie, setSecureCookie } from '~/lib/api/secure-cookies';
 const LazyWorkbench = lazy(() =>
   import('~/components/workbench/Workbench.client').then((m) => ({ default: m.Workbench })),
 );
+import type { LocalAgentId, LocalAgentStatus } from '~/lib/common/apexLocalAgents';
 import type { ApexQuestionAnswer } from '~/lib/common/apexQuestion';
 import { getStaleModelReplacement } from '~/lib/common/modelSelection';
 import { StickToBottom, useStickToBottomContext } from '~/lib/hooks';
@@ -102,6 +103,13 @@ interface BaseChatProps {
   agentEffort?: number;
   setAgentEffort?: (value: number) => void;
   agentActivities?: AgentActivity[];
+  localAgents?: LocalAgentStatus[];
+  selectedLocalAgent?: LocalAgentId | null;
+  setSelectedLocalAgent?: (agent: LocalAgentId | null) => void;
+  localAgentBusy?: boolean;
+  pendingLocalAgentPrompt?: string | null;
+  onApproveLocalAgent?: () => void;
+  onCancelLocalAgent?: () => void;
   append?: (message: UIMessage) => void;
   designScheme?: DesignScheme;
   setDesignScheme?: (scheme: DesignScheme) => void;
@@ -162,6 +170,13 @@ export const BaseChat = React.forwardRef<HTMLDivElement, BaseChatProps>(
       agentEffort,
       setAgentEffort,
       agentActivities = [],
+      localAgents = [],
+      selectedLocalAgent = null,
+      setSelectedLocalAgent,
+      localAgentBusy = false,
+      pendingLocalAgentPrompt = null,
+      onApproveLocalAgent,
+      onCancelLocalAgent,
       append,
       designScheme,
       setDesignScheme,
@@ -628,6 +643,13 @@ export const BaseChat = React.forwardRef<HTMLDivElement, BaseChatProps>(
                   agentEffort={agentEffort}
                   setAgentEffort={setAgentEffort}
                   agentActivities={agentActivities}
+                  localAgents={localAgents}
+                  selectedLocalAgent={selectedLocalAgent}
+                  setSelectedLocalAgent={setSelectedLocalAgent}
+                  localAgentBusy={localAgentBusy}
+                  pendingLocalAgentPrompt={pendingLocalAgentPrompt}
+                  onApproveLocalAgent={onApproveLocalAgent}
+                  onCancelLocalAgent={onCancelLocalAgent}
                   designScheme={designScheme}
                   setDesignScheme={setDesignScheme}
                   selectedElement={selectedElement}

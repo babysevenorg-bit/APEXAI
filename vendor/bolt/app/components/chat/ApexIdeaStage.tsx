@@ -182,7 +182,8 @@ export function ApexIdeaStage({ ideasOpen, onIdeasOpenChange, onSelectIdea }: Ap
           ))}
         </div>
         <p className={styles.blankHint}>
-          Templates and ideas are right here. Optional coding agents use your own CLI sign-in — no API key needed.
+          Templates and ideas are right here. Connected coding agents appear in the engine menu on the main prompt — no
+          API key needed.
         </p>
       </div>
     </section>

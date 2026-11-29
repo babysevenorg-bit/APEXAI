@@ -892,8 +892,8 @@ const ApexConnectionDialog: React.FC<ApexConnectionDialogProps> = ({ open, onClo
           </div>
           <p className="mt-1 text-xs text-bolt-elements-textSecondary">
             Apex works on its own with free NVIDIA models. These optional helpers use your existing Codex, Claude Code,
-            or Gemini CLI sign-in — no external API key to add here. Each task runs once in an Apex-managed workspace
-            only after you approve it, and Apex never passes its provider keys to these CLIs.
+            or Gemini CLI sign-in — no external API key to add here. Once connected, choose them from the engine menu on
+            the main prompt. Each run needs your approval, and Apex never passes its provider keys to these CLIs.
           </p>
 
           <div className="mt-3 flex flex-wrap gap-2">
