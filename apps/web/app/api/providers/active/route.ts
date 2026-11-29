@@ -1,15 +1,17 @@
 import { NextResponse, type NextRequest } from "next/server";
 import {
-  createProviderClient,
+  fetchProviderModels,
   isProviderId,
   PROVIDER_DEFINITIONS,
   type ProviderId
 } from "@apex/models";
 import {
   activeProviderView,
-  resolveProviderCredential,
   activeProviderStore,
-  redactSecret
+  providerAdapterCredential,
+  providerSecrets,
+  redactSecret,
+  resolveProviderCredential
 } from "../../../../lib/provider-config";
 
 export const runtime = "nodejs";
@@ -22,7 +24,7 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
-  let body: { provider?: unknown; model?: unknown; tested?: unknown; credentialSource?: unknown };
+  let body: { provider?: unknown; model?: unknown; tested?: unknown };
   try {
     body = (await request.json()) as typeof body;
   } catch {
@@ -30,7 +32,7 @@ export async function POST(request: NextRequest) {
   }
 
   if (!isProviderId(body.provider)) {
-    return NextResponse.json({ error: "Choose NVIDIA or OpenRouter." }, { status: 400 });
+    return NextResponse.json({ error: "Choose a supported provider." }, { status: 400 });
   }
   const provider: ProviderId = body.provider;
   const model = typeof body.model === "string" ? body.model.trim() : "";
@@ -44,12 +46,7 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const client = createProviderClient(provider, {
-      apiKey: credential.apiKey,
-      baseUrl: credential.baseUrl,
-      timeoutMs: 20_000
-    });
-    const models = await client.listModels();
+    const models = await fetchProviderModels(providerAdapterCredential(provider, credential), 20_000);
     if (!models.some((candidate) => candidate.id === model)) {
       return NextResponse.json(
         {
@@ -61,18 +58,16 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return NextResponse.json(
-      { error: redactSecret(message, [credential.apiKey]) },
+      { error: redactSecret(message, providerSecrets(credential)) },
       { status: 502 }
     );
   }
-
-  const credentialSource = body.credentialSource === "apex" ? "apex" : undefined;
 
   const active = activeProviderStore.set({
     provider,
     model,
     tested: body.tested === true,
-    ...(credentialSource ? { credentialSource } : {}),
+    credentialSource: credential.source,
     updatedAt: new Date().toISOString()
   });
   return NextResponse.json({ active });

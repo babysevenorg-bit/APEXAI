@@ -41,28 +41,53 @@ import {
   type GitRepoRef,
 } from '../../../app/lib/common/gitProviders';
 import {
+  APEX_SECRET_ENV_KEYS,
+  LOCAL_AGENT_DEFINITIONS,
+  LOCAL_AGENT_IDS,
+  isLocalAgentId,
+  type LocalAgentId,
+  type LocalAgentRunResult,
+  type LocalAgentStatus,
+} from '../../../app/lib/common/apexLocalAgents';
+import {
+  apexCorsHeaders,
   DEFAULT_APEX_MODEL,
   DEFAULT_NVIDIA_BASE_URL,
   KNOWN_NVIDIA_CHAT_MODELS,
   PROVIDER_DEFINITIONS,
   PROVIDER_IDS,
   inferProfile,
+  isAllowedApexOrigin,
   isProviderId,
   maskApiKey,
   rankAutoCandidates,
   redactSecret,
+  withApexCors,
   resolveChatCompletionModel,
+  validateAgentRunInput,
+  validateProviderCredentialInput,
   type ModelProfileView,
   type ProviderId,
   type RawModel,
 } from './apex-local-contract';
+import {
+  PROVIDER_CORS_HEADERS as CORS_HEADERS,
+  chatWithProvider,
+  fetchProviderModels,
+  providerProbeText,
+} from './apexProviderAdapters';
 import { store } from './store';
 
 type CredentialSource = 'user' | 'apex';
 
 interface StoredCredential {
+  /** API key for most providers; the AWS secret access key for Bedrock. */
   apiKey: string;
   baseUrl: string;
+  credentialKind?: 'apiKey' | 'aws';
+  region?: string;
+  accessKeyId?: string;
+  sessionToken?: string;
   roleModelIds?: Record<string, string>;
   createdAt: string;
   updatedAt: string;
@@ -72,6 +97,10 @@ interface ResolvedCredential {
   provider: ProviderId;
   apiKey: string;
   baseUrl: string;
+  credentialKind: 'apiKey' | 'aws';
+  region?: string;
+  accessKeyId?: string;
+  sessionToken?: string;
   source: CredentialSource;
   maskedApiKey: string;
   updatedAt?: string;
@@ -94,6 +123,10 @@ type ActiveRuntime =
       model: string;
       apiKey: string;
       baseUrl: string;
+      credentialKind: 'apiKey' | 'aws';
+      region?: string;
+      accessKeyId?: string;
+      sessionToken?: string;
       label: string;
       source: CredentialSource;
     };
@@ -112,12 +145,8 @@ const APP_SECRET_FIELD = 'apexLocalAppSecretEncrypted';
 const APP_SECRET_FALLBACK_FIELD = 'apexLocalAppSecret';
 const PROBE_MESSAGE = 'Reply with exactly OK.';
 const MAX_AUTO_CANDIDATES = 6;
-
-const CORS_HEADERS: Record<string, string> = {
-  'access-control-allow-origin': '*',
-  'access-control-allow-methods': 'GET, POST, DELETE, OPTIONS',
-  'access-control-allow-headers': 'Content-Type, Authorization',
-};
+const LOCAL_AGENT_TIMEOUT_MS = 180_000;
+const LOCAL_AGENT_OUTPUT_LIMIT = 24_000;
 
 let cachedAppSecret: string | null = null;
 
@@ -249,7 +278,13 @@ function decryptRecord(record: EncryptedRecord): StoredCredential | null {
 
     const parsed = JSON.parse(decoded) as StoredCredential;
 
-    return parsed && typeof parsed.apiKey === 'string' ? parsed : null;
+    return parsed &&
+      typeof parsed.apiKey === 'string' &&
+      typeof parsed.baseUrl === 'string' &&
+      (parsed.credentialKind !== 'aws' ||
+        (typeof parsed.accessKeyId === 'string' && typeof parsed.region === 'string'))
+      ? parsed
+      : null;
   } catch {
     return null;
   }
@@ -264,13 +299,17 @@ function storedCredential(provider: ProviderId): StoredCredential | null {
   return encrypted ? decryptRecord(encrypted) : null;
 }
 
-function saveCredential(provider: ProviderId, apiKey: string, baseUrl: string): StoredCredential {
+function saveCredential(
+  provider: ProviderId,
+  value: Pick<StoredCredential, 'apiKey' | 'baseUrl'> &
+    Partial<Pick<StoredCredential, 'credentialKind' | 'region' | 'accessKeyId' | 'sessionToken'>>,
+): StoredCredential {
   const now = new Date().toISOString();
   const previous = storedCredential(provider);
 
   const record: StoredCredential = {
-    apiKey,
-    baseUrl,
+    ...value,
+    credentialKind: value.credentialKind ?? 'apiKey',
     ...(previous?.roleModelIds ? { roleModelIds: previous.roleModelIds } : {}),
     createdAt: previous?.createdAt ?? now,
     updatedAt: now,
@@ -314,6 +353,7 @@ function sharedCredential(): ResolvedCredential | null {
     provider: 'nvidia',
     apiKey,
     baseUrl: nvidiaBaseUrl(),
+    credentialKind: 'apiKey',
     source: 'apex',
     maskedApiKey: maskApiKey(apiKey),
   };
@@ -323,12 +363,21 @@ function resolveCredential(provider: ProviderId): ResolvedCredential | null {
   const stored = storedCredential(provider);
 
   if (stored) {
+    const credentialKind = stored.credentialKind ?? 'apiKey';
+
     return {
       provider,
       apiKey: stored.apiKey,
       baseUrl: stored.baseUrl || PROVIDER_DEFINITIONS[provider].defaultBaseUrl,
+      credentialKind,
+      region: stored.region,
+      accessKeyId: stored.accessKeyId,
+      sessionToken: stored.sessionToken,
       source: 'user',
-      maskedApiKey: maskApiKey(stored.apiKey),
+      maskedApiKey:
+        credentialKind === 'aws' && stored.accessKeyId
+          ? maskApiKey(stored.accessKeyId)
+          : maskApiKey(stored.apiKey),
       updatedAt: stored.updatedAt,
     };
   }
@@ -399,6 +448,10 @@ function resolveActiveRuntime(): ActiveRuntime {
     model: active.model,
     apiKey: credential.apiKey,
     baseUrl: credential.baseUrl,
+    credentialKind: credential.credentialKind,
+    region: credential.region,
+    accessKeyId: credential.accessKeyId,
+    sessionToken: credential.sessionToken,
     label: PROVIDER_DEFINITIONS[active.provider].shortLabel,
     source: credential.source,
   };
@@ -420,9 +473,12 @@ function providerPayload() {
         userConfigured: Boolean(stored),
         sharedKeyAvailable: id === 'nvidia' && Boolean(sharedCredential()),
         maskedApiKey: credential?.maskedApiKey,
-        baseUrl: credential?.baseUrl ?? definition.defaultBaseUrl,
-        updatedAt: stored?.updatedAt,
+        baseUrl: credential?.baseUrl ?? (definition.baseUrlRequired ? '' : definition.defaultBaseUrl),
+        credentialKind: definition.credentialKind,
+        keyPlaceholder: definition.keyPlaceholder,
+        baseUrlRequired: definition.baseUrlRequired === true,
         docsUrl: definition.docsUrl,
+        updatedAt: stored?.updatedAt,
       };
     }),
     active: activeConfig(),
@@ -996,64 +1052,12 @@ async function startExpoDevice(files: Record<string, unknown>): Promise<ExpoDevi
   return expoDevicePublicStatus(session);
 }
 
-function authHeaders(credential: ResolvedCredential): Record<string, string> {
-  const headers: Record<string, string> = {
-    Authorization: `Bearer ${credential.apiKey}`,
-  };
-
-  if (credential.provider === 'openrouter') {
-    headers['HTTP-Referer'] = 'https://apex.spyrocompanies.com';
-    headers['X-Title'] = 'Apex by Spyro Companies';
-  }
-
-  return headers;
-}
-
 async function fetchRawModels(credential: ResolvedCredential): Promise<RawModel[]> {
-  const baseUrl = credential.baseUrl.replace(/\/+$/, '');
-
-  const response = await fetch(`${baseUrl}/models`, {
-    headers: authHeaders(credential),
-    signal: AbortSignal.timeout(30_000),
-    cache: 'no-store',
-  });
-
-  if (!response.ok) {
-    throw new Error(`HTTP ${response.status} ${response.statusText}`.trim());
-  }
-
-  const payload = (await response.json()) as { data?: RawModel[] };
-
-  return Array.isArray(payload.data) ? payload.data : [];
+  return fetchProviderModels(credential, 30_000);
 }
 
 async function chatOnce(credential: ResolvedCredential, model: string, timeoutMs = 45_000): Promise<string> {
-  const baseUrl = credential.baseUrl.replace(/\/+$/, '');
-
-  const response = await fetch(`${baseUrl}/chat/completions`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', ...authHeaders(credential) },
-    body: JSON.stringify({
-      model,
-      messages: [{ role: 'user', content: PROBE_MESSAGE }],
-      temperature: 0,
-      max_tokens: 16,
-      stream: false,
-    }),
-    signal: AbortSignal.timeout(timeoutMs),
-    cache: 'no-store',
-  });
-
-  if (!response.ok) {
-    const detail = await response.text().catch(() => '');
-    throw new Error(`HTTP ${response.status}: ${redactSecret(detail, [credential.apiKey])}`);
-  }
-
-  const payload = (await response.json()) as {
-    choices?: Array<{ message?: { content?: string | null } }>;
-  };
-
-  return payload.choices?.[0]?.message?.content?.trim() ?? '';
+  return providerProbeText(credential, model, timeoutMs);
 }
 
 async function probeCredential(
@@ -1116,12 +1120,19 @@ function runtimeCredential(runtime: ActiveRuntime): ResolvedCredential | null {
     provider: runtime.provider,
     apiKey: runtime.apiKey,
     baseUrl: runtime.baseUrl,
+    credentialKind: runtime.credentialKind,
+    region: runtime.region,
+    accessKeyId: runtime.accessKeyId,
+    sessionToken: runtime.sessionToken,
     source: runtime.source,
-    maskedApiKey: maskApiKey(runtime.apiKey),
+    maskedApiKey:
+      runtime.credentialKind === 'aws' && runtime.accessKeyId
+        ? maskApiKey(runtime.accessKeyId)
+        : maskApiKey(runtime.apiKey),
   };
 }
 
-async function proxyChatCompletion(request: Request, body: Record<string, unknown>): Promise<Response> {
+async function proxyChatCompletion(_request: Request, body: Record<string, unknown>): Promise<Response> {
   const active = resolveActiveRuntime();
 
   if (active.status === 'invalid') {
@@ -1170,60 +1181,19 @@ async function proxyChatCompletion(request: Request, body: Record<string, unknow
     });
   }
 
-  const payload = JSON.stringify({ ...body, stream: body.stream === true });
-  const baseUrl = credential.baseUrl.replace(/\/+$/, '');
+  try {
+    return await chatWithProvider(credential, body, 180_000);
+  } catch (error) {
+    const secrets = [credential.apiKey, credential.accessKeyId, credential.sessionToken];
 
-  for (let attempt = 1; attempt <= 3; attempt += 1) {
-    try {
-      const upstream = await fetch(`${baseUrl}/chat/completions`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', ...authHeaders(credential) },
-        body: payload,
-        signal: AbortSignal.timeout(180_000),
-        cache: 'no-store',
-      });
-
-      if (!upstream.ok) {
-        const detail = await upstream.text().catch(() => '');
-        const redacted = redactSecret(detail, [credential.apiKey]);
-
-        if ([502, 503, 504].includes(upstream.status) && attempt < 3) {
-          await new Promise((resolve) => setTimeout(resolve, attempt * 600));
-          continue;
-        }
-
-        return jsonResponse(
-          {
-            error: `${PROVIDER_DEFINITIONS[credential.provider].shortLabel} request failed (${upstream.status}).`,
-            detail: redacted,
-          },
-          upstream.status,
-          CORS_HEADERS,
-        );
-      }
-
-      return new Response(upstream.body, {
-        status: 200,
-        headers: {
-          ...CORS_HEADERS,
-          'content-type': upstream.headers.get('content-type') ?? 'application/json',
-          'cache-control': 'no-cache, no-transform',
-          'x-apex-model': String(body.model ?? ''),
-        },
-      });
-    } catch (error) {
-      const redacted = redactSecret(error instanceof Error ? error.message : String(error), [credential.apiKey]);
-
-      if (attempt < 3) {
-        await new Promise((resolve) => setTimeout(resolve, attempt * 600));
-        continue;
-      }
-
-      return jsonResponse({ error: redacted }, 502, CORS_HEADERS);
-    }
+    return jsonResponse(
+      {
+        error: redactSecret(error instanceof Error ? error.message : String(error), secrets),
+      },
+      502,
+      CORS_HEADERS,
+    );
   }
-
-  return jsonResponse({ error: 'Apex chat request failed after 3 attempts.' }, 502, CORS_HEADERS);
 }
 
 const NEON_SQL_ENDPOINT = 'https://console.neon.tech/api/v2/projects';
@@ -1755,35 +1725,27 @@ async function handleProvidersRoute(request: Request, pathname: string, url: URL
 
   if (pathname === '/providers' && method === 'POST') {
     const body = await readJson(request);
+    const validation = validateProviderCredentialInput(body);
 
-    if (!isProviderId(body.provider)) {
-      return jsonResponse({ error: 'Choose NVIDIA or OpenRouter.' }, 400);
+    if (!validation.ok) {
+      return jsonResponse({ error: validation.error }, 400);
     }
 
-    const provider = body.provider;
-    const apiKey = typeof body.apiKey === 'string' ? body.apiKey.trim() : '';
-
-    if (!apiKey) {
-      return jsonResponse({ error: `${PROVIDER_DEFINITIONS[provider].shortLabel} API key is required.` }, 400);
-    }
-
-    const rawBaseUrl =
-      typeof body.baseUrl === 'string' && body.baseUrl.trim()
-        ? body.baseUrl.trim()
-        : PROVIDER_DEFINITIONS[provider].defaultBaseUrl;
-
-    const baseUrl = rawBaseUrl.replace(/\/+$/, '');
-
-    if (!/^https?:\/\//i.test(baseUrl)) {
-      return jsonResponse({ error: 'Base URL must start with http:// or https://.' }, 400);
-    }
-
+    const { provider, secrets, maskedApiKey, ...credentialFields } = validation.value;
+    const definition = PROVIDER_DEFINITIONS[provider];
+    const storedValue = {
+      apiKey: credentialFields.apiKey,
+      baseUrl: credentialFields.baseUrl,
+      credentialKind: credentialFields.credentialKind,
+      ...(credentialFields.region ? { region: credentialFields.region } : {}),
+      ...(credentialFields.accessKeyId ? { accessKeyId: credentialFields.accessKeyId } : {}),
+      ...(credentialFields.sessionToken ? { sessionToken: credentialFields.sessionToken } : {}),
+    };
     const candidate: ResolvedCredential = {
       provider,
-      apiKey,
-      baseUrl,
+      ...credentialFields,
       source: 'user',
-      maskedApiKey: maskApiKey(apiKey),
+      maskedApiKey,
     };
 
     try {
@@ -1791,18 +1753,18 @@ async function handleProvidersRoute(request: Request, pathname: string, url: URL
 
       if (!models.length) {
         return jsonResponse(
-          { error: `${PROVIDER_DEFINITIONS[provider].shortLabel} returned no models. Check the key and endpoint.` },
+          { error: `${definition.shortLabel} returned no models. Check the key and endpoint.` },
           401,
         );
       }
 
-      saveCredential(provider, apiKey, baseUrl);
+      saveCredential(provider, storedValue);
 
       return jsonResponse({ ...providerPayload(), modelCount: models.length });
     } catch (error) {
       return jsonResponse(
         {
-          error: `Could not verify that key: ${redactSecret(error instanceof Error ? error.message : String(error), [apiKey])}`,
+          error: `Could not verify that key: ${redactSecret(error instanceof Error ? error.message : String(error), secrets)}`,
         },
         401,
       );
@@ -1813,7 +1775,7 @@ async function handleProvidersRoute(request: Request, pathname: string, url: URL
     const body = await readJson(request);
 
     if (!isProviderId(body.provider)) {
-      return jsonResponse({ error: 'Choose NVIDIA or OpenRouter to remove.' }, 400);
+      return jsonResponse({ error: 'Choose a supported Apex provider to remove.' }, 400);
     }
 
     removeCredential(body.provider);
@@ -1831,13 +1793,13 @@ async function handleProvidersRoute(request: Request, pathname: string, url: URL
     const providerParam = url.searchParams.get('provider');
 
     if (!isProviderId(providerParam)) {
-      return jsonResponse({ error: 'Use provider=nvidia or provider=openrouter.' }, 400);
+      return jsonResponse({ error: 'Choose a supported Apex provider.' }, 400);
     }
 
     const credential = resolveCredential(providerParam);
 
     if (!credential) {
-      return jsonResponse({ error: `Add a ${providerParam === 'nvidia' ? 'NVIDIA' : 'OpenRouter'} key first.` }, 401);
+      return jsonResponse({ error: `Add ${PROVIDER_DEFINITIONS[providerParam].shortLabel} credentials first.` }, 401);
     }
 
     try {
@@ -1864,7 +1826,7 @@ async function handleProvidersRoute(request: Request, pathname: string, url: URL
     const body = await readJson(request);
 
     if (!isProviderId(body.provider)) {
-      return jsonResponse({ error: 'Choose NVIDIA or OpenRouter.' }, 400);
+      return jsonResponse({ error: 'Choose a supported Apex provider.' }, 400);
     }
 
     const model = typeof body.model === 'string' ? body.model.trim() : '';
@@ -1907,7 +1869,7 @@ async function handleProvidersRoute(request: Request, pathname: string, url: URL
     const body = await readJson(request);
 
     if (!isProviderId(body.provider)) {
-      return jsonResponse({ error: 'Choose NVIDIA or OpenRouter.' }, 400);
+      return jsonResponse({ error: 'Choose a supported Apex provider.' }, 400);
     }
 
     const credential = resolveCredential(body.provider);
@@ -1962,7 +1924,7 @@ async function handleProvidersRoute(request: Request, pathname: string, url: URL
     const body = await readJson(request);
 
     if (!isProviderId(body.provider)) {
-      return jsonResponse({ error: 'Choose NVIDIA or OpenRouter.' }, 400);
+      return jsonResponse({ error: 'Choose a supported Apex provider.' }, 400);
     }
 
     const model = typeof body.model === 'string' ? body.model.trim() : '';
@@ -1999,7 +1961,7 @@ async function handleProvidersRoute(request: Request, pathname: string, url: URL
       provider: body.provider,
       model,
       tested: body.tested === true,
-      credentialSource: body.credentialSource === 'apex' && body.provider === 'nvidia' ? 'apex' : undefined,
+      credentialSource: credential.source,
     });
 
     return jsonResponse({ active });
@@ -2110,6 +2072,192 @@ async function handleNvidiaRoute(request: Request, pathname: string, method: str
   return jsonResponse({ error: 'Unknown Apex adapter route.' }, 404, CORS_HEADERS);
 }
 
+function agentWorkspace(agent: LocalAgentId): string {
+  // Keep agent CWDs outside the Apex data directory that holds encrypted vaults.
+  const root = path.join(tmpdir(), 'apex-by-spyro-companies', 'agent-workspaces', agent);
+  mkdirSync(root, { recursive: true });
+  return root;
+}
+
+function agentEnvironment(): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env };
+
+  for (const key of APEX_SECRET_ENV_KEYS) {
+    delete env[key];
+  }
+
+  return env;
+}
+
+function internalSecretValues(): string[] {
+  return [...APEX_SECRET_ENV_KEYS]
+    .map((key) => process.env[key])
+    .filter((value): value is string => typeof value === 'string' && value.length >= 6);
+}
+
+function stripAnsi(value: string): string {
+  return value.replace(/\x1B\[[0-9;]*[A-Za-z]/g, '').slice(0, LOCAL_AGENT_OUTPUT_LIMIT);
+}
+
+function runAgentVersion(agent: LocalAgentId): Promise<{ available: boolean; version?: string; detail: string }> {
+  const definition = LOCAL_AGENT_DEFINITIONS[agent];
+
+  return new Promise((resolve) => {
+    let stdout = '';
+    let stderr = '';
+    let settled = false;
+    let timer: NodeJS.Timeout | undefined;
+    const child = spawn(definition.command, ['--version'], {
+      cwd: agentWorkspace(agent),
+      env: agentEnvironment(),
+      shell: false,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+
+    const finish = (result: { available: boolean; version?: string; detail: string }) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      resolve(result);
+    };
+
+    child.stdout?.on('data', (chunk: Buffer) => {
+      stdout += chunk.toString();
+    });
+    child.stderr?.on('data', (chunk: Buffer) => {
+      stderr += chunk.toString();
+    });
+    child.on('error', () => finish({ available: false, detail: `${definition.command} is not installed or not on PATH.` }));
+    child.on('close', (code) => {
+      const version = stripAnsi(`${stdout || stderr}`).trim().split('\n')[0]?.trim();
+      finish(
+        code === 0 && version
+          ? { available: true, version: version.slice(0, 120), detail: 'Detected and ready.' }
+          : { available: false, detail: 'The CLI is present but did not respond to --version.' },
+      );
+    });
+    timer = setTimeout(() => {
+      child.kill();
+      finish({ available: false, detail: 'The CLI did not respond in time.' });
+    }, 8000);
+  });
+}
+
+async function localAgentStatuses(): Promise<LocalAgentStatus[]> {
+  return Promise.all(
+    LOCAL_AGENT_IDS.map(async (id) => {
+      const definition = LOCAL_AGENT_DEFINITIONS[id];
+      const status = await runAgentVersion(id);
+
+      return {
+        id,
+        label: definition.label,
+        shortLabel: definition.shortLabel,
+        available: status.available,
+        version: status.version,
+        detail: status.detail,
+        authLabel: definition.authLabel,
+        docsUrl: definition.docsUrl,
+        description: definition.description,
+      };
+    }),
+  );
+}
+
+async function runLocalAgent(agent: LocalAgentId, prompt: string): Promise<LocalAgentRunResult> {
+  const definition = LOCAL_AGENT_DEFINITIONS[agent];
+  const cwd = agentWorkspace(agent);
+  const task = `Apex approved one-time task:\n${prompt}`;
+  const args =
+    agent === 'codex'
+      ? ['exec', '--sandbox', 'workspace-write', '--skip-git-repo-check', '--ephemeral', '--color', 'never', '-C', cwd, '-']
+      : agent === 'claude-code'
+        ? ['-p', task]
+        : ['-p', task];
+
+  return new Promise((resolve) => {
+    const started = Date.now();
+    let stdout = '';
+    let stderr = '';
+    let settled = false;
+    let timer: NodeJS.Timeout | undefined;
+    const child = spawn(definition.command, args, {
+      cwd,
+      env: agentEnvironment(),
+      shell: false,
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+
+    const finish = (result: Omit<LocalAgentRunResult, 'agent' | 'durationMs'>) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      resolve({
+        ...result,
+        agent,
+        output: redactSecret(stripAnsi(result.output), internalSecretValues()),
+        error: result.error ? redactSecret(stripAnsi(result.error), internalSecretValues()) : undefined,
+        durationMs: Date.now() - started,
+      });
+    };
+
+    child.stdout?.on('data', (chunk: Buffer) => {
+      stdout += chunk.toString().slice(0, LOCAL_AGENT_OUTPUT_LIMIT * 2);
+    });
+    child.stderr?.on('data', (chunk: Buffer) => {
+      stderr += chunk.toString().slice(0, LOCAL_AGENT_OUTPUT_LIMIT * 2);
+    });
+    child.on('error', () => finish({ ok: false, output: '', error: `${definition.command} could not be started.` }));
+    child.on('close', (code) => {
+      finish({
+        ok: code === 0,
+        output: stdout,
+        error: code === 0 ? undefined : stderr || `${definition.command} exited with code ${code ?? 'unknown'}.`,
+      });
+    });
+    timer = setTimeout(() => {
+      child.kill();
+      finish({ ok: false, output: stdout, error: `${definition.command} timed out after ${LOCAL_AGENT_TIMEOUT_MS / 1000} seconds.` });
+    }, LOCAL_AGENT_TIMEOUT_MS);
+
+    timer.unref?.();
+
+    if (agent === 'codex') {
+      child.stdin?.end(task);
+    }
+  });
+}
+
+async function handleAgentRoute(request: Request, pathname: string, method: string): Promise<Response> {
+  if (pathname === '/agents' && method === 'GET') {
+    return jsonResponse({ agents: await localAgentStatuses() }, 200, CORS_HEADERS);
+  }
+
+  if (pathname === '/agents/run' && method === 'POST') {
+    const body = await readBoundedJson(request, 32_768);
+    const validation = validateAgentRunInput(body);
+
+    if (!validation.ok) {
+      return jsonResponse({ error: validation.error }, validation.status, CORS_HEADERS);
+    }
+
+    const { agent, prompt } = validation;
+    const status = (await localAgentStatuses()).find((item) => item.id === agent);
+
+    if (!status?.available) {
+      return jsonResponse(
+        { error: status?.detail ?? `${LOCAL_AGENT_DEFINITIONS[agent].command} is not available.` },
+        400,
+        CORS_HEADERS,
+      );
+    }
+
+    return jsonResponse(await runLocalAgent(agent, prompt), 200, CORS_HEADERS);
+  }
+
+  return jsonResponse({ error: 'Unknown Apex agent route.' }, 404, CORS_HEADERS);
+}
+
 const LOCAL_DATABASE_VIEWER_PATH = '/_apex/db';
 const LOCAL_DATABASE_PORT = 5544;
 const LOCAL_DATABASE_ROUTES = new Set(['/health', '/tables', '/schema', '/rows', '/query', '/dump']);
@@ -2197,6 +2345,17 @@ export async function handleApexApi(request: Request): Promise<Response | null> 
     return null;
   }
 
+  const origin = request.headers.get('origin');
+
+  if (!isAllowedApexOrigin(origin, process.env.APEX_DESKTOP_ORIGIN)) {
+    return jsonResponse({ error: 'Origin is not allowed.' }, 403, { Vary: 'Origin' });
+  }
+
+  const response = await dispatchApexApi(request, url);
+  return withApexCors(response, origin ?? 'http://localhost:5173');
+}
+
+async function dispatchApexApi(request: Request, url: URL): Promise<Response> {
   const pathname = url.pathname.slice(API_PREFIX.length) || '/';
   const method = request.method.toUpperCase();
 
@@ -2238,6 +2397,10 @@ export async function handleApexApi(request: Request): Promise<Response | null> 
 
     if (pathname === '/providers' || pathname.startsWith('/providers/')) {
       return handleProvidersRoute(request, pathname, url, method);
+    }
+
+    if (pathname === '/agents' || pathname.startsWith('/agents/')) {
+      return handleAgentRoute(request, pathname, method);
     }
 
     if (pathname === '/models') {

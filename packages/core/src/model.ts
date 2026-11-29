@@ -28,8 +28,13 @@ export interface ModelProfile {
 }
 
 export interface ProviderCredentials {
+  /** API key, or the AWS secret access key for credentialKind "aws". */
   apiKey: string;
   baseUrl?: string;
+  credentialKind?: "apiKey" | "aws";
+  region?: string;
+  accessKeyId?: string;
+  sessionToken?: string;
   roleModelIds?: Partial<Record<AgentRole, string>>;
 }
 

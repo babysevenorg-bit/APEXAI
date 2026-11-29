@@ -7,6 +7,7 @@ export {
 } from "./nvidia-client";
 export type { NvidiaClientOptions, OpenRouterClientOptions } from "./nvidia-client";
 export * from "./providers";
+export * from "./apex/apexBridge";
 export * from "./model-catalog";
 export * from "./router";
 export * from "./adaptive-json";

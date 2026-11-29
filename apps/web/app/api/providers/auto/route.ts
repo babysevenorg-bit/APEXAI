@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { isProviderId } from "@apex/models";
 import { autoSelectModel } from "../../../../lib/provider-auto";
 import {
+  providerSecrets,
   redactSecret,
   resolveProviderCredential,
   resolveSharedCredential
@@ -19,7 +20,7 @@ export async function POST(request: NextRequest) {
   }
 
   if (!isProviderId(body.provider)) {
-    return NextResponse.json({ error: "Choose NVIDIA or OpenRouter." }, { status: 400 });
+    return NextResponse.json({ error: "Choose a supported provider." }, { status: 400 });
   }
 
   const credential = resolveProviderCredential(body.provider);
@@ -36,10 +37,15 @@ export async function POST(request: NextRequest) {
     );
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
+    const shared = resolveSharedCredential();
+
     return NextResponse.json(
       {
         ok: false,
-        error: redactSecret(message, [credential.apiKey, resolveSharedCredential()?.apiKey])
+        error: redactSecret(message, [
+          ...providerSecrets(credential),
+          ...(shared ? providerSecrets(shared) : [])
+        ])
       },
       { status: 502 }
     );

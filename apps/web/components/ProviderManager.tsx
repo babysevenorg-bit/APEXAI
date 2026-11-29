@@ -32,6 +32,10 @@ export default function ProviderManager({ providers, active, onChanged }: Provid
   const [selected, setSelected] = useState<ProviderId>(initialProvider);
   const [apiKey, setApiKey] = useState("");
   const [baseUrl, setBaseUrl] = useState(() => providers.find((item) => item.id === initialProvider)?.baseUrl ?? "");
+  const [awsRegion, setAwsRegion] = useState("");
+  const [awsAccessKeyId, setAwsAccessKeyId] = useState("");
+  const [awsSecretAccessKey, setAwsSecretAccessKey] = useState("");
+  const [awsSessionToken, setAwsSessionToken] = useState("");
   const [models, setModels] = useState<ProviderModelView[]>([]);
   const [modelsLoaded, setModelsLoaded] = useState(false);
   const [modelsLoading, setModelsLoading] = useState(false);
@@ -47,6 +51,7 @@ export default function ProviderManager({ providers, active, onChanged }: Provid
     () => providers.find((item) => item.id === selected) ?? null,
     [providers, selected]
   );
+  const isAwsProvider = status?.credentialKind === "aws";
 
   const loadModels = useCallback(
     async (provider: ProviderId, options?: { silent?: boolean }) => {
@@ -119,6 +124,10 @@ export default function ProviderManager({ providers, active, onChanged }: Provid
     const providerStatus = providers.find((item) => item.id === selected);
     setBaseUrl(providerStatus?.baseUrl ?? "");
     setApiKey("");
+    setAwsRegion("");
+    setAwsAccessKeyId("");
+    setAwsSecretAccessKey("");
+    setAwsSessionToken("");
     setModels([]);
     setModelsLoaded(false);
     setTestState(null);
@@ -132,8 +141,17 @@ export default function ProviderManager({ providers, active, onChanged }: Provid
 
   const saveKey = async (keyOverride?: string) => {
     const key = (keyOverride ?? apiKey).trim();
+    const body = isAwsProvider
+      ? {
+          provider: selected,
+          region: awsRegion.trim(),
+          accessKeyId: awsAccessKeyId.trim(),
+          secretAccessKey: awsSecretAccessKey.trim(),
+          sessionToken: awsSessionToken.trim()
+        }
+      : { provider: selected, apiKey: key, baseUrl };
 
-    if (!key) {
+    if (isAwsProvider ? !awsAccessKeyId.trim() || !awsSecretAccessKey.trim() : !key) {
       return;
     }
 
@@ -143,12 +161,13 @@ export default function ProviderManager({ providers, active, onChanged }: Provid
       const response = await fetch("/api/providers", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ provider: selected, apiKey: key, baseUrl })
+        body: JSON.stringify(body)
       });
       if (!response.ok) throw new Error(await readError(response));
       setApiKey("");
+      setAwsSecretAccessKey("");
       await onChanged();
-      setNotice("Key verified and saved on the Apex server. Pulling models...");
+      setNotice("Credentials verified and saved on the Apex server. Pulling models...");
       await loadModels(selected);
       if (autoConnect) {
         await runAutoSetup(selected);
@@ -163,7 +182,15 @@ export default function ProviderManager({ providers, active, onChanged }: Provid
   const handleKeyPaste = (event: ClipboardEvent<HTMLInputElement>) => {
     const pasted = event.clipboardData.getData("text").trim();
 
-    if (!autoConnect || saving || autoRunning || !/^(nvapi-|sk-or-)/i.test(pasted)) {
+    if (
+      !autoConnect ||
+      saving ||
+      autoRunning ||
+      isAwsProvider ||
+      (status?.baseUrlRequired && !baseUrl.trim()) ||
+      pasted.length < 12 ||
+      /\s/.test(pasted)
+    ) {
       return;
     }
 
@@ -186,7 +213,7 @@ export default function ProviderManager({ providers, active, onChanged }: Provid
       setModelsLoaded(false);
       setTestState(null);
       await onChanged();
-      setNotice("Stored key removed. The shared NVIDIA key may still be active.");
+      setNotice("Stored credentials removed. A shared Apex key may still be active.");
     } catch (caught) {
       setNotice(caught instanceof Error ? caught.message : String(caught));
     } finally {
@@ -253,7 +280,7 @@ export default function ProviderManager({ providers, active, onChanged }: Provid
       const response = await fetch("/api/providers/active", { method: "DELETE" });
       if (!response.ok) throw new Error(await readError(response));
       await onChanged();
-      setNotice("Activation cleared. The workbench is back to the shared NVIDIA key.");
+      setNotice("Activation cleared. The workbench is back to the shared Apex key.");
     } catch (caught) {
       setNotice(caught instanceof Error ? caught.message : String(caught));
     }
@@ -276,8 +303,9 @@ export default function ProviderManager({ providers, active, onChanged }: Provid
       </div>
 
       <p className="muted">
-        Paste a key and Apex will pull the catalog and auto-pick the first model that answers. You stay free to test
-        and activate any model in the list. Keys stay encrypted on the Apex server; only masked previews come back here.
+        Add a provider key or AWS credentials and Apex will pull the catalog and auto-pick the first model that answers.
+        You stay free to test and activate any model in the list. Credentials stay encrypted on the Apex server; only
+        masked previews come back here.
       </p>
 
       <div className="active-provider">
@@ -310,7 +338,7 @@ export default function ProviderManager({ providers, active, onChanged }: Provid
       {status ? (
         <>
           <div className="provider-status-row">
-            <span>Active key</span>
+            <span>Active credentials</span>
             <code>{status.maskedApiKey ?? "None"}</code>
             <a href={status.docsUrl} target="_blank" rel="noreferrer">Get a key ↗</a>
           </div>
@@ -321,27 +349,74 @@ export default function ProviderManager({ providers, active, onChanged }: Provid
               void saveKey();
             }}
           >
-            <label htmlFor={`provider-key-${selected}`}>
-              {status.userConfigured ? "Replace API key" : "API key"}
-            </label>
-            <input
-              id={`provider-key-${selected}`}
-              type="password"
-              autoComplete="off"
-              spellCheck={false}
-              placeholder={selected === "nvidia" ? "nvapi-..." : "sk-or-..."}
-              value={apiKey}
-              onChange={(event) => setApiKey(event.target.value)}
-              onPaste={handleKeyPaste}
-            />
+            {isAwsProvider ? (
+              <>
+                <label htmlFor={`provider-region-${selected}`}>AWS region</label>
+                <input
+                  id={`provider-region-${selected}`}
+                  value={awsRegion}
+                  onChange={(event) => setAwsRegion(event.target.value)}
+                  placeholder="us-east-1"
+                />
 
-            <label htmlFor={`provider-url-${selected}`}>Base URL</label>
-            <input
-              id={`provider-url-${selected}`}
-              type="url"
-              value={baseUrl}
-              onChange={(event) => setBaseUrl(event.target.value)}
-            />
+                <label htmlFor={`provider-access-key-${selected}`}>Access key ID</label>
+                <input
+                  id={`provider-access-key-${selected}`}
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={awsAccessKeyId}
+                  onChange={(event) => setAwsAccessKeyId(event.target.value)}
+                  placeholder="AKIA..."
+                />
+
+                <label htmlFor={`provider-secret-key-${selected}`}>Secret access key</label>
+                <input
+                  id={`provider-secret-key-${selected}`}
+                  type="password"
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={awsSecretAccessKey}
+                  onChange={(event) => setAwsSecretAccessKey(event.target.value)}
+                  placeholder="AWS secret access key"
+                />
+
+                <label htmlFor={`provider-session-token-${selected}`}>Session token (optional)</label>
+                <input
+                  id={`provider-session-token-${selected}`}
+                  type="password"
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={awsSessionToken}
+                  onChange={(event) => setAwsSessionToken(event.target.value)}
+                  placeholder="For temporary credentials"
+                />
+              </>
+            ) : (
+              <>
+                <label htmlFor={`provider-key-${selected}`}>
+                  {status.userConfigured ? "Replace API key" : "API key"}
+                </label>
+                <input
+                  id={`provider-key-${selected}`}
+                  type="password"
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder={status.keyPlaceholder}
+                  value={apiKey}
+                  onChange={(event) => setApiKey(event.target.value)}
+                  onPaste={handleKeyPaste}
+                />
+
+                <label htmlFor={`provider-url-${selected}`}>Base URL</label>
+                <input
+                  id={`provider-url-${selected}`}
+                  type="url"
+                  value={baseUrl}
+                  onChange={(event) => setBaseUrl(event.target.value)}
+                  placeholder={status.baseUrlRequired ? "https://.../v1" : undefined}
+                />
+              </>
+            )}
 
             <label className="auto-toggle">
               <input
@@ -354,7 +429,16 @@ export default function ProviderManager({ providers, active, onChanged }: Provid
             </label>
 
             <div className="row">
-              <button className="primary" type="submit" disabled={saving || !apiKey.trim()}>
+              <button
+                className="primary"
+                type="submit"
+                disabled={
+                  saving ||
+                  (isAwsProvider
+                    ? !awsAccessKeyId.trim() || !awsSecretAccessKey.trim()
+                    : !apiKey.trim() || (status.baseUrlRequired && !baseUrl.trim()))
+                }
+              >
                 {saving ? "Verifying..." : "Save & pull models"}
               </button>
               <button

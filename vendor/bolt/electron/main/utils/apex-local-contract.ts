@@ -4,40 +4,23 @@
  * exercised by the unit suite without mocking `electron`.
  */
 
-export type ProviderId = 'nvidia' | 'openrouter';
+import {
+  APEX_PROVIDER_DEFINITIONS,
+  APEX_PROVIDER_IDS,
+  isApexProviderId,
+  type ApexProviderDefinition,
+  type ApexProviderId,
+} from '../../../app/lib/common/apexLocalProviders';
+import { isLocalAgentId, type LocalAgentId } from '../../../app/lib/common/apexLocalAgents';
 
-export interface ProviderDefinition {
-  id: ProviderId;
-  label: string;
-  shortLabel: string;
-  defaultBaseUrl: string;
-  keyPlaceholder: string;
-  docsUrl: string;
-}
+export type ProviderId = ApexProviderId;
+export type ProviderDefinition = ApexProviderDefinition;
 
-export const DEFAULT_NVIDIA_BASE_URL = 'https://integrate.api.nvidia.com/v1';
-export const DEFAULT_OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1';
+export const DEFAULT_NVIDIA_BASE_URL = APEX_PROVIDER_DEFINITIONS.nvidia.defaultBaseUrl;
+export const DEFAULT_OPENROUTER_BASE_URL = APEX_PROVIDER_DEFINITIONS.openrouter.defaultBaseUrl;
 
-export const PROVIDER_IDS: readonly ProviderId[] = ['nvidia', 'openrouter'];
-
-export const PROVIDER_DEFINITIONS: Record<ProviderId, ProviderDefinition> = {
-  nvidia: {
-    id: 'nvidia',
-    label: 'NVIDIA NIM',
-    shortLabel: 'NVIDIA',
-    defaultBaseUrl: DEFAULT_NVIDIA_BASE_URL,
-    keyPlaceholder: 'nvapi-...',
-    docsUrl: 'https://build.nvidia.com/settings/api-keys',
-  },
-  openrouter: {
-    id: 'openrouter',
-    label: 'OpenRouter',
-    shortLabel: 'OpenRouter',
-    defaultBaseUrl: DEFAULT_OPENROUTER_BASE_URL,
-    keyPlaceholder: 'sk-or-...',
-    docsUrl: 'https://openrouter.ai/keys',
-  },
-};
+export const PROVIDER_IDS = APEX_PROVIDER_IDS;
+export const PROVIDER_DEFINITIONS = APEX_PROVIDER_DEFINITIONS;
 
 /**
  * Models verified to answer /v1/chat/completions with the shared Apex NVIDIA key.
@@ -100,7 +83,118 @@ const BLOCKED_PATTERNS = [
 ];
 
 export function isProviderId(value: unknown): value is ProviderId {
-  return typeof value === 'string' && (PROVIDER_IDS as readonly string[]).includes(value);
+  return isApexProviderId(value);
+}
+
+export interface ValidatedProviderCredential {
+  provider: ProviderId;
+  apiKey: string;
+  baseUrl: string;
+  credentialKind: 'apiKey' | 'aws';
+  region?: string;
+  accessKeyId?: string;
+  sessionToken?: string;
+  secrets: string[];
+  maskedApiKey: string;
+}
+
+export type ProviderCredentialValidation =
+  | { ok: true; value: ValidatedProviderCredential }
+  | { ok: false; error: string };
+
+/** Pure server-side validation shared by the local provider route and tests. */
+export function validateProviderCredentialInput(body: Record<string, unknown>): ProviderCredentialValidation {
+  if (!isProviderId(body.provider)) {
+    return { ok: false, error: 'Choose a supported Apex provider.' };
+  }
+
+  const provider = body.provider;
+  const definition = PROVIDER_DEFINITIONS[provider];
+
+  if (definition.credentialKind === 'aws') {
+    const region = typeof body.region === 'string' ? body.region.trim() : '';
+    const accessKeyId = typeof body.accessKeyId === 'string' ? body.accessKeyId.trim() : '';
+    const secretAccessKey = typeof body.secretAccessKey === 'string' ? body.secretAccessKey.trim() : '';
+    const sessionToken = typeof body.sessionToken === 'string' ? body.sessionToken.trim() : '';
+
+    if (
+      !/^[a-z0-9-]{1,40}$/.test(region) ||
+      accessKeyId.length < 8 ||
+      accessKeyId.length > 128 ||
+      secretAccessKey.length < 12 ||
+      secretAccessKey.length > 512 ||
+      sessionToken.length > 4096
+    ) {
+      return { ok: false, error: 'Enter a valid AWS region, access key ID, and secret access key.' };
+    }
+
+    return {
+      ok: true,
+      value: {
+        provider,
+        apiKey: secretAccessKey,
+        baseUrl: '',
+        credentialKind: 'aws',
+        region,
+        accessKeyId,
+        ...(sessionToken ? { sessionToken } : {}),
+        secrets: [region, accessKeyId, secretAccessKey, sessionToken],
+        maskedApiKey: maskApiKey(accessKeyId),
+      },
+    };
+  }
+
+  const apiKey = typeof body.apiKey === 'string' ? body.apiKey.trim() : '';
+
+  if (!apiKey || apiKey.length > 2048) {
+    return { ok: false, error: `${definition.shortLabel} API key is required.` };
+  }
+
+  const suppliedBaseUrl = typeof body.baseUrl === 'string' ? body.baseUrl.trim() : '';
+  const baseUrl = (suppliedBaseUrl || definition.defaultBaseUrl).replace(/\/+$/, '');
+
+  if (!/^https?:\/\//i.test(baseUrl) || baseUrl.length > 2048) {
+    return { ok: false, error: 'Base URL must start with http:// or https://.' };
+  }
+
+  if (definition.baseUrlRequired && !suppliedBaseUrl) {
+    return { ok: false, error: 'A custom provider needs its OpenAI-compatible base URL.' };
+  }
+
+  return {
+    ok: true,
+    value: {
+      provider,
+      apiKey,
+      baseUrl,
+      credentialKind: 'apiKey',
+      secrets: [apiKey],
+      maskedApiKey: maskApiKey(apiKey),
+    },
+  };
+}
+
+export type AgentRunValidation =
+  | { ok: true; agent: LocalAgentId; prompt: string }
+  | { ok: false; status: number; error: string };
+
+/** Pure approval gate for local CLI agents; no renderer-supplied command is accepted. */
+export function validateAgentRunInput(body: Record<string, unknown>): AgentRunValidation {
+  if (!isLocalAgentId(body.agent)) {
+    return { ok: false, status: 400, error: 'Choose Codex, Claude Code, or Gemini CLI.' };
+  }
+
+  const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : '';
+
+  if (!prompt || prompt.length > 12_000) {
+    return { ok: false, status: 400, error: 'Enter a task under 12,000 characters.' };
+  }
+
+  if (body.confirmed !== true) {
+    return { ok: false, status: 403, error: 'Approve this one-time run before starting it.' };
+  }
+
+  return { ok: true, agent: body.agent, prompt };
 }
 
 export function maskApiKey(apiKey: string): string {
@@ -216,6 +310,19 @@ function unique(values: string[]): string[] {
   return [...new Set(values)];
 }
 
+const PREFERRED_MODEL_HINTS: Partial<Record<ProviderId, readonly string[]>> = {
+  amazonbedrock: ['anthropic.claude', 'us.anthropic.claude', 'meta.llama', 'amazon.titan-text'],
+  anthropic: ['claude-sonnet', 'claude-3-5-sonnet', 'claude-opus', 'claude-haiku'],
+  google: ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-1.5-flash'],
+  openai: ['gpt-5', 'gpt-4.1', 'gpt-4o', 'o4-mini'],
+  xai: ['grok-4', 'grok-3', 'grok-2'],
+};
+
+/**
+ * Order candidate models for one-click auto setup. Free OpenRouter models stay
+ * first; every other provider keeps the catalog order except for a few known
+ * chat-capable families so a fresh key does not waste probes on embeddings.
+ */
 export function rankAutoCandidates(provider: ProviderId, rawModels: RawModel[], verifiedOnly: boolean): string[] {
   const usableIds = rawModels
     .map(inferProfile)
@@ -229,6 +336,66 @@ export function rankAutoCandidates(provider: ProviderId, rawModels: RawModel[], 
     return unique([...preferred.filter((id) => pool.includes(id)), ...pool.sort((a, b) => a.localeCompare(b))]);
   }
 
-  const free = usableIds.filter((id) => id === 'openrouter/free' || id.endsWith(':free'));
-  return unique([...free, ...usableIds.sort((a, b) => a.localeCompare(b))]);
+  if (provider === 'openrouter') {
+    const exactFree = usableIds.filter((id) => id === 'openrouter/free');
+    const suffixFree = usableIds
+      .filter((id) => id !== 'openrouter/free' && id.endsWith(':free'))
+      .sort((a, b) => a.localeCompare(b));
+    const paid = usableIds
+      .filter((id) => id !== 'openrouter/free' && !id.endsWith(':free'))
+      .sort((a, b) => a.localeCompare(b));
+
+    return unique([...exactFree, ...suffixFree, ...paid]);
+  }
+
+  const hints = PREFERRED_MODEL_HINTS[provider] ?? [];
+  const preferred = usableIds.filter((id) => {
+    const lower = id.toLowerCase();
+    return hints.some((hint) => lower.includes(hint));
+  });
+
+  return unique([...preferred, ...usableIds.sort((a, b) => a.localeCompare(b))]);
+}
+
+/** Only the packaged renderer, local dev server, and explicit opt-ins may use the local API. */
+export function isAllowedApexOrigin(origin: string | null, configuredOrigins?: string): boolean {
+  if (!origin) return true;
+
+  const allowed = new Set([
+    'http://localhost:5173',
+    'http://127.0.0.1:5173',
+    'http://[::1]:5173',
+    'file://',
+    'null',
+    ...(configuredOrigins ?? '')
+      .split(',')
+      .map((value) => value.trim())
+      .filter(Boolean),
+  ]);
+
+  return allowed.has(origin);
+}
+
+export function apexCorsHeaders(origin: string): Record<string, string> {
+  return {
+    'Access-Control-Allow-Origin': origin,
+    'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    Vary: 'Origin',
+  };
+}
+
+/** Override permissive upstream adapter CORS headers before they reach a browser. */
+export function withApexCors(response: Response, origin: string): Response {
+  const headers = new Headers(response.headers);
+
+  for (const [key, value] of Object.entries(apexCorsHeaders(origin))) {
+    headers.set(key, value);
+  }
+
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
 }

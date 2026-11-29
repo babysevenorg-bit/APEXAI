@@ -5,41 +5,21 @@ import {
   OpenAiCompatibleClient,
   OpenRouterClient
 } from "./nvidia-client";
+import {
+  APEX_PROVIDER_DEFINITIONS,
+  APEX_PROVIDER_IDS,
+  isApexProviderId
+} from "./apex/apexBridge";
+import type { ApexProviderDefinition, ApexProviderId } from "./apex/apexBridge";
 
-export type ProviderId = "nvidia" | "openrouter";
+export type ProviderId = ApexProviderId;
+export type ProviderDefinition = ApexProviderDefinition;
 
-export interface ProviderDefinition {
-  id: ProviderId;
-  label: string;
-  shortLabel: string;
-  defaultBaseUrl: string;
-  keyPlaceholder: string;
-  docsUrl: string;
-}
-
-export const PROVIDER_IDS: readonly ProviderId[] = ["nvidia", "openrouter"] as const;
-
-export const PROVIDER_DEFINITIONS: Record<ProviderId, ProviderDefinition> = {
-  nvidia: {
-    id: "nvidia",
-    label: "NVIDIA NIM",
-    shortLabel: "NVIDIA",
-    defaultBaseUrl: DEFAULT_NVIDIA_BASE_URL,
-    keyPlaceholder: "nvapi-...",
-    docsUrl: "https://build.nvidia.com/settings/api-keys"
-  },
-  openrouter: {
-    id: "openrouter",
-    label: "OpenRouter",
-    shortLabel: "OpenRouter",
-    defaultBaseUrl: DEFAULT_OPENROUTER_BASE_URL,
-    keyPlaceholder: "sk-or-...",
-    docsUrl: "https://openrouter.ai/keys"
-  }
-};
+export const PROVIDER_IDS: readonly ProviderId[] = APEX_PROVIDER_IDS;
+export const PROVIDER_DEFINITIONS: Record<ProviderId, ProviderDefinition> = APEX_PROVIDER_DEFINITIONS;
 
 export function isProviderId(value: unknown): value is ProviderId {
-  return typeof value === "string" && (PROVIDER_IDS as readonly string[]).includes(value);
+  return isApexProviderId(value);
 }
 
 export interface ProviderClientOptions {
@@ -48,21 +28,43 @@ export interface ProviderClientOptions {
   timeoutMs?: number;
 }
 
+/**
+ * OpenAI-compatible client factory. Native Anthropic, Cohere, and Bedrock
+ * providers must use `chatWithProvider`/`fetchProviderModels` instead, which
+ * translate the wire format inside the server process.
+ */
 export function createProviderClient(
   provider: ProviderId,
   options: ProviderClientOptions
 ): OpenAiCompatibleClient {
+  const definition = PROVIDER_DEFINITIONS[provider];
+
+  if (definition.apiStyle !== "openai" || definition.credentialKind !== "apiKey") {
+    throw new Error(
+      `${definition.shortLabel} uses a native API. Use the Apex provider adapter instead.`
+    );
+  }
+
   if (provider === "openrouter") {
     return new OpenRouterClient({
       apiKey: options.apiKey,
-      baseUrl: options.baseUrl ?? PROVIDER_DEFINITIONS.openrouter.defaultBaseUrl,
+      baseUrl: options.baseUrl ?? DEFAULT_OPENROUTER_BASE_URL,
       timeoutMs: options.timeoutMs
     });
   }
 
-  return new NvidiaClient({
+  if (provider === "nvidia") {
+    return new NvidiaClient({
+      apiKey: options.apiKey,
+      baseUrl: options.baseUrl ?? DEFAULT_NVIDIA_BASE_URL,
+      timeoutMs: options.timeoutMs
+    });
+  }
+
+  return new OpenAiCompatibleClient({
     apiKey: options.apiKey,
-    baseUrl: options.baseUrl ?? PROVIDER_DEFINITIONS.nvidia.defaultBaseUrl,
-    timeoutMs: options.timeoutMs
+    baseUrl: options.baseUrl ?? definition.defaultBaseUrl,
+    timeoutMs: options.timeoutMs,
+    providerLabel: definition.shortLabel
   });
 }

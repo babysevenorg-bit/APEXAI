@@ -8,7 +8,7 @@ export async function GET(request: NextRequest) {
   const credentials = resolveCredentials(session.sessionId);
 
   if (!credentials) {
-    const response = NextResponse.json({ error: "No NVIDIA API key available." }, { status: 401 });
+    const response = NextResponse.json({ error: "No shared model key available." }, { status: 401 });
     attachSessionCookie(response, session);
     return response;
   }
@@ -32,7 +32,7 @@ export async function GET(request: NextRequest) {
     return response;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    const response = NextResponse.json({ error: message }, { status: 502 });
+    const response = NextResponse.json({ error: message.split(credentials.apiKey).join("[redacted]") }, { status: 502 });
     attachSessionCookie(response, session);
     return response;
   }

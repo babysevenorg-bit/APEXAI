@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'react-toastify';
+import type { LocalAgentRunResult, LocalAgentStatus } from '~/lib/common/apexLocalAgents';
+import type { ApexProviderId } from '~/lib/common/apexLocalProviders';
 import { classNames } from '~/utils/classNames';
 
-type ProviderId = 'nvidia' | 'openrouter';
+type ProviderId = ApexProviderId;
 
 interface ApexProvider {
   id: ProviderId;
@@ -13,6 +15,9 @@ interface ApexProvider {
   source: 'user' | 'apex' | null;
   maskedApiKey?: string;
   baseUrl: string;
+  credentialKind: 'apiKey' | 'aws';
+  keyPlaceholder: string;
+  baseUrlRequired: boolean;
   docsUrl: string;
 }
 
@@ -75,6 +80,10 @@ const ApexConnectionDialog: React.FC<ApexConnectionDialogProps> = ({ open, onClo
   const [selected, setSelected] = useState<ProviderId>('nvidia');
   const [apiKey, setApiKey] = useState('');
   const [baseUrl, setBaseUrl] = useState('');
+  const [awsRegion, setAwsRegion] = useState('');
+  const [awsAccessKeyId, setAwsAccessKeyId] = useState('');
+  const [awsSecretAccessKey, setAwsSecretAccessKey] = useState('');
+  const [awsSessionToken, setAwsSessionToken] = useState('');
   const [models, setModels] = useState<ApexModel[]>([]);
   const [modelsLoaded, setModelsLoaded] = useState(false);
   const [loadingModels, setLoadingModels] = useState(false);
@@ -85,11 +94,20 @@ const ApexConnectionDialog: React.FC<ApexConnectionDialogProps> = ({ open, onClo
   const [testedModel, setTestedModel] = useState<string | null>(null);
   const [autoConnect, setAutoConnect] = useState(true);
   const [notice, setNotice] = useState<string | null>(null);
+  const [agentStatuses, setAgentStatuses] = useState<LocalAgentStatus[]>([]);
+  const [agentPrompt, setAgentPrompt] = useState('');
+  const [agentApproved, setAgentApproved] = useState(false);
+  const [agentSelected, setAgentSelected] = useState('codex');
+  const [agentRunning, setAgentRunning] = useState(false);
+  const [agentResult, setAgentResult] = useState<LocalAgentRunResult | null>(null);
+  const [agentError, setAgentError] = useState<string | null>(null);
 
   const selectedProvider = useMemo(
     () => providers.find((provider) => provider.id === selected) ?? null,
     [providers, selected],
   );
+
+  const isAwsProvider = selectedProvider?.credentialKind === 'aws';
 
   const loadModels = useCallback(async (provider: ProviderId, silent = false) => {
     setLoadingModels(true);
@@ -147,6 +165,25 @@ const ApexConnectionDialog: React.FC<ApexConnectionDialogProps> = ({ open, onClo
     }
   }, []);
 
+  const loadAgents = useCallback(async () => {
+    try {
+      const response = await fetch('/apex-api/agents', { cache: 'no-store' });
+
+      if (!response.ok) {
+        return;
+      }
+
+      const payload = (await response.json()) as { agents?: LocalAgentStatus[] };
+      setAgentStatuses(payload.agents ?? []);
+      setAgentSelected((current) => {
+        const available = (payload.agents ?? []).find((agent) => agent.available);
+        return available?.id ?? current;
+      });
+    } catch {
+      // Agent status is optional; provider configuration still works without it.
+    }
+  }, []);
+
   useEffect(() => {
     if (!open) {
       return;
@@ -154,7 +191,8 @@ const ApexConnectionDialog: React.FC<ApexConnectionDialogProps> = ({ open, onClo
 
     setNotice(null);
     void load();
-  }, [open, load]);
+    void loadAgents();
+  }, [open, load, loadAgents]);
 
   useEffect(() => {
     if (!open) {
@@ -163,6 +201,10 @@ const ApexConnectionDialog: React.FC<ApexConnectionDialogProps> = ({ open, onClo
 
     setBaseUrl(selectedProvider?.baseUrl ?? '');
     setApiKey('');
+    setAwsRegion('');
+    setAwsAccessKeyId('');
+    setAwsSecretAccessKey('');
+    setAwsSessionToken('');
     setModels([]);
     setModelsLoaded(false);
     setTestedModel(null);
@@ -210,7 +252,17 @@ const ApexConnectionDialog: React.FC<ApexConnectionDialogProps> = ({ open, onClo
     async (keyOverride?: string) => {
       const key = (keyOverride ?? apiKey).trim();
 
-      if (!key) {
+      const body = isAwsProvider
+        ? {
+            provider: selected,
+            region: awsRegion.trim(),
+            accessKeyId: awsAccessKeyId.trim(),
+            secretAccessKey: awsSecretAccessKey.trim(),
+            sessionToken: awsSessionToken.trim(),
+          }
+        : { provider: selected, apiKey: key, baseUrl };
+
+      if (isAwsProvider ? !awsAccessKeyId.trim() || !awsSecretAccessKey.trim() : !key) {
         return;
       }
 
@@ -221,7 +273,7 @@ const ApexConnectionDialog: React.FC<ApexConnectionDialogProps> = ({ open, onClo
         const response = await fetch('/apex-api/providers', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ provider: selected, apiKey: key, baseUrl }),
+          body: JSON.stringify(body),
         });
 
         if (!response.ok) {
@@ -229,8 +281,9 @@ const ApexConnectionDialog: React.FC<ApexConnectionDialogProps> = ({ open, onClo
         }
 
         setApiKey('');
+        setAwsSecretAccessKey('');
         await load();
-        setNotice('Key verified and encrypted in Apex. Pulling models...');
+        setNotice('Credentials verified and encrypted in Apex. Pulling models...');
         await loadModels(selected);
 
         if (autoConnect) {
@@ -244,7 +297,20 @@ const ApexConnectionDialog: React.FC<ApexConnectionDialogProps> = ({ open, onClo
         setSaving(false);
       }
     },
-    [apiKey, selected, baseUrl, load, loadModels, autoConnect, autoPick],
+    [
+      apiKey,
+      selected,
+      baseUrl,
+      isAwsProvider,
+      awsRegion,
+      awsAccessKeyId,
+      awsSecretAccessKey,
+      awsSessionToken,
+      load,
+      loadModels,
+      autoConnect,
+      autoPick,
+    ],
   );
 
   const removeKey = useCallback(async () => {
@@ -266,7 +332,7 @@ const ApexConnectionDialog: React.FC<ApexConnectionDialogProps> = ({ open, onClo
       setModelsLoaded(false);
       setTestedModel(null);
       await load();
-      setNotice('Stored key removed. The free Apex key may still be available for NVIDIA.');
+      setNotice('Stored credentials removed. The free Apex key may still be available for NVIDIA.');
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       setNotice(message);
@@ -359,11 +425,53 @@ const ApexConnectionDialog: React.FC<ApexConnectionDialogProps> = ({ open, onClo
     }
   }, [load]);
 
+  const runAgent = useCallback(async () => {
+    const prompt = agentPrompt.trim();
+
+    if (!prompt) {
+      setAgentError('Enter a task for the selected local agent.');
+      return;
+    }
+
+    if (!agentApproved) {
+      setAgentError('Approve this one-time run before starting it.');
+      return;
+    }
+
+    setAgentRunning(true);
+    setAgentError(null);
+    setAgentResult(null);
+
+    try {
+      const response = await fetch('/apex-api/agents/run', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ agent: agentSelected, prompt, confirmed: true }),
+      });
+
+      const payload = (await response.json()) as LocalAgentRunResult & { error?: string };
+
+      if (!response.ok || !payload.ok) {
+        throw new Error(payload.error ?? (await readError(response)));
+      }
+
+      setAgentResult(payload);
+      setAgentPrompt('');
+      setAgentApproved(false);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      setAgentError(message);
+      toast.error(message);
+    } finally {
+      setAgentRunning(false);
+    }
+  }, [agentPrompt, agentApproved, agentSelected]);
+
   const handleKeyPaste = useCallback(
     (event: React.ClipboardEvent<HTMLInputElement>) => {
       const pasted = event.clipboardData.getData('text').trim();
 
-      if (!autoConnect || saving || autoRunning || !/^(nvapi-|sk-or-)/i.test(pasted)) {
+      if (!autoConnect || saving || autoRunning || isAwsProvider || pasted.length < 12 || /\s/.test(pasted)) {
         return;
       }
 
@@ -371,7 +479,7 @@ const ApexConnectionDialog: React.FC<ApexConnectionDialogProps> = ({ open, onClo
       setApiKey(pasted);
       void saveKey(pasted);
     },
-    [autoConnect, saving, autoRunning, saveKey],
+    [autoConnect, saving, autoRunning, isAwsProvider, saveKey],
   );
 
   if (!open) {
@@ -431,7 +539,7 @@ const ApexConnectionDialog: React.FC<ApexConnectionDialogProps> = ({ open, onClo
           </div>
         ) : null}
 
-        <div className="mt-5 flex gap-2" role="tablist" aria-label="Apex providers">
+        <div className="mt-5 flex max-h-32 flex-wrap gap-2 overflow-y-auto" role="tablist" aria-label="Apex providers">
           {providers.length ? (
             providers.map((provider) => (
               <button
@@ -475,35 +583,95 @@ const ApexConnectionDialog: React.FC<ApexConnectionDialogProps> = ({ open, onClo
               </a>
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className="block text-xs text-bolt-elements-textSecondary">
-                API key
-                <input
-                  type="password"
-                  value={apiKey}
-                  onChange={(event) => setApiKey(event.target.value)}
-                  onPaste={handleKeyPaste}
-                  placeholder={selectedProvider.id === 'nvidia' ? 'nvapi-...' : 'sk-or-...'}
-                  autoComplete="off"
-                  spellCheck={false}
-                  className="mt-1 w-full rounded-lg border border-bolt-elements-borderColor bg-bolt-elements-background-depth-3 px-3 py-2 text-sm text-bolt-elements-textPrimary outline-none focus:border-purple-500"
-                />
-              </label>
-              <label className="block text-xs text-bolt-elements-textSecondary">
-                Base URL
-                <input
-                  type="url"
-                  value={baseUrl}
-                  onChange={(event) => setBaseUrl(event.target.value)}
-                  className="mt-1 w-full rounded-lg border border-bolt-elements-borderColor bg-bolt-elements-background-depth-3 px-3 py-2 text-sm text-bolt-elements-textPrimary outline-none focus:border-purple-500"
-                />
-              </label>
-            </div>
+            {isAwsProvider ? (
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="block text-xs text-bolt-elements-textSecondary">
+                  AWS region
+                  <input
+                    type="text"
+                    value={awsRegion}
+                    onChange={(event) => setAwsRegion(event.target.value)}
+                    placeholder="us-east-1"
+                    autoComplete="off"
+                    spellCheck={false}
+                    className="mt-1 w-full rounded-lg border border-bolt-elements-borderColor bg-bolt-elements-background-depth-3 px-3 py-2 text-sm text-bolt-elements-textPrimary outline-none focus:border-purple-500"
+                  />
+                </label>
+                <label className="block text-xs text-bolt-elements-textSecondary">
+                  Access key ID
+                  <input
+                    type="text"
+                    value={awsAccessKeyId}
+                    onChange={(event) => setAwsAccessKeyId(event.target.value)}
+                    placeholder="AKIA..."
+                    autoComplete="off"
+                    spellCheck={false}
+                    className="mt-1 w-full rounded-lg border border-bolt-elements-borderColor bg-bolt-elements-background-depth-3 px-3 py-2 text-sm text-bolt-elements-textPrimary outline-none focus:border-purple-500"
+                  />
+                </label>
+                <label className="block text-xs text-bolt-elements-textSecondary">
+                  Secret access key
+                  <input
+                    type="password"
+                    value={awsSecretAccessKey}
+                    onChange={(event) => setAwsSecretAccessKey(event.target.value)}
+                    placeholder="AWS secret access key"
+                    autoComplete="off"
+                    spellCheck={false}
+                    className="mt-1 w-full rounded-lg border border-bolt-elements-borderColor bg-bolt-elements-background-depth-3 px-3 py-2 text-sm text-bolt-elements-textPrimary outline-none focus:border-purple-500"
+                  />
+                </label>
+                <label className="block text-xs text-bolt-elements-textSecondary">
+                  Session token (optional)
+                  <input
+                    type="password"
+                    value={awsSessionToken}
+                    onChange={(event) => setAwsSessionToken(event.target.value)}
+                    placeholder="For temporary credentials"
+                    autoComplete="off"
+                    spellCheck={false}
+                    className="mt-1 w-full rounded-lg border border-bolt-elements-borderColor bg-bolt-elements-background-depth-3 px-3 py-2 text-sm text-bolt-elements-textPrimary outline-none focus:border-purple-500"
+                  />
+                </label>
+              </div>
+            ) : (
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="block text-xs text-bolt-elements-textSecondary">
+                  API key
+                  <input
+                    type="password"
+                    value={apiKey}
+                    onChange={(event) => setApiKey(event.target.value)}
+                    onPaste={handleKeyPaste}
+                    placeholder={selectedProvider?.keyPlaceholder ?? 'API key'}
+                    autoComplete="off"
+                    spellCheck={false}
+                    className="mt-1 w-full rounded-lg border border-bolt-elements-borderColor bg-bolt-elements-background-depth-3 px-3 py-2 text-sm text-bolt-elements-textPrimary outline-none focus:border-purple-500"
+                  />
+                </label>
+                <label className="block text-xs text-bolt-elements-textSecondary">
+                  Base URL
+                  <input
+                    type="url"
+                    value={baseUrl}
+                    onChange={(event) => setBaseUrl(event.target.value)}
+                    placeholder={selectedProvider?.baseUrlRequired ? 'https://.../v1' : undefined}
+                    className="mt-1 w-full rounded-lg border border-bolt-elements-borderColor bg-bolt-elements-background-depth-3 px-3 py-2 text-sm text-bolt-elements-textPrimary outline-none focus:border-purple-500"
+                  />
+                </label>
+              </div>
+            )}
 
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                disabled={!apiKey.trim() || saving || autoRunning}
+                disabled={
+                  saving ||
+                  autoRunning ||
+                  (isAwsProvider
+                    ? !awsRegion.trim() || !awsAccessKeyId.trim() || !awsSecretAccessKey.trim()
+                    : !apiKey.trim())
+                }
                 className="rounded-lg bg-purple-500 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
                 onClick={() => void saveKey()}
               >
@@ -593,6 +761,98 @@ const ApexConnectionDialog: React.FC<ApexConnectionDialogProps> = ({ open, onClo
               </div>
             ))}
           </div>
+        </div>
+
+        <div className="mt-5 rounded-lg border border-bolt-elements-borderColor bg-bolt-elements-background-depth-2 p-3">
+          <h4 className="text-sm font-medium text-bolt-elements-textPrimary">Local coding agents (optional)</h4>
+          <p className="mt-1 text-xs text-bolt-elements-textSecondary">
+            Use your own ChatGPT/Codex, Claude Code, or Gemini CLI sign-in. Each task runs once in an Apex-managed
+            workspace only after you approve it. Apex does not pass provider keys to these CLIs.
+          </p>
+
+          <div className="mt-3 flex flex-wrap gap-2">
+            {agentStatuses.length ? (
+              agentStatuses.map((agent) => (
+                <button
+                  key={agent.id}
+                  type="button"
+                  aria-pressed={agentSelected === agent.id}
+                  disabled={!agent.available}
+                  className={classNames(
+                    'rounded-lg px-2.5 py-1.5 text-xs',
+                    agentSelected === agent.id
+                      ? 'bg-purple-500/15 text-purple-500'
+                      : 'text-bolt-elements-textSecondary hover:bg-bolt-elements-background-depth-3',
+                    !agent.available ? 'cursor-not-allowed opacity-50' : '',
+                  )}
+                  onClick={() => {
+                    setAgentSelected(agent.id);
+                    setAgentApproved(false);
+                    setAgentResult(null);
+                    setAgentError(null);
+                  }}
+                  title={agent.detail}
+                >
+                  {agent.shortLabel}
+                  {agent.available ? ' • ready' : ' • not installed'}
+                </button>
+              ))
+            ) : (
+              <span className="text-xs text-bolt-elements-textSecondary">Checking installed agents...</span>
+            )}
+          </div>
+
+          <label className="mt-3 block text-xs text-bolt-elements-textSecondary">
+            One-time task
+            <textarea
+              value={agentPrompt}
+              onChange={(event) => setAgentPrompt(event.target.value)}
+              rows={3}
+              placeholder="Ask the selected agent to review, fix, or build something in its Apex workspace."
+              className="mt-1 w-full resize-y rounded-lg border border-bolt-elements-borderColor bg-bolt-elements-background-depth-3 px-3 py-2 text-sm text-bolt-elements-textPrimary outline-none focus:border-purple-500"
+            />
+          </label>
+
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <label className="flex items-center gap-1.5 text-xs text-bolt-elements-textSecondary">
+              <input
+                type="checkbox"
+                checked={agentApproved}
+                onChange={(event) => setAgentApproved(event.target.checked)}
+              />
+              I approve this one-time run
+            </label>
+            <button
+              type="button"
+              disabled={
+                agentRunning ||
+                !agentApproved ||
+                !agentPrompt.trim() ||
+                !agentStatuses.find((agent) => agent.id === agentSelected)?.available
+              }
+              className="rounded-lg bg-purple-500 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
+              onClick={() => void runAgent()}
+            >
+              {agentRunning ? 'Running agent...' : 'Run approved task'}
+            </button>
+            {agentStatuses.find((agent) => agent.id === agentSelected) ? (
+              <a
+                className="ml-auto text-xs text-purple-500 hover:underline"
+                href={agentStatuses.find((agent) => agent.id === agentSelected)?.docsUrl}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Agent setup
+              </a>
+            ) : null}
+          </div>
+
+          {agentError ? <p className="mt-2 text-xs text-red-400">{agentError}</p> : null}
+          {agentResult ? (
+            <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap rounded-lg bg-bolt-elements-background-depth-3 p-2 text-[11px] text-bolt-elements-textPrimary">
+              {agentResult.output.trim() || 'The agent finished without output.'}
+            </pre>
+          ) : null}
         </div>
       </div>
     </div>

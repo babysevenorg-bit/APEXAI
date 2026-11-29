@@ -1,0 +1,117 @@
+/*
+ * Allowlisted local coding agents. Apex never accepts a command from the
+ * renderer: the UI can only request one of these fixed adapters, supply a
+ * prompt, and mark the run as explicitly approved.
+ */
+
+export const LOCAL_AGENT_IDS = ['codex', 'claude-code', 'gemini-cli'] as const;
+
+export type LocalAgentId = (typeof LOCAL_AGENT_IDS)[number];
+
+/**
+ * Apex-managed credentials are never inherited by local CLI agents. The agents
+ * use the user's own CLI sign-in/subscription instead.
+ */
+export const APEX_SECRET_ENV_KEYS = [
+  'NVIDIA_API_KEY',
+  'APP_KEY_SECRET',
+  'OPEN_ROUTER_API_KEY',
+  'OPENAI_LIKE_API_KEY',
+  'OPENAI_API_KEY',
+  'ANTHROPIC_API_KEY',
+  'CEREBRAS_API_KEY',
+  'COHERE_API_KEY',
+  'DEEPSEEK_API_KEY',
+  'FIREWORKS_API_KEY',
+  'GITHUB_TOKEN',
+  'GITHUB_ACCESS_TOKEN',
+  'GITHUB_BUG_REPORT_TOKEN',
+  'VITE_GITHUB_ACCESS_TOKEN',
+  'VITE_SUPABASE_ACCESS_TOKEN',
+  'VITE_VERCEL_ACCESS_TOKEN',
+  'VITE_NETLIFY_ACCESS_TOKEN',
+  'NETLIFY_TOKEN',
+  'GOOGLE_GENERATIVE_AI_API_KEY',
+  'GEMINI_API_KEY',
+  'GROQ_API_KEY',
+  'HUGGINGFACE_API_KEY',
+  'HYPERBOLIC_API_KEY',
+  'MISTRAL_API_KEY',
+  'MOONSHOT_API_KEY',
+  'PERPLEXITY_API_KEY',
+  'TOGETHER_API_KEY',
+  'XAI_API_KEY',
+  'AWS_ACCESS_KEY_ID',
+  'AWS_SECRET_ACCESS_KEY',
+  'AWS_SESSION_TOKEN',
+  'DATABASE_URL',
+  'NEON_DATABASE_URL',
+  'NEON_API_KEY',
+  'MONGODB_URI',
+  'MONGODB_API_KEY',
+  'MONGODB_DATA_API_KEY',
+] as const;
+
+export interface LocalAgentDefinition {
+  id: LocalAgentId;
+  label: string;
+  shortLabel: string;
+  command: string;
+  authLabel: string;
+  docsUrl: string;
+  description: string;
+}
+
+export const LOCAL_AGENT_DEFINITIONS: Record<LocalAgentId, LocalAgentDefinition> = {
+  codex: {
+    id: 'codex',
+    label: 'Codex via ChatGPT',
+    shortLabel: 'Codex',
+    command: 'codex',
+    authLabel: 'Uses your ChatGPT or OpenAI CLI sign-in',
+    docsUrl: 'https://developers.openai.com/codex/cli/',
+    description: 'Runs a one-time task with the installed Codex CLI in an Apex-managed workspace.',
+  },
+  'claude-code': {
+    id: 'claude-code',
+    label: 'Claude Code',
+    shortLabel: 'Claude Code',
+    command: 'claude',
+    authLabel: 'Uses your Claude Code sign-in',
+    docsUrl: 'https://code.claude.com/docs/en/overview',
+    description: 'Runs a one-time task with the installed Claude Code CLI in an Apex-managed workspace.',
+  },
+  'gemini-cli': {
+    id: 'gemini-cli',
+    label: 'Gemini CLI',
+    shortLabel: 'Gemini CLI',
+    command: 'gemini',
+    authLabel: 'Uses your Gemini CLI sign-in',
+    docsUrl: 'https://geminicli.com/docs/',
+    description: 'Runs a one-time task with the installed Gemini CLI in an Apex-managed workspace.',
+  },
+};
+
+export function isLocalAgentId(value: unknown): value is LocalAgentId {
+  return typeof value === 'string' && (LOCAL_AGENT_IDS as readonly string[]).includes(value);
+}
+
+export interface LocalAgentStatus {
+  id: LocalAgentId;
+  label: string;
+  shortLabel: string;
+  available: boolean;
+  version?: string;
+  detail: string;
+  authLabel: string;
+  docsUrl: string;
+  description: string;
+}
+
+export interface LocalAgentRunResult {
+  ok: boolean;
+  agent: LocalAgentId;
+  output: string;
+  error?: string;
+  durationMs: number;
+}

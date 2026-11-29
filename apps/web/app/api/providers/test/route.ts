@@ -1,6 +1,11 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { createProviderClient, isProviderId } from "@apex/models";
-import { redactSecret, resolveProviderCredential } from "../../../../lib/provider-config";
+import { isProviderId, providerProbeText } from "@apex/models";
+import {
+  providerAdapterCredential,
+  providerSecrets,
+  redactSecret,
+  resolveProviderCredential
+} from "../../../../lib/provider-config";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -14,7 +19,7 @@ export async function POST(request: NextRequest) {
   }
 
   if (!isProviderId(body.provider)) {
-    return NextResponse.json({ error: "Choose NVIDIA or OpenRouter." }, { status: 400 });
+    return NextResponse.json({ error: "Choose a supported provider." }, { status: 400 });
   }
   const model = typeof body.model === "string" ? body.model.trim() : "";
   if (!model) {
@@ -28,22 +33,13 @@ export async function POST(request: NextRequest) {
 
   const started = Date.now();
   try {
-    const client = createProviderClient(body.provider, {
-      apiKey: credential.apiKey,
-      baseUrl: credential.baseUrl,
-      timeoutMs: 45_000
-    });
-    const response = await client.chat({
-      model,
-      messages: [{ role: "user", content: "Reply with exactly OK." }],
-      temperature: 0,
-      maxTokens: 16
-    });
+    const content = await providerProbeText(providerAdapterCredential(body.provider, credential), model, 45_000);
+
     return NextResponse.json({
       ok: true,
       provider: body.provider,
       model,
-      content: response.content.slice(0, 240),
+      content: content.slice(0, 240),
       latencyMs: Date.now() - started
     });
   } catch (error) {
@@ -53,7 +49,7 @@ export async function POST(request: NextRequest) {
         ok: false,
         provider: body.provider,
         model,
-        error: redactSecret(message, [credential.apiKey])
+        error: redactSecret(message, providerSecrets(credential))
       },
       { status: 502 }
     );

@@ -3,9 +3,11 @@ import { dirname, resolve } from "node:path";
 import type { AgentRole } from "@apex/core";
 import {
   CredentialVault,
+  maskApexApiKey,
   maskApiKey,
   PROVIDER_DEFINITIONS,
   PROVIDER_IDS,
+  type ProviderCredential,
   type ProviderId
 } from "@apex/models";
 import { defaultBaseUrl, sharedApiKey } from "./server-config";
@@ -13,6 +15,10 @@ import { defaultBaseUrl, sharedApiKey } from "./server-config";
 export interface ProviderCredentialView {
   apiKey: string;
   baseUrl: string;
+  credentialKind: "apiKey" | "aws";
+  region?: string;
+  accessKeyId?: string;
+  sessionToken?: string;
   maskedApiKey: string;
   updatedAt?: string;
   roleModelIds?: Partial<Record<AgentRole, string>>;
@@ -28,6 +34,10 @@ export interface ProviderStatusView {
   sharedKeyAvailable: boolean;
   maskedApiKey?: string;
   baseUrl: string;
+  credentialKind: "apiKey" | "aws";
+  apiStyle: "openai" | "anthropic" | "cohere" | "bedrock";
+  keyPlaceholder: string;
+  baseUrlRequired: boolean;
   updatedAt?: string;
   docsUrl: string;
 }
@@ -50,6 +60,10 @@ export type ActiveRuntime =
       model: string;
       apiKey: string;
       baseUrl: string;
+      credentialKind: "apiKey" | "aws";
+      region?: string;
+      accessKeyId?: string;
+      sessionToken?: string;
       label: string;
       source: "user" | "apex";
     };
@@ -106,13 +120,29 @@ function recordId(provider: ProviderId): string {
   return `provider:${provider}`;
 }
 
+function maskedCredentialApiKey(record: {
+  apiKey: string;
+  credentialKind?: "apiKey" | "aws";
+  accessKeyId?: string;
+}): string {
+  return record.credentialKind === "aws"
+    ? maskApexApiKey(record.accessKeyId ?? record.apiKey)
+    : maskApiKey(record.apiKey);
+}
+
 export function getProviderCredential(provider: ProviderId): ProviderCredentialView | null {
   const record = vault.get(recordId(provider));
   if (!record?.apiKey) return null;
+  const credentialKind = record.credentialKind ?? "apiKey";
+
   return {
     apiKey: record.apiKey,
-    baseUrl: record.baseUrl ?? PROVIDER_DEFINITIONS[provider].defaultBaseUrl,
-    maskedApiKey: maskApiKey(record.apiKey),
+    baseUrl: credentialKind === "aws" ? "" : (record.baseUrl ?? PROVIDER_DEFINITIONS[provider].defaultBaseUrl),
+    credentialKind,
+    ...(record.region ? { region: record.region } : {}),
+    ...(record.accessKeyId ? { accessKeyId: record.accessKeyId } : {}),
+    ...(record.sessionToken ? { sessionToken: record.sessionToken } : {}),
+    maskedApiKey: maskedCredentialApiKey({ ...record, credentialKind }),
     updatedAt: record.updatedAt,
     roleModelIds: record.roleModelIds
   };
@@ -120,16 +150,59 @@ export function getProviderCredential(provider: ProviderId): ProviderCredentialV
 
 export function setProviderCredential(
   provider: ProviderId,
-  value: { apiKey: string; baseUrl: string; roleModelIds?: Partial<Record<AgentRole, string>> }
+  value: {
+    apiKey: string;
+    baseUrl: string;
+    credentialKind?: "apiKey" | "aws";
+    region?: string;
+    accessKeyId?: string;
+    sessionToken?: string;
+    roleModelIds?: Partial<Record<AgentRole, string>>;
+  }
 ): ProviderCredentialView {
-  const record = vault.set(recordId(provider), value);
+  const credentialKind = value.credentialKind ?? "apiKey";
+  const record = vault.set(recordId(provider), { ...value, credentialKind });
+
   return {
     apiKey: record.apiKey,
-    baseUrl: record.baseUrl ?? PROVIDER_DEFINITIONS[provider].defaultBaseUrl,
-    maskedApiKey: maskApiKey(record.apiKey),
+    baseUrl: credentialKind === "aws" ? "" : (record.baseUrl ?? PROVIDER_DEFINITIONS[provider].defaultBaseUrl),
+    credentialKind,
+    ...(record.region ? { region: record.region } : {}),
+    ...(record.accessKeyId ? { accessKeyId: record.accessKeyId } : {}),
+    ...(record.sessionToken ? { sessionToken: record.sessionToken } : {}),
+    maskedApiKey: maskedCredentialApiKey({ ...record, credentialKind }),
     updatedAt: record.updatedAt,
     roleModelIds: record.roleModelIds
   };
+}
+
+/** Convert a resolved server credential into the shape used by native adapters. */
+export function providerAdapterCredential(
+  provider: ProviderId,
+  credential: Pick<
+    ProviderCredentialView,
+    "apiKey" | "baseUrl" | "credentialKind" | "region" | "accessKeyId" | "sessionToken"
+  >
+): ProviderCredential {
+  return {
+    provider,
+    apiKey: credential.apiKey,
+    baseUrl: credential.baseUrl || PROVIDER_DEFINITIONS[provider].defaultBaseUrl,
+    credentialKind: credential.credentialKind,
+    ...(credential.region ? { region: credential.region } : {}),
+    ...(credential.accessKeyId ? { accessKeyId: credential.accessKeyId } : {}),
+    ...(credential.sessionToken ? { sessionToken: credential.sessionToken } : {})
+  };
+}
+
+export function providerSecrets(
+  credential: Pick<ProviderCredentialView, "apiKey" | "credentialKind" | "region" | "accessKeyId" | "sessionToken">
+): Array<string | undefined> {
+  if (credential.credentialKind === "aws") {
+    return [credential.apiKey, credential.accessKeyId, credential.sessionToken, credential.region];
+  }
+
+  return [credential.apiKey];
 }
 
 export function deleteProviderCredential(provider: ProviderId): void {
@@ -145,6 +218,7 @@ export function resolveSharedCredential(): (ProviderCredentialView & { source: "
   return {
     apiKey: sharedApiKey,
     baseUrl: defaultBaseUrl || PROVIDER_DEFINITIONS.nvidia.defaultBaseUrl,
+    credentialKind: "apiKey",
     maskedApiKey: maskApiKey(sharedApiKey),
     source: "apex"
   };
@@ -176,7 +250,11 @@ export function providerStatuses(): ProviderStatusView[] {
       userConfigured: Boolean(getProviderCredential(id)),
       sharedKeyAvailable: id === "nvidia" && Boolean(sharedApiKey),
       maskedApiKey: credential?.maskedApiKey,
-      baseUrl: credential?.baseUrl ?? definition.defaultBaseUrl,
+      baseUrl: credential?.baseUrl ?? (definition.baseUrlRequired ? "" : definition.defaultBaseUrl),
+      credentialKind: definition.credentialKind,
+      apiStyle: definition.apiStyle,
+      keyPlaceholder: definition.keyPlaceholder,
+      baseUrlRequired: definition.baseUrlRequired === true,
       updatedAt: getProviderCredential(id)?.updatedAt,
       docsUrl: definition.docsUrl
     };
@@ -208,6 +286,10 @@ export function resolveActiveRuntime(): ActiveRuntime {
     model: active.model,
     apiKey: credential.apiKey,
     baseUrl: credential.baseUrl,
+    credentialKind: credential.credentialKind,
+    ...(credential.region ? { region: credential.region } : {}),
+    ...(credential.accessKeyId ? { accessKeyId: credential.accessKeyId } : {}),
+    ...(credential.sessionToken ? { sessionToken: credential.sessionToken } : {}),
     label: PROVIDER_DEFINITIONS[active.provider].shortLabel,
     source: credential.source
   };

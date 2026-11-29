@@ -1,54 +1,21 @@
 import {
-  createProviderClient,
-  inferProfile,
-  KNOWN_NVIDIA_CHAT_MODELS,
-  type ProviderId,
-  type RawModel
+  fetchProviderModels,
+  providerProbeText,
+  rankAutoCandidates,
+  type ProviderId
 } from "@apex/models";
 import {
   activeProviderStore,
+  providerAdapterCredential,
   resolveProviderCredential,
   resolveSharedCredential,
   type ProviderCredentialView
 } from "./provider-config";
 
-const PROBE_MESSAGE = "Reply with exactly OK.";
 const MAX_CANDIDATES = 6;
 const PROBE_TIMEOUT_MS = 12_000;
 
 type ProbeCredential = ProviderCredentialView & { source: "user" | "apex" };
-
-function unique(values: string[]): string[] {
-  return [...new Set(values)];
-}
-
-/**
- * Order catalog models for auto-setup. A user-supplied key keeps the entire
- * catalog available; only the shared Apex key is limited to verified chat IDs.
- */
-export function rankAutoCandidates(
-  provider: ProviderId,
-  rawModels: RawModel[],
-  verifiedOnly: boolean
-): string[] {
-  const usableIds = rawModels
-    .map(inferProfile)
-    .filter((profile) => profile.usable)
-    .map((profile) => profile.id);
-
-  if (provider === "nvidia") {
-    const pool = verifiedOnly
-      ? usableIds.filter((id) => (KNOWN_NVIDIA_CHAT_MODELS as readonly string[]).includes(id))
-      : usableIds;
-    const preferred = unique(["poolside/laguna-xs-2.1", ...KNOWN_NVIDIA_CHAT_MODELS]);
-
-    return unique([...preferred.filter((id) => pool.includes(id)), ...pool.sort((a, b) => a.localeCompare(b))]);
-  }
-
-  const free = usableIds.filter((id) => id === "openrouter/free" || id.endsWith(":free"));
-
-  return unique([...free, ...usableIds.sort((a, b) => a.localeCompare(b))]);
-}
 
 export interface AutoSelectResult {
   provider: ProviderId;
@@ -62,12 +29,8 @@ async function probeCredential(
   provider: ProviderId,
   credential: ProbeCredential
 ): Promise<AutoSelectResult | null> {
-  const client = createProviderClient(provider, {
-    apiKey: credential.apiKey,
-    baseUrl: credential.baseUrl,
-    timeoutMs: PROBE_TIMEOUT_MS
-  });
-  const rawModels = await client.listModels();
+  const adapterCredential = providerAdapterCredential(provider, credential);
+  const rawModels = await fetchProviderModels(adapterCredential, 30_000);
   const candidates = rankAutoCandidates(
     provider,
     rawModels,
@@ -79,13 +42,7 @@ async function probeCredential(
     tried.push(model);
 
     try {
-      const response = await client.chat({
-        model,
-        messages: [{ role: "user", content: PROBE_MESSAGE }],
-        temperature: 0,
-        maxTokens: 16
-      });
-      const content = response.content.trim();
+      const content = await providerProbeText(adapterCredential, model, PROBE_TIMEOUT_MS);
 
       if (!content) {
         continue;

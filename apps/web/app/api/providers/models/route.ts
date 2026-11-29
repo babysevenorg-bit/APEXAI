@@ -1,14 +1,17 @@
 import { NextResponse, type NextRequest } from "next/server";
 import {
-  createProviderClient,
+  fetchProviderModels,
   inferProfile,
   isProviderId,
+  PROVIDER_DEFINITIONS,
   type ProviderId
 } from "@apex/models";
 import {
   activeProviderView,
-  resolveProviderCredential,
-  redactSecret
+  providerAdapterCredential,
+  providerSecrets,
+  redactSecret,
+  resolveProviderCredential
 } from "../../../../lib/provider-config";
 import { verifiedChatModelIds } from "../../../../lib/server-config";
 
@@ -17,25 +20,20 @@ export const runtime = "nodejs";
 export async function GET(request: NextRequest) {
   const providerParam = request.nextUrl.searchParams.get("provider");
   if (!isProviderId(providerParam)) {
-    return NextResponse.json({ error: "Use provider=nvidia or provider=openrouter." }, { status: 400 });
+    return NextResponse.json({ error: "Use a supported provider ID." }, { status: 400 });
   }
   const provider: ProviderId = providerParam;
 
   const credential = resolveProviderCredential(provider);
   if (!credential) {
     return NextResponse.json(
-      { error: `Add a ${provider === "nvidia" ? "NVIDIA" : "OpenRouter"} key first.` },
+      { error: `Add a ${PROVIDER_DEFINITIONS[provider].shortLabel} key first.` },
       { status: 401 }
     );
   }
 
   try {
-    const client = createProviderClient(provider, {
-      apiKey: credential.apiKey,
-      baseUrl: credential.baseUrl,
-      timeoutMs: 30_000
-    });
-    const rawModels = await client.listModels();
+    const rawModels = await fetchProviderModels(providerAdapterCredential(provider, credential), 30_000);
     const profiles = rawModels.map(inferProfile);
 
     if (provider === "nvidia" && credential.source === "apex") {
@@ -63,7 +61,7 @@ export async function GET(request: NextRequest) {
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return NextResponse.json(
-      { error: redactSecret(message, [credential.apiKey]) },
+      { error: redactSecret(message, providerSecrets(credential)) },
       { status: 502 }
     );
   }

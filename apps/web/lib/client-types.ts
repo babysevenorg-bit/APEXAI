@@ -35,7 +35,9 @@ export interface ModelsResponse {
   usable: number;
 }
 
-export type ProviderId = "nvidia" | "openrouter";
+import type { ProviderId } from "@apex/models";
+
+export type { ProviderId } from "@apex/models";
 
 export interface ProviderStatusView {
   id: ProviderId;
@@ -47,6 +49,10 @@ export interface ProviderStatusView {
   sharedKeyAvailable: boolean;
   maskedApiKey?: string;
   baseUrl: string;
+  credentialKind: "apiKey" | "aws";
+  apiStyle: "openai" | "anthropic" | "cohere" | "bedrock";
+  keyPlaceholder: string;
+  baseUrlRequired: boolean;
   updatedAt?: string;
   docsUrl: string;
 }

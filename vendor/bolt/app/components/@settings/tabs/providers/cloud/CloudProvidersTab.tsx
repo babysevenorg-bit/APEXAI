@@ -194,8 +194,8 @@ const CloudProvidersTab = () => {
                   </span>
                 </div>
                 <p className="text-xs text-bolt-elements-textSecondary mt-0.5">
-                  Free NVIDIA NIM models built into Apex. Keys stay encrypted on this device; choose the active model
-                  here in Apex API Keys.
+                  Free NVIDIA NIM models by default, plus user-owned APIs including OpenRouter and Amazon Bedrock. Keys
+                  stay encrypted on this device; choose the active model here in Apex API Keys.
                 </p>
               </div>
             </div>

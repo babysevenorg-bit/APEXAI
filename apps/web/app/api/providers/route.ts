@@ -1,14 +1,19 @@
 import { NextResponse, type NextRequest } from "next/server";
 import {
-  createProviderClient,
+  fetchProviderModels,
   isProviderId,
   PROVIDER_DEFINITIONS,
-  type ProviderId
+  validateProviderCredentialInput,
+  type ProviderId,
+  type ValidatedProviderCredential
 } from "@apex/models";
 import {
   activeProviderView,
   deleteProviderCredential,
+  providerAdapterCredential,
+  providerSecrets,
   providerStatuses,
+  redactSecret,
   setProviderCredential
 } from "../../../lib/provider-config";
 
@@ -22,53 +27,53 @@ function parseProvider(value: unknown): ProviderId | null {
   return isProviderId(value) ? value : null;
 }
 
+function storedValue(value: ValidatedProviderCredential) {
+  return {
+    apiKey: value.apiKey,
+    baseUrl: value.baseUrl,
+    credentialKind: value.credentialKind,
+    ...(value.region ? { region: value.region } : {}),
+    ...(value.accessKeyId ? { accessKeyId: value.accessKeyId } : {}),
+    ...(value.sessionToken ? { sessionToken: value.sessionToken } : {})
+  };
+}
+
 export async function GET() {
   return NextResponse.json(payload(), { headers: { "Cache-Control": "no-store" } });
 }
 
 export async function POST(request: NextRequest) {
-  let body: { provider?: unknown; apiKey?: unknown; baseUrl?: unknown };
+  let body: Record<string, unknown>;
   try {
-    body = (await request.json()) as typeof body;
+    body = (await request.json()) as Record<string, unknown>;
   } catch {
     return NextResponse.json({ error: "Invalid JSON body." }, { status: 400 });
   }
 
-  const provider = parseProvider(body.provider);
-  if (!provider) {
-    return NextResponse.json({ error: "Choose NVIDIA or OpenRouter." }, { status: 400 });
+  const validation = validateProviderCredentialInput(body);
+  if (!validation.ok) {
+    return NextResponse.json({ error: validation.error }, { status: 400 });
   }
 
-  const apiKey = typeof body.apiKey === "string" ? body.apiKey.trim() : "";
-  if (!apiKey) {
-    return NextResponse.json({ error: `${PROVIDER_DEFINITIONS[provider].shortLabel} API key is required.` }, { status: 400 });
-  }
-
-  const rawBaseUrl =
-    typeof body.baseUrl === "string" && body.baseUrl.trim()
-      ? body.baseUrl.trim()
-      : PROVIDER_DEFINITIONS[provider].defaultBaseUrl;
-  const baseUrl = rawBaseUrl.replace(/\/+$/, "");
-
-  if (!/^https?:\/\//i.test(baseUrl)) {
-    return NextResponse.json({ error: "Base URL must start with http:// or https://." }, { status: 400 });
-  }
+  const value = validation.value;
+  const definition = PROVIDER_DEFINITIONS[value.provider];
 
   try {
-    const client = createProviderClient(provider, { apiKey, baseUrl, timeoutMs: 20_000 });
-    const models = await client.listModels();
+    const models = await fetchProviderModels(providerAdapterCredential(value.provider, value), 20_000);
+
     if (!models.length) {
       return NextResponse.json(
-        { error: `${PROVIDER_DEFINITIONS[provider].shortLabel} returned no models. Check the key and endpoint.` },
+        { error: `${definition.shortLabel} returned no models. Check the key and endpoint.` },
         { status: 401 }
       );
     }
-    setProviderCredential(provider, { apiKey, baseUrl });
+
+    setProviderCredential(value.provider, storedValue(value));
     return NextResponse.json({ ...payload(), modelCount: models.length });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return NextResponse.json(
-      { error: `Could not verify that key: ${message}` },
+      { error: `Could not verify that key: ${redactSecret(message, providerSecrets(value))}` },
       { status: 401 }
     );
   }
@@ -84,7 +89,7 @@ export async function DELETE(request: NextRequest) {
 
   const provider = parseProvider(body.provider);
   if (!provider) {
-    return NextResponse.json({ error: "Choose NVIDIA or OpenRouter to remove." }, { status: 400 });
+    return NextResponse.json({ error: "Choose a supported provider to remove." }, { status: 400 });
   }
 
   deleteProviderCredential(provider);
