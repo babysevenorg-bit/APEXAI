@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'react-toastify';
-import type { LocalAgentRunResult, LocalAgentStatus } from '~/lib/common/apexLocalAgents';
+import type { LocalAgentLoginResult, LocalAgentRunResult, LocalAgentStatus } from '~/lib/common/apexLocalAgents';
 import type { ApexProviderId } from '~/lib/common/apexLocalProviders';
 import { classNames } from '~/utils/classNames';
 
@@ -101,6 +101,10 @@ const ApexConnectionDialog: React.FC<ApexConnectionDialogProps> = ({ open, onClo
   const [agentRunning, setAgentRunning] = useState(false);
   const [agentResult, setAgentResult] = useState<LocalAgentRunResult | null>(null);
   const [agentError, setAgentError] = useState<string | null>(null);
+  const [agentLoggingIn, setAgentLoggingIn] = useState(false);
+  const [agentLogin, setAgentLogin] = useState<LocalAgentLoginResult | null>(null);
+  const [agentConnected, setAgentConnected] = useState(false);
+  const [agentLoginError, setAgentLoginError] = useState<string | null>(null);
 
   const selectedProvider = useMemo(
     () => providers.find((provider) => provider.id === selected) ?? null,
@@ -108,6 +112,7 @@ const ApexConnectionDialog: React.FC<ApexConnectionDialogProps> = ({ open, onClo
   );
 
   const isAwsProvider = selectedProvider?.credentialKind === 'aws';
+  const selectedAgent = agentStatuses.find((agent) => agent.id === agentSelected);
 
   const loadModels = useCallback(async (provider: ProviderId, silent = false) => {
     setLoadingModels(true);
@@ -174,9 +179,11 @@ const ApexConnectionDialog: React.FC<ApexConnectionDialogProps> = ({ open, onClo
       }
 
       const payload = (await response.json()) as { agents?: LocalAgentStatus[] };
-      setAgentStatuses(payload.agents ?? []);
+      const agents = payload.agents ?? [];
+      setAgentStatuses(agents);
+      setAgentConnected(Boolean(agents.find((agent) => agent.id === 'codex')?.authenticated));
       setAgentSelected((current) => {
-        const available = (payload.agents ?? []).find((agent) => agent.available);
+        const available = agents.find((agent) => agent.available);
         return available?.id ?? current;
       });
     } catch {
@@ -466,6 +473,79 @@ const ApexConnectionDialog: React.FC<ApexConnectionDialogProps> = ({ open, onClo
       setAgentRunning(false);
     }
   }, [agentPrompt, agentApproved, agentSelected]);
+
+  const connectCodex = useCallback(async () => {
+    setAgentLoggingIn(true);
+    setAgentLoginError(null);
+    setAgentLogin(null);
+    setAgentConnected(false);
+
+    try {
+      const response = await fetch('/apex-api/agents/login', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ agent: 'codex' }),
+      });
+
+      const payload = (await response.json()) as LocalAgentLoginResult & { error?: string };
+
+      if (!response.ok || !payload.ok) {
+        throw new Error(payload.error ?? (await readError(response)));
+      }
+
+      setAgentLogin(payload);
+      toast.success('Codex sign-in opened');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      setAgentLoginError(message);
+      toast.error(message);
+    } finally {
+      setAgentLoggingIn(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!open || !agentLogin?.ok || agentConnected) {
+      return undefined;
+    }
+
+    let cancelled = false;
+    let attempts = 0;
+
+    const timer = window.setInterval(async () => {
+      if (!cancelled) {
+        attempts += 1;
+
+        try {
+          const response = await fetch('/apex-api/agents', { cache: 'no-store' });
+
+          if (response.ok) {
+            const payload = (await response.json()) as { agents?: LocalAgentStatus[] };
+            const agents = payload.agents ?? [];
+            setAgentStatuses(agents);
+
+            const codex = agents.find((agent) => agent.id === 'codex');
+
+            if (codex?.authenticated) {
+              setAgentConnected(true);
+              toast.success('Codex connected to ChatGPT');
+              window.clearInterval(timer);
+            } else if (attempts >= 450) {
+              setAgentLoginError('Sign-in did not finish. Start a new code and try again.');
+              window.clearInterval(timer);
+            }
+          }
+        } catch {
+          // Keep polling; transient status failures should not cancel sign-in.
+        }
+      }
+    }, 2000);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [open, agentLogin?.ok, agentConnected]);
 
   const handleKeyPaste = useCallback(
     (event: React.ClipboardEvent<HTMLInputElement>) => {
@@ -794,13 +874,58 @@ const ApexConnectionDialog: React.FC<ApexConnectionDialogProps> = ({ open, onClo
                   title={agent.detail}
                 >
                   {agent.shortLabel}
-                  {agent.available ? ' • ready' : ' • not installed'}
+                  {!agent.available
+                    ? ' • not installed'
+                    : agent.authenticated === false
+                      ? ' • sign in needed'
+                      : ' • ready'}
                 </button>
               ))
             ) : (
               <span className="text-xs text-bolt-elements-textSecondary">Checking installed agents...</span>
             )}
           </div>
+
+          {agentSelected === 'codex' ? (
+            <div className="mt-3 rounded-lg border border-purple-500/25 bg-bolt-elements-background-depth-3 p-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={agentLoggingIn}
+                  className="rounded-lg bg-purple-500 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
+                  onClick={() => void connectCodex()}
+                >
+                  {agentLoggingIn
+                    ? 'Opening sign-in...'
+                    : agentConnected || selectedAgent?.authenticated
+                      ? 'Reconnect ChatGPT'
+                      : 'Continue with ChatGPT'}
+                </button>
+                {agentLogin?.url ? (
+                  <a
+                    className="text-xs text-purple-500 hover:underline"
+                    href={agentLogin.url}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Open sign-in page
+                  </a>
+                ) : null}
+              </div>
+
+              {agentLogin?.code ? (
+                <p className="mt-2 text-xs text-bolt-elements-textSecondary">
+                  Sign in to ChatGPT, then enter code{' '}
+                  <code className="rounded bg-bolt-elements-background-depth-2 px-1.5 py-0.5 text-bolt-elements-textPrimary">
+                    {agentLogin.code}
+                  </code>
+                  . {agentConnected ? 'Codex is connected.' : 'Waiting for the browser sign-in to finish...'}
+                </p>
+              ) : null}
+
+              {agentLoginError ? <p className="mt-2 text-xs text-red-400">{agentLoginError}</p> : null}
+            </div>
+          ) : null}
 
           <label className="mt-3 block text-xs text-bolt-elements-textSecondary">
             One-time task
@@ -828,17 +953,18 @@ const ApexConnectionDialog: React.FC<ApexConnectionDialogProps> = ({ open, onClo
                 agentRunning ||
                 !agentApproved ||
                 !agentPrompt.trim() ||
-                !agentStatuses.find((agent) => agent.id === agentSelected)?.available
+                !selectedAgent?.available ||
+                selectedAgent.authenticated === false
               }
               className="rounded-lg bg-purple-500 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
               onClick={() => void runAgent()}
             >
               {agentRunning ? 'Running agent...' : 'Run approved task'}
             </button>
-            {agentStatuses.find((agent) => agent.id === agentSelected) ? (
+            {selectedAgent ? (
               <a
                 className="ml-auto text-xs text-purple-500 hover:underline"
-                href={agentStatuses.find((agent) => agent.id === agentSelected)?.docsUrl}
+                href={selectedAgent.docsUrl}
                 target="_blank"
                 rel="noreferrer"
               >

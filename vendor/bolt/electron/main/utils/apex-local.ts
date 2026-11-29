@@ -10,7 +10,7 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID }
 import { existsSync, mkdirSync, mkdtempSync, promises as fs, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { networkInterfaces, tmpdir } from 'node:os';
 import path from 'node:path';
-import { app, safeStorage } from 'electron';
+import { app, safeStorage, shell } from 'electron';
 import * as git from 'isomorphic-git';
 import gitHttp from 'isomorphic-git/http/web';
 import {
@@ -46,6 +46,7 @@ import {
   LOCAL_AGENT_IDS,
   isLocalAgentId,
   type LocalAgentId,
+  type LocalAgentLoginResult,
   type LocalAgentRunResult,
   type LocalAgentStatus,
 } from '../../../app/lib/common/apexLocalAgents';
@@ -64,6 +65,7 @@ import {
   redactSecret,
   withApexCors,
   resolveChatCompletionModel,
+  validateAgentLoginInput,
   validateAgentRunInput,
   validateProviderCredentialInput,
   type ModelProfileView,
@@ -2079,6 +2081,9 @@ function agentWorkspace(agent: LocalAgentId): string {
   return root;
 }
 
+// Keep interactive login children alive after the route returns the device code.
+const agentLoginProcesses = new Map<LocalAgentId, ChildProcess>();
+
 function agentEnvironment(): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env };
 
@@ -2097,6 +2102,127 @@ function internalSecretValues(): string[] {
 
 function stripAnsi(value: string): string {
   return value.replace(/\x1B\[[0-9;]*[A-Za-z]/g, '').slice(0, LOCAL_AGENT_OUTPUT_LIMIT);
+}
+
+/** Codex auth is local CLI state; only an explicit "Not logged in" blocks runs. */
+function agentAuthenticated(agent: LocalAgentId): Promise<boolean> {
+  if (agent !== 'codex') {
+    return Promise.resolve(true);
+  }
+
+  const definition = LOCAL_AGENT_DEFINITIONS[agent];
+
+  return new Promise((resolve) => {
+    let output = '';
+    let settled = false;
+    let timer: NodeJS.Timeout | undefined;
+
+    const finish = (value: boolean) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      resolve(value);
+    };
+
+    const child = spawn(definition.command, ['login', 'status'], {
+      cwd: agentWorkspace(agent),
+      env: agentEnvironment(),
+      shell: false,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+
+    child.stdout?.on('data', (chunk: Buffer) => {
+      output += chunk.toString();
+    });
+    child.stderr?.on('data', (chunk: Buffer) => {
+      output += chunk.toString();
+    });
+    child.on('error', () => finish(true));
+    child.on('close', () => finish(!/not logged in/i.test(stripAnsi(output))));
+    timer = setTimeout(() => {
+      child.kill();
+      finish(true);
+    }, 5000);
+    timer.unref?.();
+  });
+}
+
+/** Starts the fixed Codex device-login flow and returns the URL/code to the UI. */
+function runAgentLogin(agent: LocalAgentId): Promise<LocalAgentLoginResult> {
+  const definition = LOCAL_AGENT_DEFINITIONS[agent];
+  const previous = agentLoginProcesses.get(agent);
+
+  if (previous && !previous.killed) {
+    previous.kill();
+  }
+
+  return new Promise((resolve) => {
+    let output = '';
+    let settled = false;
+    let timer: NodeJS.Timeout | undefined;
+
+    const finish = (result: Omit<LocalAgentLoginResult, 'agent'>) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      resolve({ agent, ...result });
+    };
+
+    const child = spawn(definition.command, ['login', '--device-auth'], {
+      cwd: agentWorkspace(agent),
+      env: agentEnvironment(),
+      shell: false,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+
+    agentLoginProcesses.set(agent, child);
+
+    const maybeFinish = () => {
+      if (settled) return;
+
+      const clean = stripAnsi(output);
+      const url = clean.match(/https:\/\/auth\.openai\.com\/codex\/device/)?.[0];
+      const code = clean.match(/\b[A-Z0-9]{4,5}-[A-Z0-9]{4,5}\b/)?.[0];
+
+      if (!url || !code) {
+        return;
+      }
+
+      void shell.openExternal(url).catch(() => undefined);
+      finish({
+        ok: true,
+        url,
+        code,
+        output: redactSecret(clean.slice(0, LOCAL_AGENT_OUTPUT_LIMIT), internalSecretValues()),
+      });
+    };
+
+    child.stdout?.on('data', (chunk: Buffer) => {
+      output += chunk.toString().slice(0, LOCAL_AGENT_OUTPUT_LIMIT * 2);
+      maybeFinish();
+    });
+    child.stderr?.on('data', (chunk: Buffer) => {
+      output += chunk.toString().slice(0, LOCAL_AGENT_OUTPUT_LIMIT * 2);
+      maybeFinish();
+    });
+    child.on('error', () => {
+      agentLoginProcesses.delete(agent);
+      finish({ ok: false, error: `${definition.command} could not be started.` });
+    });
+    child.on('close', () => {
+      agentLoginProcesses.delete(agent);
+      if (!settled) {
+        finish({ ok: false, error: `${definition.command} ended before showing a sign-in link.` });
+      }
+    });
+    timer = setTimeout(() => {
+      if (!settled) {
+        child.kill();
+        agentLoginProcesses.delete(agent);
+        finish({ ok: false, error: 'Codex sign-in did not start in time.' });
+      }
+    }, 15000);
+  });
 }
 
 function runAgentVersion(agent: LocalAgentId): Promise<{ available: boolean; version?: string; detail: string }> {
@@ -2147,13 +2273,14 @@ async function localAgentStatuses(): Promise<LocalAgentStatus[]> {
   return Promise.all(
     LOCAL_AGENT_IDS.map(async (id) => {
       const definition = LOCAL_AGENT_DEFINITIONS[id];
-      const status = await runAgentVersion(id);
+      const [status, authenticated] = await Promise.all([runAgentVersion(id), agentAuthenticated(id)]);
 
       return {
         id,
         label: definition.label,
         shortLabel: definition.shortLabel,
         available: status.available,
+        authenticated,
         version: status.version,
         detail: status.detail,
         authLabel: definition.authLabel,
@@ -2233,6 +2360,17 @@ async function handleAgentRoute(request: Request, pathname: string, method: stri
     return jsonResponse({ agents: await localAgentStatuses() }, 200, CORS_HEADERS);
   }
 
+  if (pathname === '/agents/login' && method === 'POST') {
+    const body = await readBoundedJson(request, 32_768);
+    const validation = validateAgentLoginInput(body);
+
+    if (!validation.ok) {
+      return jsonResponse({ error: validation.error }, validation.status, CORS_HEADERS);
+    }
+
+    return jsonResponse(await runAgentLogin(validation.agent), 200, CORS_HEADERS);
+  }
+
   if (pathname === '/agents/run' && method === 'POST') {
     const body = await readBoundedJson(request, 32_768);
     const validation = validateAgentRunInput(body);
@@ -2248,6 +2386,14 @@ async function handleAgentRoute(request: Request, pathname: string, method: stri
       return jsonResponse(
         { error: status?.detail ?? `${LOCAL_AGENT_DEFINITIONS[agent].command} is not available.` },
         400,
+        CORS_HEADERS,
+      );
+    }
+
+    if (status.authenticated === false) {
+      return jsonResponse(
+        { error: 'Connect Codex to your ChatGPT account before running a task.' },
+        401,
         CORS_HEADERS,
       );
     }

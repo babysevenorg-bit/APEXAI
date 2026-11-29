@@ -101,6 +101,7 @@ export interface LocalAgentStatus {
   label: string;
   shortLabel: string;
   available: boolean;
+  authenticated?: boolean;
   version?: string;
   detail: string;
   authLabel: string;
@@ -114,4 +115,14 @@ export interface LocalAgentRunResult {
   output: string;
   error?: string;
   durationMs: number;
+}
+
+/** Result of the fixed Codex ChatGPT device-login flow started from Apex. */
+export interface LocalAgentLoginResult {
+  ok: boolean;
+  agent: LocalAgentId;
+  url?: string;
+  code?: string;
+  output?: string;
+  error?: string;
 }

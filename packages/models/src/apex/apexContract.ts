@@ -197,6 +197,19 @@ export function validateAgentRunInput(body: Record<string, unknown>): AgentRunVa
   return { ok: true, agent: body.agent, prompt };
 }
 
+export type AgentLoginValidation =
+  | { ok: true; agent: 'codex' }
+  | { ok: false; status: number; error: string };
+
+/** Only Codex has an in-app ChatGPT device-login adapter; no command is accepted. */
+export function validateAgentLoginInput(body: Record<string, unknown>): AgentLoginValidation {
+  if (body.agent !== 'codex') {
+    return { ok: false, status: 400, error: 'Codex is the only agent with in-app ChatGPT sign-in.' };
+  }
+
+  return { ok: true, agent: 'codex' };
+}
+
 export function maskApiKey(apiKey: string): string {
   if (apiKey.length <= 10) {
     return `${apiKey.slice(0, 2)}••••`;

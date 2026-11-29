@@ -20,7 +20,12 @@ export type {
 } from "./apexLocalProviders";
 
 export { APEX_SECRET_ENV_KEYS, LOCAL_AGENT_IDS, isLocalAgentId } from "./apexLocalAgents";
-export type { LocalAgentId, LocalAgentStatus, LocalAgentRunResult } from "./apexLocalAgents";
+export type {
+  LocalAgentId,
+  LocalAgentLoginResult,
+  LocalAgentStatus,
+  LocalAgentRunResult
+} from "./apexLocalAgents";
 
 export {
   apexCorsHeaders,
@@ -28,6 +33,7 @@ export {
   isAllowedApexOrigin,
   rankAutoCandidates,
   resolveChatCompletionModel,
+  validateAgentLoginInput,
   validateAgentRunInput,
   validateProviderCredentialInput,
   withApexCors
@@ -37,6 +43,7 @@ export {
   redactSecret as redactApexSecret
 } from "./apexContract";
 export type {
+  AgentLoginValidation,
   AgentRunValidation,
   ModelProfileView as ApexModelProfileView,
   ProviderCredentialValidation,

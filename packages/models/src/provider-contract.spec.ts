@@ -6,11 +6,17 @@ import {
   isProviderId,
   PROVIDER_IDS,
   rankAutoCandidates,
+  validateAgentLoginInput,
+  validateAgentRunInput,
   validateProviderCredentialInput,
   withApexCors,
   type ProviderCredential
 } from "./index";
 import { APEX_PROVIDER_IDS } from "../../../vendor/bolt/app/lib/common/apexLocalProviders";
+import {
+  validateAgentLoginInput as validateDesktopAgentLoginInput,
+  validateAgentRunInput as validateDesktopAgentRunInput
+} from "../../../vendor/bolt/electron/main/utils/apex-local-contract";
 
 const fetchMock = vi.fn<typeof fetch>();
 
@@ -51,6 +57,29 @@ describe("Apex web provider contract", () => {
   it("matches the desktop origin gate", () => {
     expect(isAllowedApexOrigin("http://localhost:5173")).toBe(true);
     expect(isAllowedApexOrigin("https://evil.example")).toBe(false);
+  });
+
+  it("allowlists Codex sign-in and preserves the one-time run approval gate", () => {
+    expect(validateAgentLoginInput({ agent: "codex" })).toEqual({ ok: true, agent: "codex" });
+    expect(validateAgentLoginInput({ agent: "claude-code" })).toMatchObject({ ok: false, status: 400 });
+    expect(validateAgentRunInput({ agent: "codex", prompt: " Review ", confirmed: true })).toEqual({
+      ok: true,
+      agent: "codex",
+      prompt: "Review"
+    });
+    expect(validateAgentRunInput({ agent: "codex", prompt: "Review" })).toMatchObject({ ok: false, status: 403 });
+
+    expect(validateDesktopAgentLoginInput({ agent: "codex" })).toEqual({ ok: true, agent: "codex" });
+    expect(validateDesktopAgentLoginInput({ agent: "gemini-cli" })).toMatchObject({ ok: false, status: 400 });
+    expect(validateDesktopAgentRunInput({ agent: "codex", prompt: "Review", confirmed: true })).toEqual({
+      ok: true,
+      agent: "codex",
+      prompt: "Review"
+    });
+    expect(validateDesktopAgentRunInput({ agent: "codex", prompt: "Review" })).toMatchObject({
+      ok: false,
+      status: 403
+    });
   });
 
   it("overrides adapter CORS headers on streamed responses", async () => {
