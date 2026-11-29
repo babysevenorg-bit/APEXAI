@@ -15,6 +15,7 @@ import { removeSecureCookie, setSecureCookie } from '~/lib/api/secure-cookies';
 import { playAgentDoneSound, playAgentAttentionSound } from '~/lib/audio/notificationSounds';
 import { DEFAULT_AGENT_EFFORT, normalizeAgentEffort } from '~/lib/common/agentEffort';
 import { isServerAgentTool } from '~/lib/common/agentLoop';
+import { APEX_LOCAL_AGENTS_UPDATED_EVENT } from '~/lib/common/apexLocalAgents';
 import type { LocalAgentId, LocalAgentRunResult, LocalAgentStatus } from '~/lib/common/apexLocalAgents';
 import {
   APEX_QUESTION_TOOL,
@@ -331,10 +332,12 @@ export const ChatImpl = memo(
 
       void loadLocalAgents();
       window.addEventListener('focus', loadLocalAgents);
+      window.addEventListener(APEX_LOCAL_AGENTS_UPDATED_EVENT, loadLocalAgents);
 
       return () => {
         cancelled = true;
         window.removeEventListener('focus', loadLocalAgents);
+        window.removeEventListener(APEX_LOCAL_AGENTS_UPDATED_EVENT, loadLocalAgents);
       };
     }, []);
 

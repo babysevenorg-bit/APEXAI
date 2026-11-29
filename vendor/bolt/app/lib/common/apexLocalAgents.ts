@@ -6,6 +6,9 @@
 
 export const LOCAL_AGENT_IDS = ['codex', 'claude-code', 'gemini-cli'] as const;
 
+/** Fired after settings change agent auth so the main prompt refreshes immediately. */
+export const APEX_LOCAL_AGENTS_UPDATED_EVENT = 'apex:local-agents-updated';
+
 export type LocalAgentId = (typeof LOCAL_AGENT_IDS)[number];
 
 /**

@@ -3,6 +3,7 @@ import type { IconType } from 'react-icons';
 import { SiClaudecode, SiGooglegemini } from 'react-icons/si';
 import { TbBrandOpenai } from 'react-icons/tb';
 import { toast } from 'react-toastify';
+import { APEX_LOCAL_AGENTS_UPDATED_EVENT } from '~/lib/common/apexLocalAgents';
 import type {
   LocalAgentId,
   LocalAgentLoginResult,
@@ -195,6 +196,7 @@ const ApexConnectionDialog: React.FC<ApexConnectionDialogProps> = ({ open, onClo
       const payload = (await response.json()) as { agents?: LocalAgentStatus[] };
       const agents = payload.agents ?? [];
       setAgentStatuses(agents);
+      window.dispatchEvent(new Event(APEX_LOCAL_AGENTS_UPDATED_EVENT));
       setAgentConnected(Boolean(agents.find((agent) => agent.id === 'codex')?.authenticated));
       setAgentSelected((current) => {
         const available = agents.find((agent) => agent.available);
@@ -539,6 +541,7 @@ const ApexConnectionDialog: React.FC<ApexConnectionDialogProps> = ({ open, onClo
             const payload = (await response.json()) as { agents?: LocalAgentStatus[] };
             const agents = payload.agents ?? [];
             setAgentStatuses(agents);
+            window.dispatchEvent(new Event(APEX_LOCAL_AGENTS_UPDATED_EVENT));
 
             const codex = agents.find((agent) => agent.id === 'codex');
 
