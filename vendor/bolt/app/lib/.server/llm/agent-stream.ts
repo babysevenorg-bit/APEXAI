@@ -71,7 +71,7 @@ export function withAgentToolCallRecovery(
                   recoveryChoice.type === 'tool' ? `Call ${recoveryChoice.toolName}.` : 'Call an available tool.';
 
                 const retryGuidance = previousAttemptTruncated
-                  ? 'Your previous response reached the output limit before completing a tool call. Make one call with concise arguments and omit any preamble. For a large edit, make the first small, valid change in this call and finish the rest in later calls. Aim for about 10 lines of code in this call.'
+                  ? 'Your previous response reached the output limit before completing a tool call. Make one call with concise arguments and omit any preamble. For a large edit, write one small complete file per call and finish the rest in later calls. Use real line breaks and semicolons; never collapse source onto one line. Aim for about 10 lines of code in this call.'
                   : 'Your previous response did not call a required tool.';
 
                 const correction = `${retryGuidance} ${requiredTool} Use the native tools interface and follow its input schema exactly. If native tool calling is unavailable, return only one complete JSON object of the form {"name":"<tool name>","parameters":{...}} or one <tool_call>...</tool_call> block with no surrounding explanation. Apex can validate and recover that call.`;
@@ -655,6 +655,36 @@ function recoverXmlCalls(text: string): RecoveredCall[] {
 
     if (nestedJson.length > 0) {
       calls.push(...nestedJson);
+      continue;
+    }
+
+    /*
+     * Small models often print `<function=project_write_file>{...}</function>`
+     * instead of a native call. The body is an argument object, not a tool call.
+     */
+    const functionTag = /<function\s*=\s*([^>\s]+)\s*>([\s\S]*?)<\/function\s*>/i.exec(body);
+
+    if (functionTag) {
+      const functionName = decodeXmlEntities(functionTag[1]).trim();
+      const parsedBody = parseAnyJson(functionTag[2].trim());
+      const nestedFunctionCalls = candidateCallsFromJson(parsedBody);
+
+      if (nestedFunctionCalls.length > 0) {
+        calls.push(...nestedFunctionCalls);
+      } else {
+        const args = toRecord(parsedBody);
+
+        if (args) {
+          calls.push({ name: functionName, input: args });
+        } else {
+          const input = parseFunctionParameters(body);
+
+          if (Object.keys(input).length > 0) {
+            calls.push({ name: functionName, input });
+          }
+        }
+      }
+
       continue;
     }
 

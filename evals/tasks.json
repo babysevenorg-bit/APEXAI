@@ -8,6 +8,20 @@
       "checks": ["build", "has-hero", "has-pricing", "has-faq", "responsive"]
     },
     {
+      "id": "customer-portal-001",
+      "kind": "website",
+      "prompt": "Build a customer portal with a public landing page that leads to user login and signup, plus a separate admin login and admin panel that is never part of the user navigation",
+      "checks": [
+        "build",
+        "public landing page",
+        "user login",
+        "user signup",
+        "separate admin login",
+        "admin.?role.?guard",
+        "no-raw-secrets"
+      ]
+    },
+    {
       "id": "dashboard-delivery-001",
       "kind": "dashboard",
       "prompt": "An internal dashboard for a delivery company with drivers, vehicles, and jobs",

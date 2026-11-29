@@ -148,3 +148,181 @@ export function restoreEscapedLineBreaks(value: string): string | undefined {
 
   return restored + value.slice(cursor);
 }
+
+type SourceSpan = { text: string; code: boolean };
+
+/** Split source into code and non-code spans so repairs never touch strings or comments. */
+function sourceCodeSpans(value: string): SourceSpan[] {
+  const spans: SourceSpan[] = [];
+
+  let start = 0;
+  let state: ScanState = 'code';
+  let regexClass = false;
+  let lastToken = '';
+
+  const push = (end: number, code: boolean) => {
+    if (end > start) {
+      spans.push({ text: value.slice(start, end), code });
+      start = end;
+    }
+  };
+
+  for (let index = 0; index < value.length; index++) {
+    const char = value[index];
+
+    if (state === 'code') {
+      if (char === "'" || char === '"' || char === '`') {
+        push(index, true);
+        state = char === "'" ? 'single' : char === '"' ? 'double' : 'template';
+      } else if (char === '/' && value[index + 1] === '/') {
+        push(index, true);
+        state = 'line-comment';
+        index++;
+      } else if (char === '/' && value[index + 1] === '*') {
+        push(index, true);
+        state = 'block-comment';
+        index++;
+      } else if (char === '/' && startsRegex(lastToken)) {
+        push(index, true);
+        state = 'regex';
+        regexClass = false;
+      } else if (!/\s/.test(char)) {
+        lastToken = /\w/.test(char) ? lastToken + char : char;
+      }
+
+      continue;
+    }
+
+    if (state === 'regex') {
+      if (char === '\\') {
+        index++;
+      } else if (char === '[') {
+        regexClass = true;
+      } else if (char === ']') {
+        regexClass = false;
+      } else if (char === '/' && !regexClass) {
+        push(index + 1, false);
+        state = 'code';
+        lastToken = '/';
+      }
+
+      continue;
+    }
+
+    if (state === 'line-comment') {
+      if (char === '\n' || char === '\r') {
+        push(index, false);
+        state = 'code';
+        lastToken = '/';
+      }
+
+      continue;
+    }
+
+    const quote = state === 'single' ? "'" : state === 'double' ? '"' : state === 'block-comment' ? '*' : '`';
+
+    if (state === 'block-comment') {
+      if (char === '*' && value[index + 1] === '/') {
+        push(index + 2, false);
+        state = 'code';
+        lastToken = '/';
+        index++;
+      }
+
+      continue;
+    }
+
+    if (char === '\\') {
+      index++;
+    } else if (char === quote) {
+      push(index + 1, false);
+      state = 'code';
+      lastToken = quote;
+    }
+  }
+
+  push(value.length, state === 'code');
+
+  return spans;
+}
+
+const DECLARATION_START = /^(?:import|export|declare|abstract|interface|type|const|let|var|function|class|enum)\b/;
+const FIELD_START = /(?:readonly\s+)?[A-Za-z_$][\w$]*\??\s*:/;
+
+/**
+ * Repair source that a small model collapsed onto one line. The result is only
+ * used when a full syntax check passes, so malformed guesses are never saved.
+ */
+export function repairCollapsedDeclarations(value: string): string | undefined {
+  const spans = sourceCodeSpans(value);
+
+  let changed = false;
+  let lastMeaningful = '';
+
+  const repaired = spans.map((span) => {
+    if (!span.code) {
+      const trimmed = span.text.replace(/\s+$/, '');
+
+      if (trimmed) {
+        lastMeaningful = trimmed[trimmed.length - 1];
+      }
+
+      return span.text;
+    }
+
+    let text = span.text;
+
+    const leading = /^\s+/.exec(text)?.[0];
+
+    if (leading && DECLARATION_START.test(text.slice(leading.length)) && /[;}\])'"`]/.test(lastMeaningful)) {
+      text = `\n${text.slice(leading.length)}`;
+      changed = true;
+    }
+
+    text = text
+      .replace(/([;}])\s*(?=(?:export|declare|interface|type|const|let|var|function|class|enum)\b)/g, '$1\n')
+      .replace(/(['"`\]\)])\s+(?=(?:import|export|interface|type|const|let|var|function|class)\b)/g, '$1\n');
+
+    text = text.replace(
+      /((?:\bexport\s+)?(?:\bdeclare\s+)?(?:interface|type)\s+[A-Za-z_$][\w$]*(?:\s*<[^<>{};]*>)?(?:\s+extends\s+[A-Za-z_$][\w$<>,.\s]*)?\s*(?:=\s*)?)\{([^{}]*)\}/g,
+      (match, prefix: string, body: string) => {
+        if (/[\r\n;]/.test(body)) {
+          return match;
+        }
+
+        const fields = body
+          .trim()
+          .split(new RegExp(`\\s+(?=${FIELD_START.source})`))
+          .map((field) => field.trim().replace(/;+$/, ''));
+
+        for (let index = 0; index < fields.length - 1; index++) {
+          if (fields[index] === 'readonly') {
+            fields[index] = `readonly ${fields.splice(index + 1, 1)[0]}`;
+          }
+        }
+
+        if (fields.length < 2 || !fields.every((field) => FIELD_START.test(field))) {
+          return match;
+        }
+
+        changed = true;
+
+        return `${prefix}{\n${fields.map((field) => `  ${field};`).join('\n')}\n}`;
+      },
+    );
+
+    if (text !== span.text) {
+      changed = true;
+    }
+
+    const trimmed = text.replace(/\s+$/, '');
+
+    if (trimmed) {
+      lastMeaningful = trimmed[trimmed.length - 1];
+    }
+
+    return text;
+  });
+
+  return changed ? repaired.join('') : undefined;
+}

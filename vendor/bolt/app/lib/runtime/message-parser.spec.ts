@@ -208,6 +208,31 @@ describe('malformed actions', () => {
 });
 
 describe('EnhancedStreamingMessageParser', () => {
+  it('renders a printed JSON project_write_file call as a file action', () => {
+    const callbacks = {
+      onArtifactOpen: vi.fn(),
+      onArtifactClose: vi.fn(),
+      onActionOpen: vi.fn(),
+      onActionClose: vi.fn(),
+    };
+
+    const parser = new EnhancedStreamingMessageParser({ callbacks });
+
+    const output = parser.parse(
+      'test_id',
+      '<tool_call>{"name":"project_write_file","arguments":{"path":"src/Feature.ts","content":"export interface Feature { title: string }"}}</tool_call>',
+    );
+
+    expect(output).not.toContain('unsupported tool call');
+    expect(callbacks.onActionOpen).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: expect.objectContaining({
+          type: 'file',
+        }),
+      }),
+    );
+  });
+
   it('should detect shell commands in code blocks', () => {
     const callbacks = {
       onArtifactOpen: vi.fn(),

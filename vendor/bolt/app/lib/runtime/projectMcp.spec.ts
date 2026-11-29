@@ -720,7 +720,7 @@ describe('targeted project file edits', () => {
     expect(saveFileContent).not.toHaveBeenCalled();
   });
 
-  it('rejects invalid patches and flattened source replacements before saving', async () => {
+  it('rejects invalid patches and repairs flattened source replacements before saving', async () => {
     await prepare();
 
     const patch = await bridge!.callTool('project_patch_file', {
@@ -729,6 +729,11 @@ describe('targeted project file edits', () => {
       oldText: 'button: blue',
       newText: 'button: <',
     });
+
+    expect(patch.isError).toBe(true);
+    expect(patch.content).toEqual([{ type: 'text', text: expect.stringContaining('File was not saved') }]);
+    expect(saveFileContent).not.toHaveBeenCalled();
+
     const replacement = await bridge!.callTool('project_write_file', {
       path: 'src/App.tsx',
       replacementReason: 'Replace the starter with the requested page.',
@@ -736,12 +741,11 @@ describe('targeted project file edits', () => {
         "import { ArrowRight } from 'lucide-react' function App() { return <main>Hello</main>; } export default App;",
     });
 
-    for (const result of [patch, replacement]) {
-      expect(result.isError).toBe(true);
-      expect(result.content).toEqual([{ type: 'text', text: expect.stringContaining('File was not saved') }]);
-    }
-    expect(saveFileContent).not.toHaveBeenCalled();
-    expect(workbenchStore.files.get()['/home/project/src/App.tsx']).toMatchObject({ content: original });
+    expect(replacement.isError).not.toBe(true);
+    expect(saveFileContent).toHaveBeenCalledExactlyOnceWith(
+      '/home/project/src/App.tsx',
+      "import { ArrowRight } from 'lucide-react'\nfunction App() { return <main>Hello</main>; }\nexport default App;",
+    );
   });
 
   it('rejects malformed new source files before creating them', async () => {

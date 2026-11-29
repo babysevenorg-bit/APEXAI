@@ -791,6 +791,29 @@ describe('printed tool call recovery', () => {
     });
   });
 
+  it('recovers a function tag whose body is a JSON argument object', () => {
+    const calls = recoverToolCallsFromText(
+      [
+        '<tool_call>',
+        '<function=project_write_file>',
+        '{"path":"src/types/feature.ts","content":"export interface Feature { title: string }"}',
+        '</function>',
+        '</tool_call>',
+      ].join(''),
+      printedTools,
+      { type: 'required' },
+    );
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({
+      name: 'project_write_file',
+      input: {
+        path: 'src/types/feature.ts',
+        content: 'export interface Feature { title: string }',
+      },
+    });
+  });
+
   it('keeps JSON-looking file content as a string when recovering printed calls', () => {
     const calls = recoverToolCallsFromText(
       [

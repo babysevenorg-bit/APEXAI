@@ -42,10 +42,31 @@ describe('project source validation', () => {
     await expect(validateProjectSource('src/text.ts', source)).resolves.toEqual({ content: source });
   });
 
-  it('rejects the flattened import and function shown in the failed preview', async () => {
+  it('repairs the flattened import and function shown in the failed preview', async () => {
     await expect(
       validateProjectSource('src/App.tsx', "import { ArrowRight } from 'lucide-react' function App() {}"),
-    ).rejects.toThrow(/File was not saved.*one line.*smaller complete modules/);
+    ).resolves.toEqual({
+      content: "import { ArrowRight } from 'lucide-react'\nfunction App() {}",
+      sourceRepair: expect.stringContaining('collapsed imports'),
+    });
+  });
+
+  it('repairs collapsed type fields instead of rejecting the whole file', async () => {
+    await expect(
+      validateProjectSource(
+        'src/types/feature.ts',
+        'export interface Feature { title: string description: string icon: string }',
+      ),
+    ).resolves.toEqual({
+      content: [
+        'export interface Feature {',
+        '  title: string;',
+        '  description: string;',
+        '  icon: string;',
+        '}',
+      ].join('\n'),
+      sourceRepair: expect.stringContaining('collapsed imports'),
+    });
   });
 
   it('rejects incomplete JSX while allowing non-JS files to use their own syntax', async () => {

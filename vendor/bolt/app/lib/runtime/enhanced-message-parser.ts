@@ -8,7 +8,7 @@ const XML_TOOL_CALL_OPEN = '<tool_call>';
 const XML_TOOL_CALL_CLOSE = '</tool_call>';
 
 const UNSUPPORTED_TOOL_CALL_NOTICE =
-  'The selected model returned an unsupported tool call instead of a Apex file action. Choose a model with tool-calling support or ask it to use a Apex artifact.';
+  'The selected model returned an unsupported tool call instead of an Apex file action. Choose a model with tool-calling support or ask it to use an Apex artifact.';
 
 interface TextFileWrite {
   filePath: string;
@@ -352,6 +352,30 @@ export class EnhancedStreamingMessageParser extends StreamingMessageParser {
   }
 
   private _parseXmlFileCall(callBlock: string): TextFileWrite[] {
+    const jsonCall = callBlock.match(/^\s*(\{[\s\S]*\})\s*$/);
+
+    if (jsonCall) {
+      try {
+        const parsed = JSON.parse(jsonCall[1]) as Record<string, unknown>;
+        const toolName = String(parsed.name ?? parsed.toolName ?? 'project_write_file');
+        const args = (parsed.arguments ?? parsed.parameters ?? parsed) as Record<string, unknown>;
+        const filePath = args.filePath ?? args.file_path ?? args.path;
+        const content = args.body ?? args.content ?? args.code;
+
+        if (/^(?:project_write_file|write_file|writefile|file)$/i.test(toolName)) {
+          if (typeof filePath === 'string' && typeof content === 'string') {
+            const normalizedPath = normalizeProjectFilePath(filePath);
+
+            return normalizedPath ? [{ filePath: normalizedPath, content }] : [];
+          }
+
+          return [];
+        }
+      } catch {
+        return [];
+      }
+    }
+
     const functionMatch = callBlock.match(/<function\s*=\s*([^>\s]+)\s*>/i);
 
     if (!functionMatch) {

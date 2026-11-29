@@ -1,4 +1,4 @@
-import { restoreEscapedLineBreaks } from '~/lib/common/sourceText';
+import { repairCollapsedDeclarations, restoreEscapedLineBreaks } from '~/lib/common/sourceText';
 
 /** Stable revision for exact file concurrency checks without asking the model to copy the whole file. */
 export async function getFileRevision(content: string): Promise<string> {
@@ -38,15 +38,38 @@ export async function validateProjectSource(
   } catch (error) {
     const corrected = /\.tsx$/i.test(filePath) ? fixEarlyJsxMapBrace(content, error) : undefined;
     const withLineBreaks = restoreEscapedLineBreaks(content);
+    const repairs: Array<{ source: string; message: string }> = [];
 
     if (withLineBreaks) {
-      try {
-        await parse(withLineBreaks);
+      repairs.push({
+        source: withLineBreaks,
+        message: 'Converted escaped line breaks in the generated source to real line breaks.',
+      });
 
-        return {
-          content: withLineBreaks,
-          sourceRepair: 'Converted escaped line breaks in the generated source to real line breaks.',
-        };
+      const structured = repairCollapsedDeclarations(withLineBreaks);
+
+      if (structured) {
+        repairs.push({
+          source: structured,
+          message: 'Restored line breaks and separators between collapsed imports, declarations, and type fields.',
+        });
+      }
+    } else {
+      const structured = repairCollapsedDeclarations(content);
+
+      if (structured) {
+        repairs.push({
+          source: structured,
+          message: 'Restored line breaks and separators between collapsed imports, declarations, and type fields.',
+        });
+      }
+    }
+
+    for (const repair of repairs) {
+      try {
+        await parse(repair.source);
+
+        return { content: repair.source, sourceRepair: repair.message };
       } catch {
         // Only save the repair when the whole file parses.
       }
@@ -76,7 +99,7 @@ export async function validateProjectSource(
       ? 'Keep the whole .map() inside the JSX expression, as in {([... ] as const).map(item => ...)}.'
       : flattened
         ? 'The source arrived on one line with missing statement separators. Resend complete code with real line breaks between imports and declarations. If a long response is cut off, split it into smaller complete modules.'
-        : 'Fix the generated code, preserve real line breaks, and retry.';
+        : 'Fix the generated code, preserve real line breaks and statement separators, and retry with a smaller complete file if the response was cut off.';
     throw new Error(`Syntax check failed for ${filePath}: ${detail}. File was not saved. ${hint}`);
   }
 }

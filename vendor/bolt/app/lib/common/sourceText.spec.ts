@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { restoreEscapedLineBreaks } from './sourceText';
+import { repairCollapsedDeclarations, restoreEscapedLineBreaks } from './sourceText';
 
 describe('restoreEscapedLineBreaks', () => {
   it('returns undefined when the source already has real line breaks', () => {
@@ -39,5 +39,33 @@ describe('restoreEscapedLineBreaks', () => {
     expect(restoreEscapedLineBreaks('const re = /a\\nb/;\\nexport default re;')).toBe(
       'const re = /a\\nb/;\nexport default re;',
     );
+  });
+});
+
+describe('repairCollapsedDeclarations', () => {
+  it('restores separators between a collapsed import and interface fields', () => {
+    const source =
+      "import { Feature } from '../types/feature' export interface FeatureCardProps { title: string feature: Feature readonly icon?: string }";
+
+    expect(repairCollapsedDeclarations(source)).toBe(
+      [
+        "import { Feature } from '../types/feature'",
+        'export interface FeatureCardProps {',
+        '  title: string;',
+        '  feature: Feature;',
+        '  readonly icon?: string;',
+        '}',
+      ].join('\n'),
+    );
+  });
+
+  it('does not rewrite declaration-looking text inside a string literal', () => {
+    const source = 'export const label = "export interface X { a: string b: string }";';
+    expect(repairCollapsedDeclarations(source)).toBeUndefined();
+  });
+
+  it('returns undefined for already separated source', () => {
+    const source = "import React from 'react';\nexport const App = () => null;";
+    expect(repairCollapsedDeclarations(source)).toBeUndefined();
   });
 });
