@@ -24,6 +24,7 @@ import LocalProvidersTab from '~/components/@settings/tabs/providers/local/Local
 import SettingsTab from '~/components/@settings/tabs/settings/SettingsTab';
 import SpiderTab from '~/components/@settings/tabs/spider/SpiderTab';
 import SupabaseTab from '~/components/@settings/tabs/supabase/SupabaseTab';
+import TemplateMarketplaceTab from '~/components/@settings/tabs/templates/TemplateMarketplaceTab';
 import VercelTab from '~/components/@settings/tabs/vercel/VercelTab';
 import { DialogTitle } from '~/components/ui/Dialog';
 import { DocumentationPanel } from '~/components/ui/DocumentationPanel';
@@ -52,7 +53,7 @@ const BetaLabel = () => (
 const NAV_GROUPS: { label: string; tabs: TabType[] }[] = [
   { label: 'Preferences', tabs: ['settings'] },
   { label: 'Account', tabs: ['profile', 'notifications'] },
-  { label: 'Workspace', tabs: ['features', 'data', 'local-database', 'event-logs'] },
+  { label: 'Workspace', tabs: ['features', 'data', 'local-database', 'templates', 'event-logs'] },
   { label: 'AI Providers', tabs: ['cloud-providers', 'local-providers'] },
   { label: 'Integrations', tabs: ['connectors', 'mcp'] },
   { label: 'Extensions', tabs: ['plugins', 'spider'] },
@@ -171,6 +172,8 @@ export const ControlPanel = ({ open, onClose, initialTab }: ControlPanelProps) =
         return <McpTab />;
       case 'plugins':
         return <PluginTab />;
+      case 'templates':
+        return <TemplateMarketplaceTab />;
       case 'spider':
         return <SpiderTab />;
 

@@ -7,6 +7,7 @@
  * now ships text-only, locally versioned scaffolds so files exist before the
  * model starts the build and the stack is reproducible offline.
  */
+import { APEX_EXPO_MARKETPLACE_TEMPLATES } from './apexExpoMarketplaceTemplates';
 import type { ApexTemplateFile } from './expoTemplate';
 import { APEX_EXPO_TEMPLATE_FILES } from './expoTemplate';
 
@@ -1174,6 +1175,7 @@ render(() => <App />, document.getElementById('root')!);
 
 /** Every user-facing starter now resolves to a local Apex-owned scaffold. */
 export const APEX_LOCAL_TEMPLATES: Record<string, ApexTemplateFile[]> = {
+  ...APEX_EXPO_MARKETPLACE_TEMPLATES,
   'local:apex-expo-sdk-58': withApexInstructions(
     APEX_EXPO_TEMPLATE_FILES,
     'Expo SDK 58 + Expo Router 58. Add screens under app/.',

@@ -447,7 +447,7 @@ export const ChatBox: React.FC<ChatBoxProps> = (props) => {
             )}
           </div>
           <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-bolt-elements-textSecondary">
-            <span>Permission: workspace-write only</span>
+            <span>Permission: file edits only</span>
             <span>Sign-in: your own CLI</span>
             <span>Apex keys: never shared</span>
             {props.localAgentRun.fileCount ? <span>{props.localAgentRun.fileCount} project files</span> : null}

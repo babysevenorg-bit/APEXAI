@@ -52,6 +52,23 @@
         "penguin-storage",
         "no-raw-secrets"
       ]
+    },
+    {
+      "id": "expo-marketplace-001",
+      "kind": "mobile",
+      "prompt": "Curated Expo Go marketplace with local scaffolds for base, glass launch, onboarding, auth, OTP, dashboard, UI kit, chatbot, and full-stack apps",
+      "checks": [
+        "build",
+        "expo-router",
+        "glassmorphism",
+        "onboarding",
+        "otp",
+        "dashboard",
+        "chatbot",
+        "full stack",
+        "MIT",
+        "no-raw-secrets"
+      ]
     }
   ]
 }

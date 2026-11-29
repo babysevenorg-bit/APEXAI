@@ -16,6 +16,7 @@ export type ApexSettingsTab =
   | 'cloud-providers'
   | 'local-providers'
   | 'plugins'
+  | 'templates'
   | 'spider'
   | 'mcp'
   | 'connectors';

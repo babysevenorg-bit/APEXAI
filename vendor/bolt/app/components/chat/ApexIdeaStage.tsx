@@ -4,6 +4,7 @@ import { ApexDisco } from './ApexDisco';
 import { ApexIdeaPopover } from './ApexIdeaPopover';
 import styles from './ApexIdeaStage.module.scss';
 import { ApexTemplatePopover } from './ApexTemplatePopover';
+import { openApexSettings } from '~/lib/apex-navigation';
 
 const HEADLINE_PHRASES = [
   { lead: 'Hello! How can Apex', accent: 'help today?' },
@@ -125,6 +126,15 @@ export function ApexIdeaStage({ ideasOpen, onIdeasOpenChange, onSelectIdea }: Ap
 
         <div className={styles.actions}>
           <ApexTemplatePopover />
+          <button
+            type="button"
+            className={styles.marketplaceButton}
+            onClick={() => openApexSettings('templates')}
+            title="Open the Apex template marketplace"
+          >
+            <span className="i-ph:sparkles text-sm" aria-hidden="true" />
+            Template Market
+          </button>
           <ApexIdeaPopover
             open={ideasOpen}
             onOpenChange={onIdeasOpenChange}
@@ -182,8 +192,8 @@ export function ApexIdeaStage({ ideasOpen, onIdeasOpenChange, onSelectIdea }: Ap
           ))}
         </div>
         <p className={styles.blankHint}>
-          Templates and ideas are right here. Connected coding agents appear in the engine menu on the main prompt — no
-          API key needed.
+          Templates and ideas are right here, with a curated Expo Go marketplace one click away. Connected coding agents
+          appear in the engine menu on the main prompt — no API key needed.
         </p>
       </div>
     </section>

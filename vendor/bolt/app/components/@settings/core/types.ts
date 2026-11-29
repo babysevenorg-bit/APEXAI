@@ -21,6 +21,7 @@ export type TabType =
   | 'event-logs'
   | 'mcp'
   | 'plugins'
+  | 'templates'
   | 'spider';
 
 export type WindowType = 'user' | 'developer';
@@ -89,6 +90,7 @@ export const TAB_LABELS: Record<TabType, string> = {
   'event-logs': 'Event Logs',
   mcp: 'MCP Servers',
   plugins: 'Plugins',
+  templates: 'Template Marketplace',
   spider: 'Spider',
 };
 

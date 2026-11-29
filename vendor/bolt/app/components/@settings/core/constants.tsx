@@ -12,6 +12,7 @@ import {
   Plug,
   Blocks,
   ShieldCheck,
+  LayoutTemplate,
 } from 'lucide-react';
 import type { TabType } from './types';
 
@@ -70,6 +71,7 @@ export const TAB_ICONS: Record<TabType, React.ComponentType<{ className?: string
   'event-logs': List,
   mcp: Wrench,
   plugins: Blocks,
+  templates: LayoutTemplate,
   spider: ShieldCheck,
 };
 
@@ -91,6 +93,7 @@ export const TAB_LABELS: Record<TabType, string> = {
   'event-logs': 'Event Logs',
   mcp: 'MCP Servers',
   plugins: 'Plugins',
+  templates: 'Template Marketplace',
   spider: 'Spider',
 };
 
@@ -112,6 +115,7 @@ export const TAB_DESCRIPTIONS: Record<TabType, string> = {
   'event-logs': 'View system events and logs',
   mcp: 'Configure MCP (Model Context Protocol) servers',
   plugins: 'Discover, install, and manage plugins',
+  templates: 'Browse curated Expo Go starters and open one in the workbench',
   spider: 'Run Apex Spider, the built-in project security scanner',
 };
 
@@ -138,6 +142,7 @@ export const DEFAULT_TAB_CONFIG = [
 
   // Apex local database manager for the current project
   { id: 'local-database', visible: true, window: 'user' as const, order: 16 },
+  { id: 'templates', visible: true, window: 'user' as const, order: 17 },
 
   // User Window Tabs (In dropdown, initially hidden)
 ];

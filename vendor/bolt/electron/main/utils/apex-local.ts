@@ -53,6 +53,10 @@ import {
   type LocalAgentWorkspaceResult,
 } from '../../../app/lib/common/apexLocalAgents';
 import {
+  GEMINI_CLI_AGENT_SETTINGS,
+  buildLocalAgentInvocation,
+} from '../../../app/lib/common/apexLocalAgentInvocation';
+import {
   apexCorsHeaders,
   DEFAULT_APEX_MODEL,
   DEFAULT_NVIDIA_BASE_URL,
@@ -157,7 +161,16 @@ const LOCAL_AGENT_OUTPUT_LIMIT = 24_000;
 const AGENT_WORKSPACE_BODY_LIMIT = 24 * 1024 * 1024;
 const AGENT_WORKSPACE_MAX_FILES = 500;
 const AGENT_WORKSPACE_FILE_LIMIT = 512_000;
-const AGENT_WORKSPACE_IGNORED_DIRS = new Set(['node_modules', '.git', 'dist', 'build', '.expo', '.apex', 'coverage']);
+const AGENT_WORKSPACE_IGNORED_DIRS = new Set([
+  'node_modules',
+  '.git',
+  'dist',
+  'build',
+  '.expo',
+  '.apex',
+  '.gemini',
+  'coverage',
+]);
 
 let cachedAppSecret: string | null = null;
 
@@ -2509,23 +2522,18 @@ async function runLocalAgent(
 ): Promise<LocalAgentRunResult> {
   const definition = LOCAL_AGENT_DEFINITIONS[agent];
   const cwd = agentWorkspace(agent);
+  const invocation = buildLocalAgentInvocation(agent, cwd, prompt);
+
+  if (agent === 'gemini-cli') {
+    // Gemini reads its built-in tool allowlist from this ignored workspace file.
+    // It is not project content and must never be copied back for review.
+    const geminiDirectory = path.join(cwd, '.gemini');
+    mkdirSync(geminiDirectory, { recursive: true });
+    writeFileSync(path.join(geminiDirectory, 'settings.json'), GEMINI_CLI_AGENT_SETTINGS, 'utf8');
+  }
+
   const before = agentWorkspaceFiles(cwd);
-  const task = `Apex approved task. Work in the current directory, which mirrors the user's visible Apex project. Edit those files directly and keep changes reviewable. If the directory is empty, create the project from scratch here instead of asking what to build.\n\n${prompt}`;
-  const args =
-    agent === 'codex'
-      ? [
-          'exec',
-          '--approve-for-me',
-          '--skip-git-repo-check',
-          '--ephemeral',
-          '--color',
-          'never',
-          '--json',
-          '-C',
-          cwd,
-          '-',
-        ]
-      : ['-p', task];
+  const { args } = invocation;
 
   return new Promise((resolve) => {
     const started = Date.now();
@@ -2651,7 +2659,7 @@ async function runLocalAgent(
     }, LOCAL_AGENT_TIMEOUT_MS);
     timer.unref?.();
 
-    child.stdin?.end(agent === 'codex' ? task : '');
+    child.stdin?.end(invocation.stdin);
   });
 }
 

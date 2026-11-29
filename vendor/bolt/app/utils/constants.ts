@@ -1,3 +1,4 @@
+import { APEX_EXPO_MARKETPLACE_STARTERS } from './apexExpoMarketplaceTemplates';
 import { LLMManager } from '~/lib/modules/llm/manager';
 import type { Template } from '~/types/template';
 
@@ -36,6 +37,7 @@ PROVIDER_LIST.forEach((provider) => {
 // starter Templates
 
 export const STARTER_TEMPLATES: Template[] = [
+  ...APEX_EXPO_MARKETPLACE_STARTERS,
   {
     name: 'Expo App',
     label: 'Expo App',

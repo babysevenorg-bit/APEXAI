@@ -96,6 +96,28 @@
   margin-top: 1.35rem;
 }
 
+.marketplaceButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.4rem 0.75rem;
+  border: 1px solid rgba(158, 127, 255, 0.42);
+  border-radius: 9999px;
+  background: linear-gradient(135deg, rgba(158, 127, 255, 0.2), rgba(103, 232, 249, 0.08));
+  color: var(--bolt-elements-textPrimary);
+  cursor: pointer;
+  font-size: 0.75rem;
+  font-weight: 600;
+  transition:
+    border-color 0.18s ease,
+    background-color 0.18s ease;
+
+  &:hover {
+    border-color: rgba(129, 140, 248, 0.8);
+    background: rgba(158, 127, 255, 0.28);
+  }
+}
+
 .tabHint {
   color: var(--bolt-elements-textTertiary);
   font-size: 0.75rem;
