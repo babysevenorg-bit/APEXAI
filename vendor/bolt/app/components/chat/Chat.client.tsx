@@ -1594,13 +1594,13 @@ export const ChatImpl = memo(
         updateRun({
           phase: 'running',
           message: prepared.fileCount
-            ? `${label} is working on ${prepared.fileCount} project files…`
+            ? `${label} is working on ${prepared.fileCount} project files with an Apex file snapshot…`
             : `${label} is creating a fresh Apex project…`,
           fileCount: prepared.fileCount,
         });
         replaceAssistant(
           prepared.fileCount
-            ? `Working on ${prepared.fileCount} Apex project files…`
+            ? `Working on ${prepared.fileCount} Apex project files with a file snapshot…`
             : `Creating a fresh Apex project with ${label}…`,
         );
 

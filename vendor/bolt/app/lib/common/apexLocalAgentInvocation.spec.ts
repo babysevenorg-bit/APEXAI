@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { GEMINI_CLI_AGENT_SETTINGS, buildLocalAgentInvocation, localAgentTask } from './apexLocalAgentInvocation';
+import {
+  GEMINI_CLI_AGENT_SETTINGS,
+  buildLocalAgentInvocation,
+  buildWorkspaceSnapshot,
+  localAgentTask,
+} from './apexLocalAgentInvocation';
 
 describe('Apex local agent invocation', () => {
   it('keeps the visible starter template authoritative and forbids terminal work', () => {
@@ -32,6 +37,41 @@ describe('Apex local agent invocation', () => {
     expect(invocation.stdin).toBe(invocation.task);
     expect(invocation.args).not.toContain('--sandbox');
     expect(invocation.args.join(' ')).not.toMatch(/dangerously|shell_tool=true/);
+  });
+
+  it('gives Codex a redacted file snapshot because shell reads are disabled', () => {
+    const invocation = buildLocalAgentInvocation('codex', '/tmp/apex-template', 'What are we building?', {
+      'package.json': '{"name":"glass-launch"}',
+      'app/index.tsx': 'export default function Home() { return null; }',
+      'lib/secrets.ts': 'const key = "nvapi-TESTTESTTESTTEST";',
+    });
+
+    expect(invocation.stdin).toBe(invocation.task);
+    expect(invocation.task).toContain('Apex project snapshot');
+    expect(invocation.task).toContain('Use this snapshot to inspect the project without shell commands');
+    expect(invocation.task).toContain('app/index.tsx');
+    expect(invocation.task).toContain('glass-launch');
+    expect(invocation.task).not.toMatch(/nvapi-[A-Za-z0-9_-]{8,}/);
+  });
+
+  it('caps oversized snapshots without losing the file listing', () => {
+    const files = Object.fromEntries(
+      Array.from({ length: 200 }, (_, index) => [`src/file-${index}.ts`, `export const value = ${index};`]),
+    );
+
+    const snapshot = buildWorkspaceSnapshot(files);
+
+    expect(snapshot).toContain('src/file-0.ts');
+    expect(snapshot).toContain('src/file-199.ts');
+    expect(snapshot).toContain('omitted from this snapshot');
+  });
+
+  it('does not bloat other agents with the Codex snapshot', () => {
+    const invocation = buildLocalAgentInvocation('claude-code', '/tmp/apex-template', 'Polish onboarding', {
+      'package.json': '{"name":"glass-launch"}',
+    });
+
+    expect(invocation.task).not.toContain('Apex project snapshot');
   });
 
   it('restricts Claude Code to file tools in the mirrored workspace', () => {

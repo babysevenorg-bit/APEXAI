@@ -2522,7 +2522,6 @@ async function runLocalAgent(
 ): Promise<LocalAgentRunResult> {
   const definition = LOCAL_AGENT_DEFINITIONS[agent];
   const cwd = agentWorkspace(agent);
-  const invocation = buildLocalAgentInvocation(agent, cwd, prompt);
 
   if (agent === 'gemini-cli') {
     // Gemini reads its built-in tool allowlist from this ignored workspace file.
@@ -2533,6 +2532,12 @@ async function runLocalAgent(
   }
 
   const before = agentWorkspaceFiles(cwd);
+  const invocation = buildLocalAgentInvocation(
+    agent,
+    cwd,
+    prompt,
+    agent === 'codex' ? redactWorkspaceFiles(before) : undefined,
+  );
   const { args } = invocation;
 
   return new Promise((resolve) => {
