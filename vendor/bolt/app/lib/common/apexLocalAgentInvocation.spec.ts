@@ -39,6 +39,38 @@ describe('Apex local agent invocation', () => {
     expect(invocation.args.join(' ')).not.toMatch(/dangerously|shell_tool=true/);
   });
 
+  it('uses a workspace-write shell only when the user opts into commands', () => {
+    const invocation = buildLocalAgentInvocation(
+      'codex',
+      '/tmp/apex-template',
+      'Start the Expo app and run the checks',
+      { 'package.json': '{"name":"glass-launch"}' },
+      { allowCommands: true },
+    );
+
+    expect(invocation.args).toEqual([
+      'exec',
+      '--approve-for-me',
+      '--skip-git-repo-check',
+      '--ephemeral',
+      '--color',
+      'never',
+      '--json',
+      '-c',
+      'features.shell_tool=true',
+      '-c',
+      'sandbox_mode="workspace-write"',
+      '-C',
+      '/tmp/apex-template',
+      '-',
+    ]);
+    expect(invocation.args.join(' ')).not.toMatch(/dangerously|full-access/);
+    expect(invocation.task).toContain('Apex approved task with sandbox commands');
+    expect(invocation.task).toContain('You may run shell commands only inside this mirrored workspace');
+    expect(invocation.task).toContain('Use this snapshot to inspect the project without guessing');
+    expect(invocation.task).not.toContain('Do not use shell commands');
+  });
+
   it('gives Codex a redacted file snapshot because shell reads are disabled', () => {
     const invocation = buildLocalAgentInvocation('codex', '/tmp/apex-template', 'What are we building?', {
       'package.json': '{"name":"glass-launch"}',
@@ -67,11 +99,18 @@ describe('Apex local agent invocation', () => {
   });
 
   it('does not bloat other agents with the Codex snapshot', () => {
-    const invocation = buildLocalAgentInvocation('claude-code', '/tmp/apex-template', 'Polish onboarding', {
-      'package.json': '{"name":"glass-launch"}',
-    });
+    const invocation = buildLocalAgentInvocation(
+      'claude-code',
+      '/tmp/apex-template',
+      'Polish onboarding',
+      {
+        'package.json': '{"name":"glass-launch"}',
+      },
+      { allowCommands: true },
+    );
 
     expect(invocation.task).not.toContain('Apex project snapshot');
+    expect(invocation.task).toContain('Do not use shell commands');
   });
 
   it('restricts Claude Code to file tools in the mirrored workspace', () => {

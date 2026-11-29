@@ -165,6 +165,7 @@ export interface LocalAgentRunView {
   output: string;
   elapsedMs: number;
   fileCount: number;
+  allowCommands?: boolean;
 }
 
 export interface LocalAgentWorkspaceResult {

@@ -175,7 +175,7 @@ export function validateProviderCredentialInput(body: Record<string, unknown>): 
 }
 
 export type AgentRunValidation =
-  | { ok: true; agent: LocalAgentId; prompt: string }
+  | { ok: true; agent: LocalAgentId; prompt: string; allowCommands: boolean }
   | { ok: false; status: number; error: string };
 
 /** Pure approval gate for local CLI agents; no renderer-supplied command is accepted. */
@@ -194,7 +194,12 @@ export function validateAgentRunInput(body: Record<string, unknown>): AgentRunVa
     return { ok: false, status: 403, error: 'Approve this one-time run before starting it.' };
   }
 
-  return { ok: true, agent: body.agent, prompt };
+  return {
+    ok: true,
+    agent: body.agent,
+    prompt,
+    allowCommands: body.agent === 'codex' && body.allowCommands === true,
+  };
 }
 
 export type AgentLoginValidation =

@@ -2432,6 +2432,7 @@ async function localAgentStatuses(): Promise<LocalAgentStatus[]> {
 
 interface AgentRunOptions {
   onEvent?: (event: LocalAgentRunEvent) => void;
+  allowCommands?: boolean;
 }
 
 /** Codex's JSONL events become the same activity labels Apex uses for its own tools. */
@@ -2537,6 +2538,7 @@ async function runLocalAgent(
     cwd,
     prompt,
     agent === 'codex' ? redactWorkspaceFiles(before) : undefined,
+    { allowCommands: options.allowCommands === true && agent === 'codex' },
   );
   const { args } = invocation;
 
@@ -2682,7 +2684,7 @@ async function agentRunGate(agent: LocalAgentId): Promise<{ status: number; erro
   return null;
 }
 
-function agentEventStream(agent: LocalAgentId, prompt: string): Response {
+function agentEventStream(agent: LocalAgentId, prompt: string, allowCommands: boolean): Response {
   const encoder = new TextEncoder();
 
   const stream = new ReadableStream<Uint8Array>({
@@ -2702,10 +2704,12 @@ function agentEventStream(agent: LocalAgentId, prompt: string): Response {
       send({
         type: 'status',
         phase: 'running',
-        message: `${LOCAL_AGENT_DEFINITIONS[agent].shortLabel} is working in your Apex project…`,
+        message: allowCommands
+          ? `${LOCAL_AGENT_DEFINITIONS[agent].shortLabel} is working in your Apex project with sandbox commands…`
+          : `${LOCAL_AGENT_DEFINITIONS[agent].shortLabel} is working in your Apex project…`,
       });
 
-      void runLocalAgent(agent, prompt, { onEvent: send })
+      void runLocalAgent(agent, prompt, { onEvent: send, allowCommands })
         .then((result) => {
           send({ type: 'result', result });
           closed = true;
@@ -2788,7 +2792,7 @@ async function handleAgentRoute(request: Request, pathname: string, method: stri
       return jsonResponse({ error: validation.error }, validation.status, CORS_HEADERS);
     }
 
-    const { agent, prompt } = validation;
+    const { agent, prompt, allowCommands } = validation;
     const gate = await agentRunGate(agent);
 
     if (gate) {
@@ -2796,10 +2800,10 @@ async function handleAgentRoute(request: Request, pathname: string, method: stri
     }
 
     if (pathname === '/agents/run-stream') {
-      return agentEventStream(agent, prompt);
+      return agentEventStream(agent, prompt, allowCommands);
     }
 
-    return jsonResponse(await runLocalAgent(agent, prompt), 200, CORS_HEADERS);
+    return jsonResponse(await runLocalAgent(agent, prompt, { allowCommands }), 200, CORS_HEADERS);
   }
 
   return jsonResponse({ error: 'Unknown Apex agent route.' }, 404, CORS_HEADERS);

@@ -101,6 +101,8 @@ interface ChatBoxProps {
   localAgentBusy?: boolean;
   localAgentRun?: LocalAgentRunView | null;
   pendingLocalAgentPrompt?: string | null;
+  allowLocalAgentCommands?: boolean;
+  onAllowLocalAgentCommandsChange?: (enabled: boolean) => void;
   onApproveLocalAgent?: () => void;
   onCancelLocalAgent?: () => void;
   onStopLocalAgentRun?: () => void;
@@ -375,12 +377,26 @@ export const ChatBox: React.FC<ChatBoxProps> = (props) => {
             <strong>Approve {selectedLocalAgentStatus?.shortLabel ?? 'agent'} run</strong>
             <span className="text-bolt-elements-textSecondary">
               Works on your Apex project files with your own sign-in — no API key. Changes stay review-first.
+              {props.selectedLocalAgent === 'codex' ? ' Commands, if allowed, stay in the workspace sandbox.' : ''}
             </span>
           </div>
           <p className="mt-1 max-h-20 overflow-auto whitespace-pre-wrap rounded-lg bg-bolt-elements-background-depth-2 p-2 text-[11px] text-bolt-elements-textSecondary">
             {props.pendingLocalAgentPrompt}
           </p>
-          <div className="mt-2 flex flex-wrap gap-2">
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            {props.selectedLocalAgent === 'codex' ? (
+              <label className="flex items-center gap-1.5 text-[11px] text-bolt-elements-textSecondary">
+                <input
+                  type="checkbox"
+                  className="accent-purple-500"
+                  checked={props.allowLocalAgentCommands === true}
+                  disabled={props.localAgentBusy}
+                  onChange={(event) => props.onAllowLocalAgentCommandsChange?.(event.target.checked)}
+                />
+                Allow commands
+                <span className="opacity-70">(workspace sandbox only)</span>
+              </label>
+            ) : null}
             <button
               type="button"
               disabled={props.localAgentBusy}
@@ -447,7 +463,9 @@ export const ChatBox: React.FC<ChatBoxProps> = (props) => {
             )}
           </div>
           <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-bolt-elements-textSecondary">
-            <span>Permission: file edits only</span>
+            <span>
+              Permission: {props.localAgentRun.allowCommands ? 'file edits + sandbox commands' : 'file edits only'}
+            </span>
             <span>Sign-in: your own CLI</span>
             <span>Apex keys: never shared</span>
             {props.localAgentRun.fileCount ? <span>{props.localAgentRun.fileCount} project files</span> : null}

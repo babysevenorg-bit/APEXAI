@@ -28,6 +28,7 @@ export async function prepareLocalAgentWorkspace(
 export interface StreamLocalAgentRunOptions {
   agent: LocalAgentId;
   prompt: string;
+  allowCommands?: boolean;
   onEvent: (event: LocalAgentRunEvent) => void;
   signal?: AbortSignal;
 }
@@ -35,13 +36,14 @@ export interface StreamLocalAgentRunOptions {
 export async function streamLocalAgentRun({
   agent,
   prompt,
+  allowCommands = false,
   onEvent,
   signal,
 }: StreamLocalAgentRunOptions): Promise<void> {
   const response = await fetch('/apex-api/agents/run-stream', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ agent, prompt, confirmed: true }),
+    body: JSON.stringify({ agent, prompt, confirmed: true, allowCommands }),
     signal,
   });
 

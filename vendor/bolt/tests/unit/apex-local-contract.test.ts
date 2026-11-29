@@ -238,7 +238,14 @@ describe('Apex local API contracts', () => {
       ok: true,
       agent: 'gemini-cli',
       prompt: 'go',
+      allowCommands: false,
     });
+    expect(
+      validateAgentRunInput({ agent: 'codex', prompt: 'go', confirmed: true, allowCommands: true }),
+    ).toMatchObject({ ok: true, allowCommands: true });
+    expect(
+      validateAgentRunInput({ agent: 'claude-code', prompt: 'go', confirmed: true, allowCommands: true }),
+    ).toMatchObject({ ok: true, allowCommands: false });
   });
 
   it('accepts only text files when sharing the Apex workspace with an agent', () => {

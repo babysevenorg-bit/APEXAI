@@ -300,6 +300,7 @@ export const ChatImpl = memo(
     const [localAgents, setLocalAgents] = useState<LocalAgentStatus[]>(APEX_LOCAL_AGENT_PLACEHOLDERS);
     const [selectedLocalAgent, setSelectedLocalAgent] = useState<LocalAgentId | null>(null);
     const [pendingLocalAgentPrompt, setPendingLocalAgentPrompt] = useState<string | null>(null);
+    const [allowLocalAgentCommands, setAllowLocalAgentCommands] = useState(false);
     const [localAgentBusy, setLocalAgentBusy] = useState(false);
     const [localAgentRun, setLocalAgentRun] = useState<LocalAgentRunView | null>(null);
     const localAgentAbortRef = useRef<AbortController | null>(null);
@@ -1518,6 +1519,7 @@ export const ChatImpl = memo(
     const runApprovedLocalAgent = async () => {
       const prompt = pendingLocalAgentPrompt?.trim();
       const agent = selectedLocalAgent;
+      const allowCommands = agent === 'codex' && allowLocalAgentCommands;
 
       if (!agent || !prompt || localAgentBusy) {
         return;
@@ -1539,6 +1541,7 @@ export const ChatImpl = memo(
       localAgentAbortRef.current = controller;
       setLocalAgentBusy(true);
       setPendingLocalAgentPrompt(null);
+      setAllowLocalAgentCommands(false);
       setInput('');
       removeSecureCookie(PROMPT_COOKIE_KEY);
       runAnimation();
@@ -1568,6 +1571,7 @@ export const ChatImpl = memo(
         output: '',
         elapsedMs: 0,
         fileCount: 0,
+        allowCommands,
       });
 
       setMessages((current) => [
@@ -1594,19 +1598,24 @@ export const ChatImpl = memo(
         updateRun({
           phase: 'running',
           message: prepared.fileCount
-            ? `${label} is working on ${prepared.fileCount} project files with an Apex file snapshot…`
+            ? allowCommands
+              ? `${label} is working on ${prepared.fileCount} project files with sandbox commands…`
+              : `${label} is working on ${prepared.fileCount} project files with an Apex file snapshot…`
             : `${label} is creating a fresh Apex project…`,
           fileCount: prepared.fileCount,
         });
         replaceAssistant(
           prepared.fileCount
-            ? `Working on ${prepared.fileCount} Apex project files with a file snapshot…`
+            ? allowCommands
+              ? `Working on ${prepared.fileCount} Apex project files with sandbox commands…`
+              : `Working on ${prepared.fileCount} Apex project files with a file snapshot…`
             : `Creating a fresh Apex project with ${label}…`,
         );
 
         await streamLocalAgentRun({
           agent,
           prompt,
+          allowCommands,
           signal: controller.signal,
           onEvent: (event: LocalAgentRunEvent) => {
             if (event.type === 'status') {
@@ -2248,12 +2257,20 @@ export const ChatImpl = memo(
         agentActivities={agentActivities}
         localAgents={localAgents}
         selectedLocalAgent={selectedLocalAgent}
-        setSelectedLocalAgent={setSelectedLocalAgent}
+        setSelectedLocalAgent={(agent) => {
+          setSelectedLocalAgent(agent);
+          setAllowLocalAgentCommands(false);
+        }}
         localAgentBusy={localAgentBusy}
         localAgentRun={localAgentRun}
         pendingLocalAgentPrompt={pendingLocalAgentPrompt}
+        allowLocalAgentCommands={allowLocalAgentCommands}
+        onAllowLocalAgentCommandsChange={setAllowLocalAgentCommands}
         onApproveLocalAgent={() => void runApprovedLocalAgent()}
-        onCancelLocalAgent={() => setPendingLocalAgentPrompt(null)}
+        onCancelLocalAgent={() => {
+          setPendingLocalAgentPrompt(null);
+          setAllowLocalAgentCommands(false);
+        }}
         onStopLocalAgentRun={stopApprovedLocalAgent}
         onDismissLocalAgentRun={() => setLocalAgentRun(null)}
         designScheme={designScheme}

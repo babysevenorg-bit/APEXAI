@@ -14,6 +14,13 @@ const WORKSPACE_SNAPSHOT_MAX_FILES = 120;
  */
 export const APEX_LOCAL_AGENT_TASK_PREFIX = `Apex approved task. The current directory is the user's visible Apex project, including the starter template they chose. Apex has copied the project here and, when available, supplied a file snapshot below. Treat those files as authoritative; edit them directly with your file-editing tool and keep every change reviewable.\n\nDo not use shell commands. Do not list files with shell commands, do not run a server, do not start a preview, and do not run project checks or tests. Apex owns the file tree, preview, and terminal surface. Use the supplied snapshot instead of asking for a file listing or a way to inspect files. If the directory is empty, create the project from scratch here with file edits instead of asking what to build. Keep the existing stack unless the user asks to change it.\n\nUser task:`;
 
+/**
+ * The user opted into commands for this one run. Codex still runs in the
+ * workspace-write sandbox: it can install, launch, and test the mirrored app,
+ * but it cannot reach outside the project or use Apex-managed credentials.
+ */
+export const APEX_LOCAL_AGENT_COMMAND_PREFIX = `Apex approved task with sandbox commands. The current directory is the user's visible Apex project, including the starter template they chose. Apex has copied the project here and supplied a file snapshot below. Treat those files as authoritative; edit them directly with your file-editing tool and keep every change reviewable.\n\nYou may run shell commands only inside this mirrored workspace to install dependencies, run the app, and run tests. Stay inside the current directory. Do not read, write, source, or execute files outside it. Do not use Apex-managed keys or secrets. Stop any server or background process you start before your final message. Apex reviews and applies file changes; Apex owns the visible preview and terminal. Keep the existing stack unless the user asks to change it.\n\nUser task:`;
+
 /** Gemini CLI has no per-run CLI flag for its built-in tool allowlist. */
 export const GEMINI_CLI_AGENT_SETTINGS = JSON.stringify({
   tools: {
@@ -55,7 +62,7 @@ function redactSnapshot(value: string): string {
  * file-reading tool when shell execution is disabled, so Apex supplies the
  * snapshot it already mirrored instead of forcing a shell workflow.
  */
-export function buildWorkspaceSnapshot(files: Record<string, string>): string {
+export function buildWorkspaceSnapshot(files: Record<string, string>, allowCommands = false): string {
   const entries = Object.entries(files)
     .filter(([filePath, content]) => filePath && !filePath.startsWith('.gemini/') && !content.includes('\0'))
     .sort(([left], [right]) => snapshotPriority(left) - snapshotPriority(right) || left.localeCompare(right));
@@ -64,7 +71,9 @@ export function buildWorkspaceSnapshot(files: Record<string, string>): string {
 
   let snapshot = [
     'Apex project snapshot (authoritative; already copied into the current directory).',
-    'Use this snapshot to inspect the project without shell commands. Do not ask for a file listing; apply changes with your file-editing tool.',
+    allowCommands
+      ? 'Use this snapshot to inspect the project without guessing. You may also read the copied files or run commands in the mirrored workspace; apply source changes with your file-editing tool.'
+      : 'Use this snapshot to inspect the project without shell commands. Do not ask for a file listing; apply changes with your file-editing tool.',
     '',
     'Files:',
     listing,
@@ -109,10 +118,21 @@ export function buildWorkspaceSnapshot(files: Record<string, string>): string {
   return snapshot;
 }
 
-export function localAgentTask(prompt: string, workspaceFiles?: Record<string, string>): string {
-  const snapshot = workspaceFiles ? `\n\n${buildWorkspaceSnapshot(workspaceFiles)}` : '';
+export interface LocalAgentInvocationOptions {
+  /** Codex only; other adapters stay file-only. */
+  allowCommands?: boolean;
+}
 
-  return `${APEX_LOCAL_AGENT_TASK_PREFIX}\n${prompt.trim()}${snapshot}`;
+export function localAgentTask(
+  prompt: string,
+  workspaceFiles?: Record<string, string>,
+  options: LocalAgentInvocationOptions = {},
+): string {
+  const allowCommands = options.allowCommands === true;
+  const prefix = allowCommands ? APEX_LOCAL_AGENT_COMMAND_PREFIX : APEX_LOCAL_AGENT_TASK_PREFIX;
+  const snapshot = workspaceFiles ? `\n\n${buildWorkspaceSnapshot(workspaceFiles, allowCommands)}` : '';
+
+  return `${prefix}\n${prompt.trim()}${snapshot}`;
 }
 
 export function buildLocalAgentInvocation(
@@ -120,15 +140,17 @@ export function buildLocalAgentInvocation(
   cwd: string,
   prompt: string,
   workspaceFiles?: Record<string, string>,
+  options: LocalAgentInvocationOptions = {},
 ): LocalAgentInvocation {
-  const task = localAgentTask(prompt, agent === 'codex' ? workspaceFiles : undefined);
+  const allowCommands = agent === 'codex' && options.allowCommands === true;
+  const task = localAgentTask(prompt, agent === 'codex' ? workspaceFiles : undefined, { allowCommands });
 
   if (agent === 'codex') {
+    /*
+     * `-` reads the task from stdin. Commands are opt-in and never bypass the
+     * workspace-write sandbox; file-only runs still disable Codex's shell tool.
+     */
     return {
-      /*
-       * `-` reads the task from stdin. Shell execution is off: file_change
-       * events are the only way Codex can alter the mirrored project.
-       */
       args: [
         'exec',
         '--approve-for-me',
@@ -137,8 +159,9 @@ export function buildLocalAgentInvocation(
         '--color',
         'never',
         '--json',
-        '-c',
-        'features.shell_tool=false',
+        ...(allowCommands
+          ? ['-c', 'features.shell_tool=true', '-c', 'sandbox_mode="workspace-write"']
+          : ['-c', 'features.shell_tool=false']),
         '-C',
         cwd,
         '-',
