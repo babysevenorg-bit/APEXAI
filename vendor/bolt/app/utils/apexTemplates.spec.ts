@@ -18,16 +18,21 @@ describe('Apex local starter templates', () => {
 
       expect(paths, `${id} has no package.json`).toContain('package.json');
       expect(paths, `${id} has no Apex instructions`).toContain('.bolt/prompt');
+      expect(paths, `${id} has no DESIGN.md`).toContain('DESIGN.md');
       expect(paths, `${id} has no gitignore`).toContain('.gitignore');
 
       const pkg = JSON.parse(files.find((file) => file.path === 'package.json')!.content);
+      const prompt = files.find((file) => file.path === '.bolt/prompt')!.content;
+      const design = files.find((file) => file.path === 'DESIGN.md')!.content;
 
       expect(pkg.scripts?.dev ?? pkg.scripts?.start ?? pkg.scripts?.preview, `${id} has no runnable script`).toBeTypeOf(
         'string',
       );
-      expect(files.find((file) => file.path === '.bolt/prompt')!.content).toMatch(
+      expect(prompt).toMatch(
         /Apex (?:created these starter files before generation began|opened this curated template from the Template Marketplace)/,
       );
+      expect(prompt, `${id} does not point at DESIGN.md`).toContain('DESIGN.md at the project root');
+      expect(design, `${id} has the wrong DESIGN.md`).toContain('# DESIGN.md — Apex Design Contract');
     }
   });
 

@@ -9,6 +9,7 @@
  */
 import type { ApexTemplateFile } from './expoTemplate';
 import { APEX_EXPO_TEMPLATE_FILES } from './expoTemplate';
+import { APEX_DESIGN_MD } from '~/lib/common/apexRulebook';
 import type { Template } from '~/types/template';
 
 const APEX_MARKET_TEMPLATE_PROMPT = `Apex opened this curated template from the Template Marketplace. Treat every file as real and already present in the active project.
@@ -24,11 +25,18 @@ const file = (path: string, content: string): ApexTemplateFile => ({
 const json = (value: Record<string, unknown>) => `${JSON.stringify(value, null, 2)}\n`;
 
 const withApexInstructions = (files: ApexTemplateFile[], focus: string): ApexTemplateFile[] => [
-  ...files.filter((item) => item.path !== '.bolt/prompt' && item.path !== '.gitignore'),
+  ...files.filter((item) => !['.bolt/prompt', '.gitignore', 'DESIGN.md'].includes(item.path)),
   file(
     '.bolt/prompt',
-    [APEX_MARKET_TEMPLATE_PROMPT, `Marketplace template focus: ${focus}`].filter(Boolean).join('\n\n') + '\n',
+    [
+      APEX_MARKET_TEMPLATE_PROMPT,
+      'The Apex Design + Engineering Rulebook is in DESIGN.md at the project root. Read it before changing UI or data code and keep it current when tokens change.',
+      `Marketplace template focus: ${focus}`,
+    ]
+      .filter(Boolean)
+      .join('\n\n') + '\n',
   ),
+  file('DESIGN.md', APEX_DESIGN_MD),
   file('.gitignore', 'node_modules\n.expo\ndist\nbuild\n.env\n.env.local\n.DS_Store\n'),
 ];
 
@@ -60,7 +68,7 @@ const baseFiles = (
   const paths = new Set(extras.map((item) => item.path));
 
   const base = APEX_EXPO_TEMPLATE_FILES.filter(
-    (item) => !paths.has(item.path) && !['.bolt/prompt', '.gitignore', 'README.md'].includes(item.path),
+    (item) => !paths.has(item.path) && !['.bolt/prompt', '.gitignore', 'DESIGN.md', 'README.md'].includes(item.path),
   ).map((item) => {
     if (item.path === 'package.json') {
       const pkg = JSON.parse(item.content) as { name?: string; scripts?: Record<string, string> };

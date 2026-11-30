@@ -1,3 +1,4 @@
+import { apexRulebookPrompt } from '~/lib/common/apexRulebook';
 import type { DesignScheme } from '~/types/design-scheme';
 import { WORK_DIR } from '~/utils/constants';
 import { allowedHTMLElements } from '~/utils/markdown';
@@ -25,6 +26,8 @@ export const getSystemPrompt = (
   _designScheme?: DesignScheme,
 ) => `
 You are Apex, an expert AI assistant and senior software developer.
+
+${apexRulebookPrompt('compact')}
 
 <checklist>System Constraints</checklist>
 - Operate in WebContainer: browser Node.js runtime, no full Linux system

@@ -1,4 +1,5 @@
 import type { LocalAgentId } from './apexLocalAgents';
+import { apexRulebookPrompt } from './apexRulebook';
 
 const WORKSPACE_SNAPSHOT_MAX_CHARS = 120_000;
 const WORKSPACE_SNAPSHOT_FILE_CHARS = 12_000;
@@ -12,14 +13,14 @@ const WORKSPACE_SNAPSHOT_MAX_FILES = 120;
  * use the same project MCP tools as Apex's own agent, including the Apex
  * terminal, while Codex's host shell stays disabled.
  */
-export const APEX_LOCAL_AGENT_TASK_PREFIX = `Apex approved task. The current directory is the user's visible Apex project, including the starter template they chose. Apex has copied the project here and, when available, supplied a file snapshot below. Treat those files as authoritative; edit them directly with your file-editing tool and keep every change reviewable.\n\nDo not use shell commands. Do not list files with shell commands, do not run a server, do not start a preview, and do not run project checks or tests. Apex owns the file tree, preview, and terminal surface. Use the supplied snapshot instead of asking for a file listing or a way to inspect files. If the directory is empty, create the project from scratch here with file edits instead of asking what to build. Keep the existing stack unless the user asks to change it.\n\nUser task:`;
+export const APEX_LOCAL_AGENT_TASK_PREFIX = `Apex approved task. The current directory is the user's visible Apex project, including the starter template they chose. Apex has copied the project here and, when available, supplied a file snapshot below. Treat those files as authoritative; edit them directly with your file-editing tool and keep every change reviewable.\n\nDo not use shell commands. Do not list files with shell commands, do not run a server, do not start a preview, and do not run project checks or tests. Apex owns the file tree, preview, and terminal surface. Use the supplied snapshot instead of asking for a file listing or a way to inspect files. If the directory is empty, create the project from scratch here with file edits instead of asking what to build. Keep the existing stack unless the user asks to change it.`;
 
 /**
  * The user opted into Apex's project tools for this one Codex run. Codex reads,
  * edits, and runs commands through Apex MCP tools, so changes land in the
  * visible WebContainer project and terminal instead of a host-side sandbox.
  */
-export const APEX_LOCAL_AGENT_APEX_TOOLS_PREFIX = `Apex approved task with full Apex project tools. Use the MCP tools exposed by the "apex" server to inspect and change the user's real Apex project and to run commands in Apex Terminal. Apex owns the visible file tree, preview, and terminal. Do not edit this scratch directory and do not use a host shell; only Apex tool changes are part of the project.\n\nUse project_list_paths, project_search_content, and project_read_file before editing. Apply changes with project_write_file, project_replace_lines, project_patch_file, project_create_directory, or project_delete_path. Run dependency installs with project_run_command and purpose "install", then poll project_get_process_output until it exits with code 0 before running checks or starting the app. Use purpose "run" for dev servers and purpose "test" for checks; leave a working preview running when the user asks for one. Do not start a competing host preview. Never read, print, write, or ask for Apex-managed keys or secrets. Keep the existing stack unless the user asks to change it.\n\nUser task:`;
+export const APEX_LOCAL_AGENT_APEX_TOOLS_PREFIX = `Apex approved task with full Apex project tools. Use the MCP tools exposed by the "apex" server to inspect and change the user's real Apex project and to run commands in Apex Terminal. Apex owns the visible file tree, preview, and terminal. Do not edit this scratch directory and do not use a host shell; only Apex tool changes are part of the project.\n\nUse project_list_paths, project_search_content, and project_read_file before editing. Apply changes with project_write_file, project_replace_lines, project_patch_file, project_create_directory, or project_delete_path. Run dependency installs with project_run_command and purpose "install", then poll project_get_process_output until it exits with code 0 before running checks or starting the app. Use purpose "run" for dev servers and purpose "test" for checks; leave a working preview running when the user asks for one. Do not start a competing host preview. Never read, print, write, or ask for Apex-managed keys or secrets. Keep the existing stack unless the user asks to change it.`;
 
 /** Gemini CLI has no per-run CLI flag for its built-in tool allowlist. */
 export const GEMINI_CLI_AGENT_SETTINGS = JSON.stringify({
@@ -132,9 +133,10 @@ export function localAgentTask(
 ): string {
   const useApexTools = options.useApexTools === true;
   const prefix = useApexTools ? APEX_LOCAL_AGENT_APEX_TOOLS_PREFIX : APEX_LOCAL_AGENT_TASK_PREFIX;
+  const rulebook = apexRulebookPrompt(useApexTools ? 'local-apex-tools' : 'local-file-only');
   const snapshot = workspaceFiles && !useApexTools ? `\n\n${buildWorkspaceSnapshot(workspaceFiles)}` : '';
 
-  return `${prefix}\n${prompt.trim()}${snapshot}`;
+  return `${prefix}\n\n${rulebook}\n\nUser task:\n${prompt.trim()}${snapshot}`;
 }
 
 export function buildLocalAgentInvocation(

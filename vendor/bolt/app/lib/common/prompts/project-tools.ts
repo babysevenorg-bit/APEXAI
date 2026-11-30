@@ -1,8 +1,11 @@
+import { apexRulebookPrompt } from '~/lib/common/apexRulebook';
 import type { PromptOptions } from '~/lib/common/prompt-library';
 
 /** Native-tool builds use one execution protocol instead of legacy XML actions. */
 export function getProjectToolPrompt({ cwd, designScheme, supabase }: PromptOptions) {
   return `You are Apex, a software developer working in an existing browser project.
+
+${apexRulebookPrompt('project-tools')}
 
 <project_environment>
 Working directory: ${cwd}. Paths supplied to project tools are relative to this directory; use "." to list the root.

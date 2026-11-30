@@ -10,6 +10,7 @@
 import { APEX_EXPO_MARKETPLACE_TEMPLATES } from './apexExpoMarketplaceTemplates';
 import type { ApexTemplateFile } from './expoTemplate';
 import { APEX_EXPO_TEMPLATE_FILES } from './expoTemplate';
+import { APEX_DESIGN_MD } from '~/lib/common/apexRulebook';
 
 const V = {
   vite: '^8.4.0',
@@ -76,17 +77,19 @@ const withApexInstructions = (files: ApexTemplateFile[], focus: string): ApexTem
   const existingGitignore = files.find((item) => item.path === '.gitignore')?.content;
 
   return [
-    ...files.filter((item) => item.path !== '.bolt/prompt' && item.path !== '.gitignore'),
+    ...files.filter((item) => !['.bolt/prompt', '.gitignore', 'DESIGN.md'].includes(item.path)),
     file(
       '.bolt/prompt',
       [
         APEX_TEMPLATE_PROMPT,
+        'The Apex Design + Engineering Rulebook is in DESIGN.md at the project root. Read it before changing UI or data code and keep it current when tokens change.',
         existingPrompt ? `Starter-specific rules:\n${existingPrompt.trim()}` : '',
         `Starter focus: ${focus}`,
       ]
         .filter(Boolean)
         .join('\n\n') + '\n',
     ),
+    file('DESIGN.md', APEX_DESIGN_MD),
     file('.gitignore', existingGitignore ?? 'node_modules\ndist\nbuild\n.env\n.env.local\n.DS_Store\n'),
   ];
 };

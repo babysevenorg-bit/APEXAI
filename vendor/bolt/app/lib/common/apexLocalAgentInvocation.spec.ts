@@ -14,7 +14,9 @@ describe('Apex local agent invocation', () => {
     expect(task).toContain('edit them directly with your file-editing tool');
     expect(task).toContain('Do not use shell commands');
     expect(task).toContain('Keep the existing stack');
-    expect(task).toContain('Add an OTP screen');
+    expect(task).toContain('<apex_rulebook>');
+    expect(task).toContain('DESIGN.md is part of the Apex file view');
+    expect(task).toContain('User task:\nAdd an OTP screen');
   });
 
   it('runs Codex with shell execution disabled and the task on stdin', () => {
@@ -73,7 +75,10 @@ describe('Apex local agent invocation', () => {
     expect(invocation.task).toContain('Apex approved task with full Apex project tools');
     expect(invocation.task).toContain('Use the MCP tools exposed by the "apex" server');
     expect(invocation.task).toContain('Apex Terminal');
+    expect(invocation.task).toContain('<apex_rulebook>');
+    expect(invocation.task).toContain('Use project_read_file to inspect DESIGN.md');
     expect(invocation.task).not.toContain('Apex project snapshot');
+    expect(invocation.task).not.toContain('DESIGN.md is part of the Apex file view');
   });
 
   it('gives Codex a redacted file snapshot because shell reads are disabled', () => {

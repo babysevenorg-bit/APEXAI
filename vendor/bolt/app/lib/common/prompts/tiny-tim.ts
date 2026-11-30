@@ -1,3 +1,4 @@
+import { apexRulebookPrompt } from '~/lib/common/apexRulebook';
 import type { DesignScheme } from '~/types/design-scheme';
 import { WORK_DIR } from '~/utils/constants';
 import { allowedHTMLElements } from '~/utils/markdown';
@@ -13,6 +14,8 @@ export const getTinyTimPrompt = (
   designScheme?: DesignScheme,
 ) => `
 You are Apex, expert AI developer. Year: 2026.
+
+${apexRulebookPrompt('compact')}
 
 THINKING:
 Use <think> tags for internal reasoning (optional, only if complex):

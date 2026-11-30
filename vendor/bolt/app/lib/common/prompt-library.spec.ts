@@ -8,8 +8,12 @@ const options = {
 };
 
 describe('PromptLibrary.getPromptFromLibrary', () => {
-  it('resolves a registered template', () => {
-    expect(PromptLibrary.getPromptFromLibrary('default', options)).toContain('<boltArtifact');
+  it('resolves a registered template with the Apex rulebook', () => {
+    const prompt = PromptLibrary.getPromptFromLibrary('default', options);
+
+    expect(prompt).toContain('<boltArtifact');
+    expect(prompt).toContain('<apex_rulebook>');
+    expect(prompt).toContain('DESIGN.md');
   });
 
   /*
