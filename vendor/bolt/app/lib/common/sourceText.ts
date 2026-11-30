@@ -112,7 +112,7 @@ export function restoreEscapedLineBreaks(value: string): string | undefined {
     } else if (char === '/' && value[index + 1] === '*') {
       index++;
       state = 'block-comment';
-    } else if (char === '/' && startsRegex(lastToken)) {
+    } else if (char === '/' && value[index + 1] !== '>' && startsRegex(lastToken)) {
       state = 'regex';
       regexClass = false;
     } else if (!/\s/.test(char)) {
@@ -182,7 +182,7 @@ function sourceCodeSpans(value: string): SourceSpan[] {
         push(index, true);
         state = 'block-comment';
         index++;
-      } else if (char === '/' && startsRegex(lastToken)) {
+      } else if (char === '/' && value[index + 1] !== '>' && startsRegex(lastToken)) {
         push(index, true);
         state = 'regex';
         regexClass = false;
@@ -327,32 +327,77 @@ export function repairCollapsedDeclarations(value: string): string | undefined {
   return changed ? repaired.join('') : undefined;
 }
 
-const UNBACKTICKED_JSX_TEMPLATE =
-  /(\=\{)(\$\{(?:[^{}]|\{[^{}]*\})*\}(?:\s*\$\{(?:[^{}]|\{[^{}]*\})*\})*)(\})(?=[\s/>])/g;
+/** True when a JSX expression contains `${...}` outside an existing string or template literal. */
+function hasRawTemplateExpression(expression: string): boolean {
+  return sourceCodeSpans(expression).some((span) => span.code && span.text.includes('${'));
+}
 
 /**
- * Repair a JSX attribute where a model emitted `${...}` directly inside `{}`
- * instead of wrapping the interpolation in a template literal.
+ * Repair a JSX attribute where a model emitted a template-style expression
+ * directly inside `{}` instead of wrapping it in backticks. The braces are
+ * matched by depth so object literals and nested calls are preserved.
  */
 export function repairUnbacktickedJsxTemplateExpressions(value: string): string | undefined {
-  let changed = false;
+  /*
+   * A JSX expression can contain string spans, so the brace match must use the
+   * original offsets instead of rewriting each code span in isolation.
+   */
+  const code = new Array<boolean>(value.length);
 
-  const repaired = sourceCodeSpans(value)
-    .map((span) => {
-      if (!span.code) {
-        return span.text;
+  let spanCursor = 0;
+
+  for (const span of sourceCodeSpans(value)) {
+    for (let index = 0; index < span.text.length; index++) {
+      code[spanCursor + index] = span.code;
+    }
+
+    spanCursor += span.text.length;
+  }
+
+  let changed = false;
+  let result = '';
+  let copyFrom = 0;
+
+  for (let index = 0; index < value.length - 1; index++) {
+    if (!code[index] || value[index] !== '=' || value[index + 1] !== '{' || !code[index + 1]) {
+      continue;
+    }
+
+    let depth = 1;
+    let end = index + 2;
+
+    for (; end < value.length && depth > 0; end++) {
+      if (!code[end]) {
+        continue;
       }
 
-      return span.text.replace(
-        UNBACKTICKED_JSX_TEMPLATE,
-        (_match, prefix: string, expression: string, suffix: string) => {
-          changed = true;
+      if (value[end] === '{') {
+        depth++;
+      } else if (value[end] === '}') {
+        depth--;
+      }
+    }
 
-          return `${prefix}\`${expression}\`${suffix}`;
-        },
-      );
-    })
-    .join('');
+    if (depth !== 0) {
+      continue;
+    }
 
-  return changed ? repaired : undefined;
+    const expression = value.slice(index + 2, end - 1);
+    const trimmed = expression.trim();
+
+    if (
+      !expression.includes('${') ||
+      !hasRawTemplateExpression(expression) ||
+      (trimmed.startsWith('`') && trimmed.endsWith('`'))
+    ) {
+      continue;
+    }
+
+    result += `${value.slice(copyFrom, index + 2)}\`${expression}\`}`;
+    copyFrom = end;
+    index = end - 1;
+    changed = true;
+  }
+
+  return changed ? result + value.slice(copyFrom) : undefined;
 }

@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { repairCollapsedDeclarations, restoreEscapedLineBreaks } from './sourceText';
+import {
+  repairCollapsedDeclarations,
+  repairUnbacktickedJsxTemplateExpressions,
+  restoreEscapedLineBreaks,
+} from './sourceText';
 
 describe('restoreEscapedLineBreaks', () => {
   it('returns undefined when the source already has real line breaks', () => {
@@ -40,6 +44,12 @@ describe('restoreEscapedLineBreaks', () => {
       'const re = /a\\nb/;\nexport default re;',
     );
   });
+
+  it('restores breaks after a JSX self-closing tag without treating /> as a regex', () => {
+    expect(restoreEscapedLineBreaks('const view = <header className={active} />;\\nexport default view;')).toBe(
+      'const view = <header className={active} />;\nexport default view;',
+    );
+  });
 });
 
 describe('repairCollapsedDeclarations', () => {
@@ -67,5 +77,21 @@ describe('repairCollapsedDeclarations', () => {
   it('returns undefined for already separated source', () => {
     const source = "import React from 'react';\nexport const App = () => null;";
     expect(repairCollapsedDeclarations(source)).toBeUndefined();
+  });
+});
+
+describe('repairUnbacktickedJsxTemplateExpressions', () => {
+  it('wraps a mixed literal and interpolation expression emitted without backticks', () => {
+    const source = "<header className={header ${scrolled ? 'scrolled' : ''}} role=\"banner\" />";
+
+    expect(repairUnbacktickedJsxTemplateExpressions(source)).toBe(
+      "<header className={`header ${scrolled ? 'scrolled' : ''}`} role=\"banner\" />",
+    );
+  });
+
+  it('leaves valid template expressions and object literals untouched', () => {
+    const source = '<button style={{ color: `${color}` }} className={`btn ${variant}`} />';
+
+    expect(repairUnbacktickedJsxTemplateExpressions(source)).toBeUndefined();
   });
 });

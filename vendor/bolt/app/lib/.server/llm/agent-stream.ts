@@ -631,9 +631,7 @@ function parseFunctionParameters(body: string): Record<string, unknown> {
   const input: Record<string, unknown> = {};
 
   for (const match of body.matchAll(/<parameter\b([^>]*)>([\s\S]*?)<\/parameter>/gi)) {
-    const key = decodeXmlEntities(
-      /^\s*=\s*["']?([^"'\s>]+)/.exec(match[1])?.[1] ?? /\bname\s*=\s*["']([^"']+)["']/.exec(match[1])?.[1] ?? '',
-    ).trim();
+    const key = decodeXmlEntities(functionTagInfo(match[1]) ?? '').trim();
 
     if (key) {
       input[key] = parseXmlArgumentValue(key, match[2]);
@@ -707,18 +705,30 @@ function recoverXmlCalls(text: string): RecoveredCall[] {
       }
     }
 
-    for (const parameter of body.matchAll(
-      /<parameter\b[^>]*\bname\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/parameter>/gi,
-    )) {
-      const key = decodeXmlEntities(parameter[1]).trim();
+    for (const parameter of body.matchAll(/<parameter\b([^>]*)>([\s\S]*?)<\/parameter>/gi)) {
+      const key = decodeXmlEntities(functionTagInfo(parameter[1]) ?? '').trim();
 
       if (key) {
         input[key] = parseXmlArgumentValue(key, parameter[2]);
       }
     }
 
-    if (leadingName) {
-      calls.push({ name: decodeXmlEntities(leadingName).trim(), input });
+    /*
+     * Some models print a bare <tool_call> with only <parameter=path> and
+     * <parameter=content>. The argument shape identifies a full file write;
+     * requiring both fields prevents this from inventing a call from prose.
+     */
+    const inferredName = leadingName
+      ? decodeXmlEntities(leadingName).trim()
+      : typeof input.path === 'string' && typeof input.content === 'string'
+        ? 'project_write_file'
+        : typeof input.path === 'string' &&
+            (typeof input.newText === 'string' || typeof input.patch === 'string' || input.lineRange !== undefined)
+          ? 'project_patch_file'
+          : undefined;
+
+    if (inferredName) {
+      calls.push({ name: inferredName, input });
     }
   }
 

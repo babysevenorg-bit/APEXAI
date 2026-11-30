@@ -92,6 +92,43 @@ describe('project source validation', () => {
     });
   });
 
+  it('repairs a mixed JSX class expression emitted without backticks', async () => {
+    const classExpression = "className={header ${scrolled ? 'scrolled' : ''}}";
+    const repairedExpression = "className={`header ${scrolled ? 'scrolled' : ''}`}";
+
+    const source = [
+      "import { useState } from 'react';",
+      'export default function Header() {',
+      '  const [scrolled, setScrolled] = useState(false);',
+      `  return <header ${classExpression} role="banner" />;`,
+      '}',
+      '',
+    ].join('\n');
+
+    await expect(validateProjectSource('src/components/Header.tsx', source)).resolves.toEqual({
+      content: source.replace(classExpression, repairedExpression),
+      sourceRepair: expect.stringContaining('backticks'),
+    });
+  });
+
+  it('repairs escaped line breaks together with a mixed JSX class expression', async () => {
+    const classExpression = "className={header ${scrolled ? 'scrolled' : ''}}";
+    const repairedExpression = "className={`header ${scrolled ? 'scrolled' : ''}`}";
+
+    const source = [
+      "import { useState } from 'react';",
+      'export default function Header() {',
+      `  return <header ${classExpression} />;`,
+      '}',
+      '',
+    ].join('\n');
+
+    await expect(validateProjectSource('src/components/Header.tsx', source.replace(/\n/g, '\\n'))).resolves.toEqual({
+      content: source.replace(classExpression, repairedExpression),
+      sourceRepair: expect.stringContaining('backticks'),
+    });
+  });
+
   it('rejects incomplete JSX while allowing non-JS files to use their own syntax', async () => {
     await expect(validateProjectSource('App.tsx', 'export const App = () => <main>')).rejects.toThrow(
       'Syntax check failed',

@@ -196,6 +196,64 @@ describe('agent provider recovery', () => {
     expect(chunks.some((chunk) => chunk.type === 'text-delta')).toBe(false);
   });
 
+  it('executes a bare parameter write call printed as text without retrying', async () => {
+    const execute = vi.fn(async () => ({ written: true }));
+
+    const printed = [
+      '<tool_call>',
+      '<parameter=path>src/components/Header.tsx</parameter>',
+      "<parameter=content>import React from 'react'\\nexport default function Header() { return <header />; }\\n</parameter>",
+      '</tool_call>',
+    ].join('');
+
+    const model = new MockLanguageModelV4({
+      doStream: async () => ({
+        stream: new ReadableStream({
+          start(controller) {
+            controller.enqueue({ type: 'stream-start', warnings: [] });
+            controller.enqueue({ type: 'text-start', id: 'xml' });
+            controller.enqueue({ type: 'text-delta', id: 'xml', delta: printed });
+            controller.enqueue({ type: 'text-end', id: 'xml' });
+            finish(controller);
+          },
+        }),
+      }),
+    });
+
+    const onRetry = vi.fn();
+
+    const result = await streamText({
+      model: withAgentToolCallRecovery(withAgentStreamDeadlines(model), onRetry),
+      prompt: 'Build the header.',
+      toolChoice: 'required',
+      tools: {
+        project_write_file: tool({
+          inputSchema: jsonSchema({
+            type: 'object',
+            properties: { path: { type: 'string' }, content: { type: 'string' } },
+            required: ['path', 'content'],
+            additionalProperties: false,
+          }),
+          execute,
+        }),
+      },
+      streamRetries: 0,
+    });
+
+    const chunks = await collect(result);
+    expect(model.doStreamCalls).toHaveLength(1);
+    expect(onRetry).not.toHaveBeenCalled();
+    expect(execute).toHaveBeenCalledWith(
+      {
+        path: 'src/components/Header.tsx',
+        content: "import React from 'react'\nexport default function Header() { return <header />; }\n",
+      },
+      expect.objectContaining({ toolCallId: expect.any(String) }),
+    );
+    expect(chunks.some((chunk) => chunk.type === 'error')).toBe(false);
+    expect(chunks.some((chunk) => chunk.type === 'text-delta')).toBe(false);
+  });
+
   it('uses a verified fallback call when the model only prints a final summary', async () => {
     const execute = vi.fn(async () => ({ status: 'running', previewReady: true }));
 
@@ -789,6 +847,34 @@ describe('printed tool call recovery', () => {
       path: 'src/App.tsx',
       content: "import React from 'react'\nexport default function App() { return <main>Clock</main>; }\n",
     });
+  });
+
+  it('recovers a bare parameter write call without a function wrapper', () => {
+    const calls = recoverToolCallsFromText(
+      [
+        '<tool_call>',
+        '<parameter=path>src/components/Header.tsx</parameter>',
+        "<parameter=content>import React from 'react'\\nexport default function Header() { return <header />; }\\n</parameter>",
+        '</tool_call>',
+      ].join(''),
+      printedTools,
+      { type: 'required' },
+    );
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({
+      name: 'project_write_file',
+      input: {
+        path: 'src/components/Header.tsx',
+        content: "import React from 'react'\nexport default function Header() { return <header />; }\n",
+      },
+    });
+
+    expect(
+      recoverToolCallsFromText('<tool_call><parameter=path>src/Partial.tsx</parameter></tool_call>', printedTools, {
+        type: 'required',
+      }),
+    ).toEqual([]);
   });
 
   it('recovers a function tag whose body is a JSON argument object', () => {

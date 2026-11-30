@@ -103,11 +103,16 @@ export async function validateProjectSource(
       /^\s*import[ \t].*?[ \t]from[ \t]+['"][^'"]+['"][ \t]+(?:import|export|type|interface|const|let|function|class)\b/.test(
         content,
       );
+    const unbacktickedTemplate = /=\{(?:[^{}]|\{[^{}]*\})*\$\{(?:[^{}]|\{[^{}]*\})*\}(?:[^{}]|\{[^{}]*\})*\}/.test(
+      content,
+    );
     const hint = corrected
       ? 'Keep the whole .map() inside the JSX expression, as in {([... ] as const).map(item => ...)}.'
-      : flattened
-        ? 'The source arrived on one line with missing statement separators. Resend complete code with real line breaks between imports and declarations. If a long response is cut off, split it into smaller complete modules.'
-        : 'Fix the generated code, preserve real line breaks and statement separators, and retry with a smaller complete file if the response was cut off.';
+      : unbacktickedTemplate
+        ? 'Wrap JSX interpolated expressions in backticks inside the braces, as in className={`base ${active ? "on" : "off"}`}. If the file is long, split it into smaller complete modules.'
+        : flattened
+          ? 'The source arrived on one line with missing statement separators. Resend complete code with real line breaks between imports and declarations. If a long response is cut off, split it into smaller complete modules.'
+          : 'Fix the generated code, preserve real line breaks and statement separators, and retry with a smaller complete file if the response was cut off.';
     throw new Error(`Syntax check failed for ${filePath}: ${detail}. File was not saved. ${hint}`);
   }
 }
