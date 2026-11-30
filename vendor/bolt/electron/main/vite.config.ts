@@ -28,6 +28,7 @@ export default defineConfig({
         'node:util',
         'node:child_process',
         'node:crypto',
+        'node:http',
         'node:stream',
         'node:events',
         'electron-store',

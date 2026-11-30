@@ -237,6 +237,22 @@ type ProjectToolName = keyof typeof projectToolDefinitions;
 
 export const PROJECT_TOOL_NAMES = Object.keys(projectToolDefinitions) as ProjectToolName[];
 
+/** Curated project tools exposed to approved local CLI agents through Apex. */
+export const APEX_LOCAL_AGENT_TOOL_NAMES = [
+  'project_read_file',
+  'project_write_file',
+  'project_replace_lines',
+  'project_patch_file',
+  'project_delete_path',
+  'project_create_directory',
+  'project_list_paths',
+  'project_search_content',
+  'project_find_related_files',
+  'project_run_command',
+  'project_get_process_output',
+  'project_stop_process',
+] as const satisfies readonly ProjectToolName[];
+
 export function getProjectToolNames(webSearchEnabled = true) {
   return PROJECT_TOOL_NAMES.filter(
     (name) => webSearchEnabled || (name !== 'web_search' && name !== 'web_fetch' && name !== 'web_image_search'),

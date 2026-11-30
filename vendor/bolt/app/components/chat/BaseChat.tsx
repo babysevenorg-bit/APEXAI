@@ -109,8 +109,8 @@ interface BaseChatProps {
   localAgentBusy?: boolean;
   localAgentRun?: LocalAgentRunView | null;
   pendingLocalAgentPrompt?: string | null;
-  allowLocalAgentCommands?: boolean;
-  onAllowLocalAgentCommandsChange?: (enabled: boolean) => void;
+  useApexTools?: boolean;
+  onUseApexToolsChange?: (enabled: boolean) => void;
   onApproveLocalAgent?: () => void;
   onCancelLocalAgent?: () => void;
   onStopLocalAgentRun?: () => void;
@@ -181,8 +181,8 @@ export const BaseChat = React.forwardRef<HTMLDivElement, BaseChatProps>(
       localAgentBusy = false,
       localAgentRun = null,
       pendingLocalAgentPrompt = null,
-      allowLocalAgentCommands = false,
-      onAllowLocalAgentCommandsChange,
+      useApexTools = false,
+      onUseApexToolsChange,
       onApproveLocalAgent,
       onCancelLocalAgent,
       onStopLocalAgentRun,
@@ -659,8 +659,8 @@ export const BaseChat = React.forwardRef<HTMLDivElement, BaseChatProps>(
                   localAgentBusy={localAgentBusy}
                   localAgentRun={localAgentRun}
                   pendingLocalAgentPrompt={pendingLocalAgentPrompt}
-                  allowLocalAgentCommands={allowLocalAgentCommands}
-                  onAllowLocalAgentCommandsChange={onAllowLocalAgentCommandsChange}
+                  useApexTools={useApexTools}
+                  onUseApexToolsChange={onUseApexToolsChange}
                   onApproveLocalAgent={onApproveLocalAgent}
                   onCancelLocalAgent={onCancelLocalAgent}
                   onStopLocalAgentRun={onStopLocalAgentRun}

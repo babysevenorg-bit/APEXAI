@@ -56,6 +56,7 @@ import {
   GEMINI_CLI_AGENT_SETTINGS,
   buildLocalAgentInvocation,
 } from '../../../app/lib/common/apexLocalAgentInvocation';
+import { startApexProjectMcpServer, type ApexProjectMcpServer } from './apexAgentMcp';
 import {
   apexCorsHeaders,
   DEFAULT_APEX_MODEL,
@@ -2432,7 +2433,7 @@ async function localAgentStatuses(): Promise<LocalAgentStatus[]> {
 
 interface AgentRunOptions {
   onEvent?: (event: LocalAgentRunEvent) => void;
-  allowCommands?: boolean;
+  useApexTools?: boolean;
 }
 
 /** Codex's JSONL events become the same activity labels Apex uses for its own tools. */
@@ -2473,6 +2474,17 @@ function parseCodexEventLine(line: string):
         activity: {
           label: completed ? 'Command finished' : 'Running command',
           detail: typeof item?.command === 'string' ? item.command.replace(/\s+/g, ' ').slice(0, 180) : undefined,
+        },
+      };
+    }
+
+    if (itemType === 'mcp_tool_call' || itemType === 'mcp_tool_use') {
+      const tool = item?.tool ?? item?.name;
+
+      return {
+        activity: {
+          label: completed ? 'Apex tool finished' : 'Using Apex tool',
+          detail: typeof tool === 'string' ? tool.slice(0, 120) : undefined,
         },
       };
     }
@@ -2522,24 +2534,59 @@ async function runLocalAgent(
   options: AgentRunOptions = {},
 ): Promise<LocalAgentRunResult> {
   const definition = LOCAL_AGENT_DEFINITIONS[agent];
-  const cwd = agentWorkspace(agent);
+  const useApexTools = agent === 'codex' && options.useApexTools === true;
+  let cwd = agentWorkspace(agent);
+  let scratchDirectory: string | undefined;
+  let mcpServer: ApexProjectMcpServer | undefined;
+  let before: Record<string, string> = {};
 
-  if (agent === 'gemini-cli') {
-    // Gemini reads its built-in tool allowlist from this ignored workspace file.
-    // It is not project content and must never be copied back for review.
-    const geminiDirectory = path.join(cwd, '.gemini');
-    mkdirSync(geminiDirectory, { recursive: true });
-    writeFileSync(path.join(geminiDirectory, 'settings.json'), GEMINI_CLI_AGENT_SETTINGS, 'utf8');
+  if (useApexTools) {
+    /*
+     * Apex tools already edit the visible WebContainer project. Codex gets a
+     * disposable cwd only for its own prompt/patch plumbing; nothing written
+     * here is copied back into Apex.
+     */
+    scratchDirectory = mkdtempSync(path.join(tmpdir(), 'apex-codex-apex-'));
+    cwd = scratchDirectory;
+
+    try {
+      mcpServer = await startApexProjectMcpServer();
+    } catch (error) {
+      rmSync(scratchDirectory, { recursive: true, force: true });
+
+      return {
+        ok: false,
+        agent,
+        output: '',
+        error: error instanceof Error ? error.message : String(error),
+        files: {},
+        deleted: [],
+        durationMs: 0,
+      };
+    }
+  } else {
+    if (agent === 'gemini-cli') {
+      // Gemini reads its built-in tool allowlist from this ignored workspace file.
+      // It is not project content and must never be copied back for review.
+      const geminiDirectory = path.join(cwd, '.gemini');
+      mkdirSync(geminiDirectory, { recursive: true });
+      writeFileSync(path.join(geminiDirectory, 'settings.json'), GEMINI_CLI_AGENT_SETTINGS, 'utf8');
+    }
+
+    before = agentWorkspaceFiles(cwd);
   }
 
-  const before = agentWorkspaceFiles(cwd);
-  const invocation = buildLocalAgentInvocation(
-    agent,
-    cwd,
-    prompt,
-    agent === 'codex' ? redactWorkspaceFiles(before) : undefined,
-    { allowCommands: options.allowCommands === true && agent === 'codex' },
-  );
+  const invocation = useApexTools
+    ? buildLocalAgentInvocation(agent, cwd, prompt, undefined, {
+        useApexTools: true,
+        apexMcpUrl: mcpServer?.url,
+      })
+    : buildLocalAgentInvocation(
+        agent,
+        cwd,
+        prompt,
+        agent === 'codex' ? redactWorkspaceFiles(before) : undefined,
+      );
   const { args } = invocation;
 
   return new Promise((resolve) => {
@@ -2623,8 +2670,16 @@ async function runLocalAgent(
         consumeLine(pendingLine);
       }
 
-      const changes = collectAgentWorkspaceChanges(agent, before);
+      const changes = useApexTools ? { files: {}, deleted: [] } : collectAgentWorkspaceChanges(agent, before);
       const output = stdout || result.output;
+
+      if (mcpServer) {
+        void mcpServer.close().catch(() => undefined);
+      }
+
+      if (scratchDirectory) {
+        rmSync(scratchDirectory, { recursive: true, force: true });
+      }
 
       resolve({
         ...result,
@@ -2649,7 +2704,9 @@ async function runLocalAgent(
         finish({
           ok: false,
           output: stdout,
-          error: `${definition.command} kept working for ${LOCAL_AGENT_TIMEOUT_MS / 60_000} minutes. Use a smaller task, then run it again. Any file changes are still shown for review.`,
+          error: `${definition.command} kept working for ${LOCAL_AGENT_TIMEOUT_MS / 60_000} minutes. Use a smaller task, then run it again. ${
+            useApexTools ? 'Apex tool changes remain in the workbench for review.' : 'Any file changes are still shown for review.'
+          }`,
         });
       } else {
         finish({
@@ -2684,7 +2741,7 @@ async function agentRunGate(agent: LocalAgentId): Promise<{ status: number; erro
   return null;
 }
 
-function agentEventStream(agent: LocalAgentId, prompt: string, allowCommands: boolean): Response {
+function agentEventStream(agent: LocalAgentId, prompt: string, useApexTools: boolean): Response {
   const encoder = new TextEncoder();
 
   const stream = new ReadableStream<Uint8Array>({
@@ -2704,12 +2761,12 @@ function agentEventStream(agent: LocalAgentId, prompt: string, allowCommands: bo
       send({
         type: 'status',
         phase: 'running',
-        message: allowCommands
-          ? `${LOCAL_AGENT_DEFINITIONS[agent].shortLabel} is working in your Apex project with sandbox commands…`
+        message: useApexTools
+          ? `${LOCAL_AGENT_DEFINITIONS[agent].shortLabel} is working in your Apex project with Apex tools and terminal…`
           : `${LOCAL_AGENT_DEFINITIONS[agent].shortLabel} is working in your Apex project…`,
       });
 
-      void runLocalAgent(agent, prompt, { onEvent: send, allowCommands })
+      void runLocalAgent(agent, prompt, { onEvent: send, useApexTools })
         .then((result) => {
           send({ type: 'result', result });
           closed = true;
@@ -2792,7 +2849,7 @@ async function handleAgentRoute(request: Request, pathname: string, method: stri
       return jsonResponse({ error: validation.error }, validation.status, CORS_HEADERS);
     }
 
-    const { agent, prompt, allowCommands } = validation;
+    const { agent, prompt, useApexTools } = validation;
     const gate = await agentRunGate(agent);
 
     if (gate) {
@@ -2800,10 +2857,10 @@ async function handleAgentRoute(request: Request, pathname: string, method: stri
     }
 
     if (pathname === '/agents/run-stream') {
-      return agentEventStream(agent, prompt, allowCommands);
+      return agentEventStream(agent, prompt, useApexTools);
     }
 
-    return jsonResponse(await runLocalAgent(agent, prompt, { allowCommands }), 200, CORS_HEADERS);
+    return jsonResponse(await runLocalAgent(agent, prompt, { useApexTools }), 200, CORS_HEADERS);
   }
 
   return jsonResponse({ error: 'Unknown Apex agent route.' }, 404, CORS_HEADERS);

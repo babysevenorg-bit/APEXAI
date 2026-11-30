@@ -66,7 +66,7 @@ describe("Apex web provider contract", () => {
       ok: true,
       agent: "codex",
       prompt: "Review",
-      allowCommands: false
+      useApexTools: false
     });
     expect(validateAgentRunInput({ agent: "codex", prompt: "Review" })).toMatchObject({ ok: false, status: 403 });
 
@@ -76,7 +76,7 @@ describe("Apex web provider contract", () => {
       ok: true,
       agent: "codex",
       prompt: "Review",
-      allowCommands: false
+      useApexTools: false
     });
     expect(validateDesktopAgentRunInput({ agent: "codex", prompt: "Review" })).toMatchObject({
       ok: false,

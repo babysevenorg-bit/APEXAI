@@ -165,7 +165,7 @@ export interface LocalAgentRunView {
   output: string;
   elapsedMs: number;
   fileCount: number;
-  allowCommands?: boolean;
+  useApexTools?: boolean;
 }
 
 export interface LocalAgentWorkspaceResult {

@@ -1,7 +1,7 @@
 /*
  * Renderer-side client for the fixed, approval-gated local agent adapters.
- * The browser only sends a prompt plus the visible project files; commands,
- * credentials and sandbox settings stay in Electron main.
+ * The browser sends a prompt plus an optional opt-in for Apex tools; command
+ * routing, MCP endpoints, and credentials stay in Electron main.
  */
 
 import type { LocalAgentId, LocalAgentRunEvent, LocalAgentWorkspaceResult } from '~/lib/common/apexLocalAgents';
@@ -28,7 +28,7 @@ export async function prepareLocalAgentWorkspace(
 export interface StreamLocalAgentRunOptions {
   agent: LocalAgentId;
   prompt: string;
-  allowCommands?: boolean;
+  useApexTools?: boolean;
   onEvent: (event: LocalAgentRunEvent) => void;
   signal?: AbortSignal;
 }
@@ -36,14 +36,14 @@ export interface StreamLocalAgentRunOptions {
 export async function streamLocalAgentRun({
   agent,
   prompt,
-  allowCommands = false,
+  useApexTools = false,
   onEvent,
   signal,
 }: StreamLocalAgentRunOptions): Promise<void> {
   const response = await fetch('/apex-api/agents/run-stream', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ agent, prompt, confirmed: true, allowCommands }),
+    body: JSON.stringify({ agent, prompt, confirmed: true, useApexTools }),
     signal,
   });
 

@@ -39,13 +39,16 @@ describe('Apex local agent invocation', () => {
     expect(invocation.args.join(' ')).not.toMatch(/dangerously|shell_tool=true/);
   });
 
-  it('uses a workspace-write shell only when the user opts into commands', () => {
+  it('routes opted-in Codex runs through Apex project tools without a host shell', () => {
     const invocation = buildLocalAgentInvocation(
       'codex',
-      '/tmp/apex-template',
+      '/tmp/apex-codex-scratch',
       'Start the Expo app and run the checks',
-      { 'package.json': '{"name":"glass-launch"}' },
-      { allowCommands: true },
+      undefined,
+      {
+        useApexTools: true,
+        apexMcpUrl: 'http://127.0.0.1:43127/mcp?token=test',
+      },
     );
 
     expect(invocation.args).toEqual([
@@ -57,18 +60,20 @@ describe('Apex local agent invocation', () => {
       'never',
       '--json',
       '-c',
-      'features.shell_tool=true',
+      'features.shell_tool=false',
       '-c',
-      'sandbox_mode="workspace-write"',
+      'mcp_servers.apex.url="http://127.0.0.1:43127/mcp?token=test"',
+      '-c',
+      'mcp_servers.apex.required=true',
       '-C',
-      '/tmp/apex-template',
+      '/tmp/apex-codex-scratch',
       '-',
     ]);
-    expect(invocation.args.join(' ')).not.toMatch(/dangerously|full-access/);
-    expect(invocation.task).toContain('Apex approved task with sandbox commands');
-    expect(invocation.task).toContain('You may run shell commands only inside this mirrored workspace');
-    expect(invocation.task).toContain('Use this snapshot to inspect the project without guessing');
-    expect(invocation.task).not.toContain('Do not use shell commands');
+    expect(invocation.args.join(' ')).not.toMatch(/shell_tool=true|sandbox_mode|danger-full-access/);
+    expect(invocation.task).toContain('Apex approved task with full Apex project tools');
+    expect(invocation.task).toContain('Use the MCP tools exposed by the "apex" server');
+    expect(invocation.task).toContain('Apex Terminal');
+    expect(invocation.task).not.toContain('Apex project snapshot');
   });
 
   it('gives Codex a redacted file snapshot because shell reads are disabled', () => {
@@ -106,7 +111,7 @@ describe('Apex local agent invocation', () => {
       {
         'package.json': '{"name":"glass-launch"}',
       },
-      { allowCommands: true },
+      { useApexTools: true },
     );
 
     expect(invocation.task).not.toContain('Apex project snapshot');

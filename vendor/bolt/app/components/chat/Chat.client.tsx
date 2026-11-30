@@ -300,7 +300,7 @@ export const ChatImpl = memo(
     const [localAgents, setLocalAgents] = useState<LocalAgentStatus[]>(APEX_LOCAL_AGENT_PLACEHOLDERS);
     const [selectedLocalAgent, setSelectedLocalAgent] = useState<LocalAgentId | null>(null);
     const [pendingLocalAgentPrompt, setPendingLocalAgentPrompt] = useState<string | null>(null);
-    const [allowLocalAgentCommands, setAllowLocalAgentCommands] = useState(false);
+    const [useApexTools, setUseApexTools] = useState(false);
     const [localAgentBusy, setLocalAgentBusy] = useState(false);
     const [localAgentRun, setLocalAgentRun] = useState<LocalAgentRunView | null>(null);
     const localAgentAbortRef = useRef<AbortController | null>(null);
@@ -1519,7 +1519,7 @@ export const ChatImpl = memo(
     const runApprovedLocalAgent = async () => {
       const prompt = pendingLocalAgentPrompt?.trim();
       const agent = selectedLocalAgent;
-      const allowCommands = agent === 'codex' && allowLocalAgentCommands;
+      const apexTools = agent === 'codex' && useApexTools;
 
       if (!agent || !prompt || localAgentBusy) {
         return;
@@ -1541,7 +1541,7 @@ export const ChatImpl = memo(
       localAgentAbortRef.current = controller;
       setLocalAgentBusy(true);
       setPendingLocalAgentPrompt(null);
-      setAllowLocalAgentCommands(false);
+      setUseApexTools(false);
       setInput('');
       removeSecureCookie(PROMPT_COOKIE_KEY);
       runAnimation();
@@ -1566,12 +1566,14 @@ export const ChatImpl = memo(
         agent,
         phase: 'preparing',
         label,
-        message: 'Copying your Apex project into the agent workspace…',
+        message: apexTools
+          ? 'Connecting Codex to your Apex project tools…'
+          : 'Copying your Apex project into the agent workspace…',
         activities: [],
         output: '',
         elapsedMs: 0,
         fileCount: 0,
-        allowCommands,
+        useApexTools: apexTools,
       });
 
       setMessages((current) => [
@@ -1593,29 +1595,37 @@ export const ChatImpl = memo(
       let failure: string | null = null;
 
       try {
-        const prepared = await prepareLocalAgentWorkspace(agent, projectFilesForExpo(workbenchStore.files.get()));
+        const prepared = apexTools
+          ? null
+          : await prepareLocalAgentWorkspace(agent, projectFilesForExpo(workbenchStore.files.get()));
 
-        updateRun({
-          phase: 'running',
-          message: prepared.fileCount
-            ? allowCommands
-              ? `${label} is working on ${prepared.fileCount} project files with sandbox commands…`
-              : `${label} is working on ${prepared.fileCount} project files with an Apex file snapshot…`
-            : `${label} is creating a fresh Apex project…`,
-          fileCount: prepared.fileCount,
-        });
-        replaceAssistant(
-          prepared.fileCount
-            ? allowCommands
-              ? `Working on ${prepared.fileCount} Apex project files with sandbox commands…`
-              : `Working on ${prepared.fileCount} Apex project files with a file snapshot…`
-            : `Creating a fresh Apex project with ${label}…`,
-        );
+        const preparedFileCount = prepared?.fileCount ?? 0;
+
+        if (apexTools) {
+          updateRun({
+            phase: 'running',
+            message: `${label} is working in your Apex project with Apex tools and terminal…`,
+          });
+          replaceAssistant(`Working in your Apex project with ${label} using Apex tools and terminal…`);
+        } else {
+          updateRun({
+            phase: 'running',
+            message: preparedFileCount
+              ? `${label} is working on ${preparedFileCount} project files with an Apex file snapshot…`
+              : `${label} is creating a fresh Apex project…`,
+            fileCount: preparedFileCount,
+          });
+          replaceAssistant(
+            preparedFileCount
+              ? `Working on ${preparedFileCount} Apex project files with a file snapshot…`
+              : `Creating a fresh Apex project with ${label}…`,
+          );
+        }
 
         await streamLocalAgentRun({
           agent,
           prompt,
-          allowCommands,
+          useApexTools: apexTools,
           signal: controller.signal,
           onEvent: (event: LocalAgentRunEvent) => {
             if (event.type === 'status') {
@@ -1671,33 +1681,34 @@ export const ChatImpl = memo(
         return;
       }
 
-      updateRun({ phase: 'applying', message: 'Reviewing changed files…' });
+      updateRun({
+        phase: 'applying',
+        message: apexTools ? 'Reviewing Apex project changes…' : 'Reviewing changed files…',
+      });
       replaceAssistant(`Reviewing ${label}'s project changes…`);
 
       let applied = 0;
 
-      for (const [filePath, content] of Object.entries(finalResult?.files ?? {})) {
-        await workbenchStore.createFile(filePath, content);
-        applied += 1;
-      }
+      if (!apexTools) {
+        for (const [filePath, content] of Object.entries(finalResult?.files ?? {})) {
+          await workbenchStore.createFile(filePath, content);
+          applied += 1;
+        }
 
-      for (const filePath of finalResult?.deleted ?? []) {
-        await workbenchStore.deleteFile(filePath);
+        for (const filePath of finalResult?.deleted ?? []) {
+          await workbenchStore.deleteFile(filePath);
+        }
       }
 
       const output = finalResult?.output.trim() || 'The agent finished without a text summary.';
       const durationMs = finalResult?.durationMs ?? Date.now() - localAgentStartedRef.current;
       const seconds = Math.max(1, Math.round(durationMs / 1000));
 
-      replaceAssistant(
-        [
-          `[${label} output]`,
-          '',
-          output,
-          '',
-          `— ${applied} project file${applied === 1 ? '' : 's'} changed in ${seconds}s. Review the diff before keeping it.`,
-        ].join('\n'),
-      );
+      const changeSummary = apexTools
+        ? `— Apex tools updated your project in ${seconds}s. Review the diff before keeping it.`
+        : `— ${applied} project file${applied === 1 ? '' : 's'} changed in ${seconds}s. Review the diff before keeping it.`;
+
+      replaceAssistant([`[${label} output]`, '', output, '', changeSummary].join('\n'));
 
       updateRun({
         phase: finalResult?.ok ? 'done' : 'error',
@@ -2259,17 +2270,17 @@ export const ChatImpl = memo(
         selectedLocalAgent={selectedLocalAgent}
         setSelectedLocalAgent={(agent) => {
           setSelectedLocalAgent(agent);
-          setAllowLocalAgentCommands(false);
+          setUseApexTools(false);
         }}
         localAgentBusy={localAgentBusy}
         localAgentRun={localAgentRun}
         pendingLocalAgentPrompt={pendingLocalAgentPrompt}
-        allowLocalAgentCommands={allowLocalAgentCommands}
-        onAllowLocalAgentCommandsChange={setAllowLocalAgentCommands}
+        useApexTools={useApexTools}
+        onUseApexToolsChange={setUseApexTools}
         onApproveLocalAgent={() => void runApprovedLocalAgent()}
         onCancelLocalAgent={() => {
           setPendingLocalAgentPrompt(null);
-          setAllowLocalAgentCommands(false);
+          setUseApexTools(false);
         }}
         onStopLocalAgentRun={stopApprovedLocalAgent}
         onDismissLocalAgentRun={() => setLocalAgentRun(null)}
