@@ -4,7 +4,7 @@
  * forwards those calls here, where the visible WebContainer project lives.
  */
 
-import { PROJECT_TOOL_NAMES } from './projectMcp.shared';
+import { APEX_LOCAL_AGENT_TOOL_NAMES } from './projectMcp.shared';
 import { redactLocalAgentText } from '~/lib/common/apexLocalAgentInvocation';
 
 let installed = false;
@@ -16,7 +16,7 @@ function getProjectToolCaller() {
 }
 
 export function installApexAgentToolBridge() {
-  if (installed || !window.apexAgentTools) {
+  if (installed || typeof window === 'undefined' || !window.apexAgentTools) {
     return;
   }
 
@@ -27,14 +27,14 @@ export function installApexAgentToolBridge() {
       void window.apexAgentTools?.respond(response).catch(() => undefined);
     };
 
-    if (!PROJECT_TOOL_NAMES.includes(name as (typeof PROJECT_TOOL_NAMES)[number])) {
+    if (!APEX_LOCAL_AGENT_TOOL_NAMES.includes(name as (typeof APEX_LOCAL_AGENT_TOOL_NAMES)[number])) {
       respond({ id, ok: false, error: `Unknown Apex project tool: ${name}` });
       return;
     }
 
     try {
       const callProjectMcpTool = await getProjectToolCaller();
-      const result = await callProjectMcpTool(name, args);
+      const result = await callProjectMcpTool(name as (typeof APEX_LOCAL_AGENT_TOOL_NAMES)[number], args);
 
       respond({ id, ok: true, result });
     } catch (error) {
