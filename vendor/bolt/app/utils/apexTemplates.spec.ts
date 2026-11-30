@@ -25,8 +25,8 @@ describe('Apex local starter templates', () => {
       expect(pkg.scripts?.dev ?? pkg.scripts?.start ?? pkg.scripts?.preview, `${id} has no runnable script`).toBeTypeOf(
         'string',
       );
-      expect(files.find((file) => file.path === '.bolt/prompt')!.content).toContain(
-        'Apex created these starter files before generation began',
+      expect(files.find((file) => file.path === '.bolt/prompt')!.content).toMatch(
+        /Apex (?:created these starter files before generation began|opened this curated template from the Template Marketplace)/,
       );
     }
   });
