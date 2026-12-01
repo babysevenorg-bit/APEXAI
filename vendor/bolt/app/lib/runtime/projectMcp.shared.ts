@@ -21,7 +21,14 @@ export { APEX_SHELL_WATCH_TOOL } from '~/lib/common/shellWatch';
 
 const projectPath = z.string().min(1).describe('Path relative to the active project root.');
 const optionalSearchPath = z.string().describe('Project-relative path. Omit it or use "." for the root.').optional();
-const processId = z.string().min(1).describe('Use the processId returned by project_run_command.');
+
+const processId = z
+  .string()
+  .min(1)
+  .describe(
+    'Use the exact processId returned by project_run_command, for example p-1a2b3c4d. Never use a command name or slug such as npm-run-start.',
+  );
+
 const revision = z.string().regex(/^[a-f0-9]{64}$/);
 const lineNumber = z.number().int().min(1);
 
@@ -138,7 +145,7 @@ export const projectToolDefinitions = {
   },
   project_run_command: {
     description:
-      'Run a shell command in the project and stream its output to Apex Terminal. Run dependency installs separately and poll them to exit code 0 before starting the app or checks. Commands require approval.',
+      'Run a shell command in the project and stream its output to Apex Terminal. Returns a processId like p-1a2b3c4d that must be copied exactly for polling or stopping. Run dependency installs separately and poll them to exit code 0 before starting the app or checks. Commands require approval.',
     inputSchema: z.strictObject({
       command: z.string().min(1).max(4000),
       purpose: z
@@ -149,7 +156,7 @@ export const projectToolDefinitions = {
   },
   project_get_process_output: {
     description:
-      'Get combined output, exit status, and previewReady for a project command. Check running installs before dependent commands and check dev servers for readiness.',
+      'Get combined output, exit status, and previewReady for a project command. Copy the exact processId returned by project_run_command (p-xxxx); a command name or slug is not valid, though Apex will try to resolve one. Check running installs before dependent commands and check dev servers for readiness.',
     inputSchema: z.strictObject({ processId }),
   },
   project_stop_process: {
@@ -194,22 +201,22 @@ export const projectToolDefinitions = {
   },
   [APEX_ENABLE_LOCAL_DATABASE_TOOL]: {
     description:
-      'Apex-only: provision Penguin DB, the deterministic local-first PGlite kit, when no cloud database is connected. No arguments. Apex writes secret-free config, schema, seed, sidecar, serverless handler, bucket storage and typed client files into the active project, preserves existing migrations and seed files, and returns the exact install, poll, run and poll steps. Call this before writing persistence code.',
+      'Apex-only: write the Supabase database kit when no cloud database is connected. No arguments. Apex writes secret-free supabase/config.toml, supabase/migrations/0001_init.sql, supabase/seed.sql, a typed @supabase/supabase-js client, .env.example and a README into the active project, preserves existing migrations and seed files, and returns the exact setup steps. The kit is files, not a running database: the browser runtime cannot run the Supabase CLI, Docker or Postgres, so the user must run "npx supabase start" on their host (or connect a Supabase project) before the app can read real data. Call this before writing persistence code and never claim a database is running after calling it.',
     inputSchema: z.strictObject({}),
   },
   [APEX_OPEN_DATABASE_VIEWER_TOOL]: {
     description:
-      'Apex-only: open the real Penguin DB console in a native Apex tab for the generated app. No arguments. Requires a ready preview on port 5544 from the local database sidecar; Apex does not invent a SQL console. Call apex_enable_local_database and start the database first.',
+      'Apex-only: open the Supabase Studio console (http://localhost:54323) for the generated app local database. No arguments. Requires "npm run supabase:start" to be running. Apex does not invent a SQL console.',
     inputSchema: z.strictObject({}),
   },
   [APEX_DATABASE_SCHEMA_TOOL]: {
     description:
-      'Apex-only: read the real schema of the running local PGlite database from its ready port 5544 preview. Returns tables, columns, types, nullability, primary keys, defaults and foreign-key relationships. No arguments. Use this before writing persistence code or queries so Apex understands the actual database.',
+      'Apex-only: read the real schema of the running local Supabase database through the Apex bridge. Returns tables, columns, types, nullability, primary keys, defaults and foreign-key relationships. No arguments. Use this before writing persistence code or queries so Apex understands the actual database.',
     inputSchema: z.strictObject({}),
   },
   [APEX_DATABASE_QUERY_TOOL]: {
     description:
-      'Apex-only: run one read-only SQL query against the running local PGlite database through its ready port 5544 preview. Only SELECT, WITH, SHOW, EXPLAIN and VALUES are accepted; Apex rejects writes and multi-statement SQL. Use apex_database_schema first to learn the real tables and columns.',
+      'Apex-only: run one read-only SQL query against the running local Supabase database through the Apex bridge. Only SELECT, WITH, SHOW, EXPLAIN and VALUES are accepted; Apex rejects writes and multi-statement SQL. Use apex_database_schema first to learn the real tables and columns.',
     inputSchema: z.strictObject({ sql: z.string().min(1).max(4000) }),
   },
   web_search: {

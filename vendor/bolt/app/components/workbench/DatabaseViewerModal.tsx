@@ -5,8 +5,8 @@ import { openApexSettings } from '~/lib/apex-navigation';
 import { closeDatabaseViewer, databaseViewerAtom } from '~/lib/stores/databaseViewer';
 
 /**
- * Apex-owned popup for the real database page served by the generated app's
- * PGlite sidecar. The iframe never points at an invented console or a data URL.
+ * Apex-owned popup for Supabase Studio served by the host Supabase stack.
+ * The iframe never points at an invented console or a data URL.
  */
 export const DatabaseViewerModal: React.FC = () => {
   const viewer = useStore(databaseViewerAtom);
@@ -16,12 +16,8 @@ export const DatabaseViewerModal: React.FC = () => {
       <Dialog className="!max-w-6xl w-[92vw] h-[85vh] !flex-col" showCloseButton={true} onClose={closeDatabaseViewer}>
         <div className="flex h-full flex-col gap-3 p-4 bg-bolt-elements-background-depth-2 rounded-md">
           <div>
-            <DialogTitle className="text-bolt-elements-textPrimary text-lg font-semibold">
-              Penguin DB viewer
-            </DialogTitle>
-            <DialogDescription>
-              Live tables, rows, buckets and read-only queries from this project&apos;s Penguin DB sidecar.
-            </DialogDescription>
+            <DialogTitle className="text-bolt-elements-textPrimary text-lg font-semibold">Supabase Studio</DialogTitle>
+            <DialogDescription>Live tables, rows, policies and SQL from the local Supabase database.</DialogDescription>
           </div>
           {viewer && (
             <iframe
@@ -33,7 +29,7 @@ export const DatabaseViewerModal: React.FC = () => {
             />
           )}
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-bolt-elements-textSecondary">
-            <span>Local PGlite data stays in this project. Hosted Postgres is optional.</span>
+            <span>Supabase local runs on your host. Connect a cloud project from settings later.</span>
             <button
               type="button"
               onClick={() => openApexSettings('connectors')}

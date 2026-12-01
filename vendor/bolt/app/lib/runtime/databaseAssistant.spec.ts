@@ -4,6 +4,7 @@ import {
   describeDatabaseAssistantAction,
   isAllowedDatabaseCommand,
   isReadOnlySql,
+  isSafeMigrationPath,
   isSafeSeedPath,
   parseDatabaseAssistantPlan,
   suggestDatabaseAssistantPlan,
@@ -12,21 +13,30 @@ import {
 describe('database assistant action guard', () => {
   it('accepts only allowlisted commands', () => {
     expect(isAllowedDatabaseCommand('npm install')).toBe(true);
-    expect(isAllowedDatabaseCommand('npm run apex:db')).toBe(true);
+    expect(isAllowedDatabaseCommand('npm run supabase:start')).toBe(true);
+    expect(isAllowedDatabaseCommand('npm run supabase:reset')).toBe(true);
+    expect(isAllowedDatabaseCommand('npm run apex:db')).toBe(false);
     expect(isAllowedDatabaseCommand('curl https://example.com')).toBe(false);
   });
 
-  it('accepts only the canonical seed path', () => {
-    expect(isSafeSeedPath('db/seed.sql')).toBe(true);
-    expect(isSafeSeedPath('db/seed.sql.bak')).toBe(false);
-    expect(isSafeSeedPath('../db/seed.sql')).toBe(false);
+  it('accepts only the canonical Supabase seed path', () => {
+    expect(isSafeSeedPath('supabase/seed.sql')).toBe(true);
+    expect(isSafeSeedPath('db/seed.sql')).toBe(false);
+    expect(isSafeSeedPath('supabase/seed.sql.bak')).toBe(false);
+    expect(isSafeSeedPath('../supabase/seed.sql')).toBe(false);
+  });
+
+  it('accepts only numbered Supabase migration paths', () => {
+    expect(isSafeMigrationPath('supabase/migrations/0002_notes.sql')).toBe(true);
+    expect(isSafeMigrationPath('db/migrations/0002_notes.sql')).toBe(false);
+    expect(isSafeMigrationPath('supabase/migrations/notes.sql')).toBe(false);
   });
 
   it('accepts one read-only statement only', () => {
-    expect(isReadOnlySql('SELECT * FROM apex_notes;')).toBe(true);
+    expect(isReadOnlySql('SELECT * FROM items;')).toBe(true);
     expect(isReadOnlySql('WITH recent AS (SELECT 1) SELECT * FROM recent')).toBe(true);
-    expect(isReadOnlySql('DELETE FROM apex_notes')).toBe(false);
-    expect(isReadOnlySql('SELECT 1; DROP TABLE notes')).toBe(false);
+    expect(isReadOnlySql('DELETE FROM items')).toBe(false);
+    expect(isReadOnlySql('SELECT 1; DROP TABLE items')).toBe(false);
   });
 
   it('parses valid JSON plans from fenced model output', () => {
@@ -36,8 +46,8 @@ describe('database assistant action guard', () => {
   "message": "Start with the local kit.",
   "actions": [
     { "type": "setup_local_database" },
-    { "type": "run_command", "command": "npm install", "purpose": "install", "reason": "Install PGlite." },
-    { "type": "write_seed", "path": "db/seed.sql", "sql": "INSERT INTO notes (title) VALUES ('Apex') ON CONFLICT (title) DO NOTHING;", "explanation": "Add a starter row." },
+    { "type": "run_command", "command": "npm install", "purpose": "install", "reason": "Install the Supabase client." },
+    { "type": "write_seed", "path": "supabase/seed.sql", "sql": "INSERT INTO notes (title) VALUES ('Apex') ON CONFLICT (title) DO NOTHING;", "explanation": "Add a starter row." },
     { "type": "open_database_tab" }
   ]
 }
@@ -45,14 +55,14 @@ describe('database assistant action guard', () => {
 
     expect(plan?.message).toBe('Start with the local kit.');
     expect(plan?.actions.map(describeDatabaseAssistantAction)).toEqual([
-      'Add the Penguin DB kit',
+      'Add the Supabase database kit',
       'Run npm install',
-      'Write db/seed.sql',
-      'Open the Penguin DB console tab',
+      'Write supabase/seed.sql',
+      'Open the Supabase console tab',
     ]);
   });
 
-  it('parses a validated Penguin config action', () => {
+  it('parses a validated project database settings action', () => {
     const plan = parseDatabaseAssistantPlan(
       JSON.stringify({
         message: 'Switch to the serverless handler.',
@@ -60,7 +70,7 @@ describe('database assistant action guard', () => {
           {
             type: 'configure_penguin',
             config: {
-              name: 'Penguin Lab',
+              name: 'Apex Lab',
               mode: 'serverless',
               location: 'local-project',
               permissions: { rowOwnership: true, privateBucketsByDefault: true, allowAnonymousRead: false },
@@ -75,7 +85,7 @@ describe('database assistant action guard', () => {
     expect(plan?.actions).toEqual([
       expect.objectContaining({ type: 'configure_penguin', config: expect.objectContaining({ mode: 'serverless' }) }),
     ]);
-    expect(describeDatabaseAssistantAction(plan!.actions[0])).toBe('Configure Penguin Lab (serverless)');
+    expect(describeDatabaseAssistantAction(plan!.actions[0])).toBe('Configure Apex database settings (serverless)');
   });
 
   it('drops unsafe actions but keeps valid ones', () => {
@@ -87,18 +97,18 @@ describe('database assistant action guard', () => {
         actions: [
           { type: 'run_command', command: 'rm -rf .', purpose: 'run', reason: 'Unsafe.' },
           { type: 'run_query', sql: 'DELETE FROM notes', explanation: 'Unsafe.' },
-          { type: 'write_seed', path: 'db/seed.sqlX', sql: 'SELECT 1;', explanation: 'Unsafe path.' },
-          { type: 'write_seed', path: 'db/seed.sql', sql: `api_key = ${fakeKey}`, explanation: 'Unsafe SQL.' },
+          { type: 'write_seed', path: 'supabase/seed.sqlX', sql: 'SELECT 1;', explanation: 'Unsafe path.' },
+          { type: 'write_seed', path: 'supabase/seed.sql', sql: `api_key = ${fakeKey}`, explanation: 'Unsafe SQL.' },
           {
             type: 'write_migration',
-            path: 'db/migrations/0002_bad.sql',
+            path: 'supabase/migrations/0002_bad.sql',
             sql: `api_key = ${fakeKey}`,
             explanation: 'Unsafe.',
           },
           {
             type: 'write_migration',
-            path: 'db/migrations/0002_ok.sql',
-            sql: 'CREATE TABLE ok (id SERIAL PRIMARY KEY);',
+            path: 'supabase/migrations/0002_ok.sql',
+            sql: 'CREATE TABLE ok (id BIGINT PRIMARY KEY);',
             explanation: 'Safe.',
           },
           { type: 'surprise_action' },
@@ -109,8 +119,8 @@ describe('database assistant action guard', () => {
     expect(plan?.actions).toEqual([
       {
         type: 'write_migration',
-        path: 'db/migrations/0002_ok.sql',
-        sql: 'CREATE TABLE ok (id SERIAL PRIMARY KEY);',
+        path: 'supabase/migrations/0002_ok.sql',
+        sql: 'CREATE TABLE ok (id BIGINT PRIMARY KEY);',
         explanation: 'Safe.',
       },
     ]);
@@ -127,13 +137,13 @@ describe('database assistant guidance', () => {
   const context = {
     provisioned: false,
     ready: false,
-    port: 5544,
+    port: 54321,
     migrationCount: 0,
   };
 
   it('builds sanitized context from real state only', () => {
     expect(buildDatabaseAssistantContext(context)).toContain('Database kit: not added yet');
-    expect(buildDatabaseAssistantContext(context)).toContain('Sidecar: not ready (expects port 5544)');
+    expect(buildDatabaseAssistantContext(context)).toContain('Host stack: not reachable (API port 54321)');
     expect(buildDatabaseAssistantContext(context)).not.toContain('http://');
   });
 
@@ -144,15 +154,15 @@ describe('database assistant guidance', () => {
     expect(plan.message).toContain('plain text');
   });
 
-  it('guides install and sidecar start when kit exists but preview is not ready', () => {
+  it('guides install and host start when the kit exists but the stack is not reachable', () => {
     const plan = suggestDatabaseAssistantPlan('set up my db', { ...context, provisioned: true });
 
     expect(plan.actions.map((action) => action.type)).toEqual(['run_command', 'run_command']);
     expect(plan.actions[0]).toMatchObject({ command: 'npm install', purpose: 'install' });
-    expect(plan.actions[1]).toMatchObject({ command: 'npm run apex:db', purpose: 'run' });
+    expect(plan.actions[1]).toMatchObject({ command: 'npm run supabase:start', purpose: 'run' });
   });
 
-  it('offers schema teaching when the preview is ready', () => {
+  it('offers schema teaching when the database is reachable', () => {
     const plan = suggestDatabaseAssistantPlan('help me learn about tables', {
       ...context,
       provisioned: true,
@@ -163,16 +173,16 @@ describe('database assistant guidance', () => {
     expect(plan.actions).toEqual([{ type: 'inspect_schema' }]);
   });
 
-  it('writes a teaching migration at a safe path', () => {
+  it('writes a teaching migration at a safe Supabase path', () => {
     const plan = suggestDatabaseAssistantPlan('create a learning table', {
       ...context,
       provisioned: true,
       ready: true,
-      nextMigrationPath: 'db/migrations/0003_learning.sql',
+      nextMigrationPath: 'supabase/migrations/0003_learning.sql',
     });
 
     expect(plan.actions).toEqual([
-      expect.objectContaining({ type: 'write_migration', path: 'db/migrations/0003_learning.sql' }),
+      expect.objectContaining({ type: 'write_migration', path: 'supabase/migrations/0003_learning.sql' }),
     ]);
     expect(JSON.stringify(plan.actions)).toContain('apex_learning_notes');
   });
@@ -182,12 +192,12 @@ describe('database assistant guidance', () => {
       ...context,
       provisioned: true,
       ready: true,
-      nextMigrationPath: 'db/migrations/0003_learning.sql',
+      nextMigrationPath: 'supabase/migrations/0003_learning.sql',
     });
 
     expect(plan.actions).toEqual([
       expect.objectContaining({ type: 'write_migration' }),
-      expect.objectContaining({ type: 'write_seed', path: 'db/seed.sql' }),
+      expect.objectContaining({ type: 'write_seed', path: 'supabase/seed.sql' }),
     ]);
     expect(JSON.stringify(plan.actions)).toContain('ON CONFLICT');
   });

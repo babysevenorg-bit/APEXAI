@@ -78,7 +78,7 @@ export const TAB_LABELS: Record<TabType, string> = {
   notifications: 'Notifications',
   features: 'Features',
   data: 'Data Management',
-  'local-database': 'Penguin DB',
+  'local-database': 'Database',
   'cloud-providers': 'Cloud Providers',
   'local-providers': 'Local Providers',
   connectors: 'Connectors',

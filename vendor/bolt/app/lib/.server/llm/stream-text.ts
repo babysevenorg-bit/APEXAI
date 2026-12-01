@@ -6,6 +6,7 @@ import { withDevelopmentCommentaryWorkstyle } from './prompt-workstyle';
 import { createFilesContext, extractPropertiesFromMessage } from './utils';
 import { toSafeStreamErrorMessage } from '~/lib/.server/api/errors';
 import { PromptLibrary } from '~/lib/common/prompt-library';
+import { withApexWorkbenchSkills } from '~/lib/common/prompts/agent-skills';
 import { discussPrompt } from '~/lib/common/prompts/discuss-prompt';
 import { getSystemPrompt } from '~/lib/common/prompts/prompts';
 import { LLMManager } from '~/lib/modules/llm/manager';
@@ -181,6 +182,8 @@ export async function streamText(props: {
     return newMessage;
   });
 
+  const latestUserText = [...processedMessages].reverse().find((message) => message.role === 'user')?.content ?? '';
+
   const provider = PROVIDER_LIST.find((p) => p.name === currentProvider) || DEFAULT_PROVIDER;
   const staticModels = LLMManager.getInstance().getStaticModelListFromProvider(provider);
 
@@ -244,6 +247,12 @@ export async function streamText(props: {
   // Inject workstyle commentary guidance for build mode
   if (chatMode === 'build') {
     systemPrompt = withDevelopmentCommentaryWorkstyle(systemPrompt);
+
+    /*
+     * Load on-demand skills whose triggers match this request, or that the
+     * user referenced explicitly with @skill-id.
+     */
+    systemPrompt = withApexWorkbenchSkills(systemPrompt, String(latestUserText));
   }
 
   const databaseConnections = options?.databaseConnections;

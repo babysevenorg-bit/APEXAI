@@ -58,7 +58,7 @@ const APEX_NAV_ITEMS: Array<{ label: string; icon: string; tab: ApexSettingsTab 
   { label: 'Apex Settings', icon: 'i-ph:gear-six', tab: 'settings' },
   { label: 'API & Keys', icon: 'i-ph:key', tab: 'cloud-providers' },
   { label: 'Models', icon: 'i-ph:cpu', tab: 'local-providers' },
-  { label: 'Penguin DB', icon: 'i-ph:database', tab: 'local-database' },
+  { label: 'Database', icon: 'i-ph:database', tab: 'local-database' },
   { label: 'Plugins', icon: 'i-ph:plug', tab: 'plugins' },
   { label: 'Template Market', icon: 'i-ph:squares-four', tab: 'templates' },
   { label: 'Spider', icon: 'i-ph:shield-check', tab: 'spider' },

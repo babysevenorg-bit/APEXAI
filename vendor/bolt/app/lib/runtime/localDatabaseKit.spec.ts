@@ -3,7 +3,6 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   APEX_DATABASE_MIGRATION,
   APEX_DATABASE_SEED,
-  APEX_DATABASE_VIEWER_PATH,
   applyLocalDatabaseKit,
   planLocalDatabaseKit,
   type ProjectFileMap,
@@ -16,94 +15,40 @@ function projectFile(relative: string, content: string): ProjectFileMap {
 }
 
 describe('localDatabaseKit', () => {
-  it('produces a deterministic text-only kit with the PGlite dependencies and viewer APIs', () => {
+  it('produces a deterministic text-only kit with the Supabase local dependencies', () => {
     const first = planLocalDatabaseKit({});
     const second = planLocalDatabaseKit({});
 
     expect(second).toEqual(first);
     expect(first.writes.map((write) => write.path.replace(`${WORK_DIR}/`, ''))).toEqual([
-      'server/apex-db.mjs',
-      'server/penguin-serverless.mjs',
-      'src/apexDb.ts',
-      'penguin.config.json',
-      APEX_DATABASE_MIGRATION,
-      APEX_DATABASE_SEED,
-      'db/README.md',
+      'supabase/config.toml',
+      'supabase/migrations/0001_init.sql',
+      'supabase/seed.sql',
+      'src/supabaseClient.ts',
       '.env.example',
+      'supabase/README.md',
       '.gitignore',
       'package.json',
     ]);
-    expect(first.addedDependencies).toEqual(['@electric-sql/pglite', '@electric-sql/pglite-tools']);
-    expect(first.addedScripts).toEqual(['apex:db']);
-    expect(first.addedGitignoreEntries).toEqual(['.apex-db/']);
-    expect(first.writes.find((write) => write.path.endsWith('.gitignore'))?.content).toContain('.apex-db/');
+    expect(first.addedDependencies).toEqual(['@supabase/supabase-js']);
+    expect(first.addedScripts).toContain('supabase:start');
+    expect(first.addedGitignoreEntries).toEqual(['supabase/.branches', 'supabase/.temp']);
+    expect(first.writes.find((write) => write.path.endsWith('.gitignore'))?.content).toContain('supabase/.branches');
     expect(first.writes.every((write) => typeof write.content === 'string')).toBe(true);
 
-    const server = first.writes.find((write) => write.path.endsWith('server/apex-db.mjs'))!.content;
-    const serverless = first.writes.find((write) => write.path.endsWith('server/penguin-serverless.mjs'))!.content;
+    const config = first.writes.find((write) => write.path.endsWith('supabase/config.toml'))!.content;
     const migration = first.writes.find((write) => write.path.endsWith(APEX_DATABASE_MIGRATION))!.content;
-    const client = first.writes.find((write) => write.path.endsWith('src/apexDb.ts'))!.content;
     const seed = first.writes.find((write) => write.path.endsWith(APEX_DATABASE_SEED))!.content;
+    const client = first.writes.find((write) => write.path.endsWith('src/supabaseClient.ts'))!.content;
     const packageJson = JSON.parse(first.writes.at(-1)!.content);
 
-    expect(server).toContain("from '@electric-sql/pglite'");
-    expect(server).toContain("from '@electric-sql/pglite-tools/pg_dump'");
-    expect(server).toContain(APEX_DATABASE_VIEWER_PATH);
-    expect(server).toContain('/api/health');
-    expect(server).toContain('/api/tables');
-    expect(server).toContain('/api/schema');
-    expect(server).toContain('/api/rows');
-    expect(server).toContain('/api/query');
-    expect(server).toContain('/api/mutate');
-    expect(server).toContain('/api/dump');
-    expect(server).toContain('/api/penguin/config');
-    expect(server).toContain('/api/penguin/buckets');
-    expect(server).toContain('/api/penguin/objects');
-    expect(server).toContain('export async function penguinHandler');
-    expect(serverless).toContain("from './apex-db.mjs'");
-    expect(migration).toContain('CREATE TABLE IF NOT EXISTS penguin_users');
-    expect(migration).toContain('CREATE TABLE IF NOT EXISTS penguin_buckets');
-    expect(migration).toContain('CREATE TABLE IF NOT EXISTS penguin_objects');
-    expect(server).toContain('requiresConfirmation');
-    expect(server).toContain('information_schema.key_column_usage');
-    expect(client).toContain('export async function apexDbSchema');
-    expect(client).toContain('export async function apexDbQuery');
-    expect(client).toContain('export async function apexDbMutate');
-    expect(client).toContain('export async function apexPenguinConfig');
-    expect(client).toContain('export async function apexPenguinUpload');
-    expect(client).toContain('export function apexPenguinRegisterRequest');
-    expect(client).toContain('export function apexPenguinRegisterApply');
-    expect(seed).toContain('INSERT INTO penguin_users');
-
-    const config = JSON.parse(first.writes.find((write) => write.path.endsWith('penguin.config.json'))!.content);
-
-    expect(config).toMatchObject({ version: 1, name: 'Penguin DB', mode: 'server', location: 'local-project' });
-    expect(config.buckets).toEqual([{ name: 'uploads', private: true }]);
-    expect(packageJson.dependencies['@electric-sql/pglite']).toMatch(/^\^/);
-    expect(packageJson.dependencies['@electric-sql/pglite-tools']).toMatch(/^\^/);
-    expect(packageJson.scripts['apex:db']).toBe('node server/apex-db.mjs');
-  });
-
-  it('writes the Penguin setup fields into the generated config without secrets', () => {
-    const plan = planLocalDatabaseKit({}, WORK_DIR, {
-      name: 'Classroom Penguin',
-      mode: 'serverless',
-      location: 'local-project',
-      permissions: { rowOwnership: true, privateBucketsByDefault: false, allowAnonymousRead: true },
-      buckets: [{ name: 'lesson-files', private: false }],
-    });
-
-    const config = JSON.parse(plan.writes.find((write) => write.path.endsWith('penguin.config.json'))!.content);
-
-    expect(config).toEqual({
-      version: 1,
-      name: 'Classroom Penguin',
-      mode: 'serverless',
-      location: 'local-project',
-      permissions: { rowOwnership: true, privateBucketsByDefault: false, allowAnonymousRead: true },
-      buckets: [{ name: 'lesson-files', private: false }],
-    });
-    expect(JSON.stringify(config)).not.toMatch(/nvapi-/);
+    expect(config).toContain('project_id');
+    expect(migration).toContain('create table');
+    expect(seed).toContain('insert into');
+    expect(client).toContain('createClient');
+    expect(packageJson.dependencies['@supabase/supabase-js']).toMatch(/^\^/);
+    expect(packageJson.devDependencies?.supabase ?? packageJson.dependencies?.supabase).toMatch(/^\^/);
+    expect(packageJson.scripts['supabase:start']).toBe('npx supabase start');
   });
 
   it('never overwrites existing migrations, seed files or kit files', () => {
@@ -112,8 +57,7 @@ describe('localDatabaseKit', () => {
     const files = {
       ...projectFile(APEX_DATABASE_MIGRATION, '-- existing migration\n'),
       ...projectFile(APEX_DATABASE_SEED, customSeed),
-      ...projectFile('server/apex-db.mjs', 'console.log("custom sidecar");\n'),
-      ...projectFile('db/migrations/0002_custom.sql', 'CREATE TABLE custom_table (id INT);\n'),
+      ...projectFile('supabase/config.toml', 'project_id = "custom"\n'),
     };
 
     const plan = planLocalDatabaseKit(files);
@@ -121,14 +65,14 @@ describe('localDatabaseKit', () => {
 
     expect(plan.preserved).toContain(APEX_DATABASE_MIGRATION);
     expect(plan.preserved).toContain(APEX_DATABASE_SEED);
-    expect(plan.preserved).toContain('server/apex-db.mjs');
+    expect(plan.preserved).toContain('supabase/config.toml');
     expect(writtenPaths).not.toContain(path.join(WORK_DIR, APEX_DATABASE_MIGRATION));
     expect(writtenPaths).not.toContain(path.join(WORK_DIR, APEX_DATABASE_SEED));
-    expect(writtenPaths).not.toContain(path.join(WORK_DIR, 'server/apex-db.mjs'));
+    expect(writtenPaths).not.toContain(path.join(WORK_DIR, 'supabase/config.toml'));
     expect(plan.writes.find((write) => write.path.endsWith(APEX_DATABASE_SEED))?.content).toBeUndefined();
 
     const withOnlyCustomMigration = planLocalDatabaseKit(
-      projectFile('db/migrations/0002_custom.sql', 'CREATE TABLE custom_table (id INT);\n'),
+      projectFile('supabase/migrations/0002_custom.sql', 'CREATE TABLE custom_table (id INT);\n'),
     );
 
     expect(withOnlyCustomMigration.preserved).toContain(APEX_DATABASE_MIGRATION);
@@ -139,8 +83,8 @@ describe('localDatabaseKit', () => {
     const existing = {
       name: 'apex-generated-app',
       private: true,
-      scripts: { dev: 'vite', 'apex:db': 'node custom-db.mjs' },
-      dependencies: { react: '^19.0.0', '@electric-sql/pglite': '^0.4.0' },
+      scripts: { dev: 'vite', 'supabase:start': 'npx supabase start' },
+      dependencies: { react: '^19.0.0', '@supabase/supabase-js': '^2.0.0' },
       custom: { preserved: true },
     };
 
@@ -149,11 +93,11 @@ describe('localDatabaseKit', () => {
 
     expect(patched.custom).toEqual({ preserved: true });
     expect(patched.scripts.dev).toBe('vite');
-    expect(patched.scripts['apex:db']).toBe('node custom-db.mjs');
+    expect(patched.scripts['supabase:start']).toBe('npx supabase start');
     expect(patched.dependencies.react).toBe('^19.0.0');
-    expect(patched.dependencies['@electric-sql/pglite']).toBe('^0.4.0');
-    expect(plan.addedDependencies).toEqual(['@electric-sql/pglite-tools']);
-    expect(plan.addedScripts).toEqual([]);
+    expect(patched.dependencies['@supabase/supabase-js']).toBe('^2.0.0');
+    expect(plan.addedDependencies).toEqual([]);
+    expect(plan.addedScripts).not.toContain('supabase:start');
 
     const nextPlan = planLocalDatabaseKit(projectFile('package.json', plan.writes.at(-1)!.content));
 
@@ -175,20 +119,20 @@ describe('localDatabaseKit', () => {
       const patched = JSON.parse(plan.writes.at(-1)!.content);
 
       expect(patched.name).toBe(testCase.name);
-      expect(patched.scripts['apex:db']).toBe('node server/apex-db.mjs');
+      expect(patched.scripts['supabase:start']).toBe('npx supabase start');
       expect(plan.packageJsonRecovered).toBe(true);
     }
   });
 
-  it('adds the local database runtime folder to an existing .gitignore once', () => {
+  it('adds the Supabase local runtime folders to an existing .gitignore once', () => {
     const files = projectFile('.gitignore', 'node_modules\ndist\n');
     const plan = planLocalDatabaseKit(files);
     const gitignore = plan.writes.find((write) => write.path.endsWith('.gitignore'))!;
 
     expect(gitignore.content).toContain('node_modules');
     expect(gitignore.content).toContain('dist');
-    expect(gitignore.content).toContain('.apex-db/');
-    expect(plan.addedGitignoreEntries).toEqual(['.apex-db/']);
+    expect(gitignore.content).toContain('supabase/.branches');
+    expect(plan.addedGitignoreEntries).toEqual(['supabase/.branches', 'supabase/.temp']);
 
     const nextPlan = planLocalDatabaseKit({ ...files, [gitignore.path]: { type: 'file', content: gitignore.content } });
 
@@ -197,49 +141,12 @@ describe('localDatabaseKit', () => {
     expect(nextPlan.writes.some((write) => write.path.endsWith('.gitignore'))).toBe(false);
   });
 
-  it('requires an exact review fingerprint before applying row mutations', () => {
-    const server = planLocalDatabaseKit({}).writes.find((write) => write.path.endsWith('server/apex-db.mjs'))!.content;
-    const guard = 'if (body.confirmation !== plan.confirmation || body.fingerprint !== plan.fingerprint)';
-    const apply = 'await pg.query(item.statement, item.params)';
-
-    expect(server).toContain(guard);
-    expect(server.indexOf(guard)).toBeLessThan(server.indexOf(apply));
-    expect(server).toContain("['INSERT', 'UPDATE', 'DELETE']");
-    expect(server).toContain('createHash');
-    expect(server).toContain('body.operations');
-    expect(server).toContain('operationCount');
-    expect(server).toContain('list.length > 50');
-  });
-
-  it('exposes navigable console pages and a real review-first registration flow', () => {
-    const server = planLocalDatabaseKit({}).writes.find((write) => write.path.endsWith('server/apex-db.mjs'))!.content;
-
-    expect(server).toContain('id="consoleNav"');
-    expect(server).toContain('data-view="overview"');
-    expect(server).toContain('id="overviewPanel"');
-    expect(server).toContain('id="erdPanel"');
-    expect(server).toContain('id="rowsPanel"');
-    expect(server).toContain('id="sqlPanel"');
-    expect(server).toContain('id="authPanel"');
-    expect(server).toContain('id="registerForm"');
-    expect(server).toContain('id="storagePanel"');
-    expect(server).toContain('id="functionsPanel"');
-    expect(server).toContain('id="settingsPanel"');
-    expect(server).toContain('function renderView');
-    expect(server).toContain("url.searchParams.set('view', view)");
-    expect(server).toContain("table: 'penguin_users'");
-    expect(server).toContain('Connectable');
-    expect(server).toContain('Implementation is deferred');
-  });
-
-  it('generates syntactically valid server and client modules', () => {
+  it('generates syntactically valid client module', () => {
     const writes = planLocalDatabaseKit({}).writes;
 
-    const modules = writes.filter((write) =>
-      /server\/apex-db\.mjs$|server\/penguin-serverless\.mjs$|src\/apexDb\.ts$/.test(write.path),
-    );
+    const modules = writes.filter((write) => /src\/supabaseClient\.ts$/.test(write.path));
 
-    expect(modules).toHaveLength(3);
+    expect(modules).toHaveLength(1);
 
     for (const module of modules) {
       const transpiled = ts.transpileModule(module.content, {
@@ -270,6 +177,6 @@ describe('localDatabaseKit', () => {
 
     expect(result.applied).toBe(true);
     expect(writeFile).toHaveBeenCalledTimes(result.writes.length);
-    expect(writeFile).toHaveBeenCalledWith(path.join(WORK_DIR, 'db/README.md'), expect.any(String));
+    expect(writeFile).toHaveBeenCalledWith(path.join(WORK_DIR, 'supabase/README.md'), expect.any(String));
   });
 });

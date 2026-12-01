@@ -2,8 +2,9 @@
  * Apex local database settings helpers.
  *
  * These helpers are pure so the Settings tab can describe the current project's
- * database without inventing URLs, credentials, or a second SQL console. Every
- * URL shown in the UI comes from a real, ready WebContainer preview.
+ * Supabase local database without inventing URLs, credentials, or a second SQL
+ * console. Schema and query reads go through the Apex bridge, which holds the
+ * server-only Postgres connection; the browser only sees relative API paths.
  */
 
 import {
@@ -18,6 +19,9 @@ import { databaseViewerUrl, type DatabaseViewerState } from '~/lib/stores/databa
 import type { PreviewInfo } from '~/lib/stores/previews';
 import { WORK_DIR } from '~/utils/constants';
 import { path } from '~/utils/path';
+
+/** Same-origin prefix the bridge exposes; Vite proxies it in dev. */
+export const APEX_DATABASE_API_BASE = '/apex-api/database';
 
 export interface LocalDatabaseMigration {
   name: string;
@@ -44,13 +48,13 @@ export const DATABASE_CONSOLE_AREAS = [
     id: 'table-editor',
     label: 'Table editor',
     status: 'live',
-    detail: 'Editable row grid with reviewed INSERT, UPDATE and DELETE changes.',
+    detail: 'Browse the real public schema and relationships read from Supabase Postgres.',
   },
   {
     id: 'sql-editor',
     label: 'SQL editor',
     status: 'live',
-    detail: 'One read-only statement at a time against the real database preview.',
+    detail: 'One read-only statement at a time against the host Supabase database.',
   },
   {
     id: 'erd',
@@ -62,26 +66,25 @@ export const DATABASE_CONSOLE_AREAS = [
     id: 'auth',
     label: 'Auth / users',
     status: 'connectable',
-    detail: 'Recognised Apex console area; implementation is deferred, no user data is invented.',
+    detail: 'Supabase Auth is part of the local stack; Apex does not invent user data.',
   },
   {
     id: 'storage',
-    label: 'Penguin Storage buckets',
-    status: 'live',
-    detail:
-      'Real local buckets and files under .apex-db/storage, with metadata in penguin_buckets and penguin_objects.',
+    label: 'Storage buckets',
+    status: 'connectable',
+    detail: 'Supabase Storage is part of the local stack; bucket management stays in Studio.',
   },
   {
     id: 'functions',
-    label: 'SMTP & functions',
+    label: 'Edge functions',
     status: 'connectable',
-    detail: 'Recognised Apex console area; implementation is deferred, no endpoints are invented.',
+    detail: 'Supabase Edge Functions are supported; Apex does not invent endpoints.',
   },
   {
     id: 'settings',
     label: 'Settings & backups',
     status: 'live',
-    detail: 'Project files, indexes and a real SQL dump from the running PGlite database.',
+    detail: 'Project migrations, seed data and the Supabase CLI commands for this stack.',
   },
 ] as const;
 
@@ -115,7 +118,7 @@ function fileEntries(files: ProjectFileMap, root: string) {
   });
 }
 
-function hasApexDatabaseScript(files: ProjectFileMap, root: string): boolean {
+function hasSupabaseScript(files: ProjectFileMap, root: string): boolean {
   const entry = files[path.join(root, 'package.json')];
 
   if (entry?.type !== 'file' || entry.isBinary || !entry.content) {
@@ -131,59 +134,41 @@ function hasApexDatabaseScript(files: ProjectFileMap, root: string): boolean {
 
     const scripts = (parsed as { scripts?: unknown }).scripts;
 
-    return !!scripts && typeof scripts === 'object' && 'apex:db' in scripts;
+    return (
+      !!scripts && typeof scripts === 'object' && Object.keys(scripts).some((name) => name.startsWith('supabase:'))
+    );
   } catch {
     return false;
   }
 }
 
-/** Build API URLs only from a real, ready database preview. */
+/**
+ * The bridge URL is relative on purpose. The bridge owns the Postgres
+ * connection string, so no database URL or credential reaches the browser.
+ */
 export function localDatabaseUrls(
-  preview: PreviewInfo | undefined,
+  _preview?: PreviewInfo,
 ): Pick<LocalDatabaseSettingsState, 'viewerUrl' | 'apiBaseUrl' | 'healthUrl' | 'dumpUrl'> {
-  if (!preview || preview.port !== APEX_DATABASE_PORT || !preview.ready) {
-    return {};
-  }
-
-  const viewerUrl = databaseViewerUrl(preview);
-
-  if (!viewerUrl) {
-    return {};
-  }
-
-  const base = viewerUrl.replace(/\/$/, '');
-  const apiBaseUrl = `${base}/api`;
-
   return {
-    viewerUrl,
-    apiBaseUrl,
-    healthUrl: `${apiBaseUrl}/health`,
-    dumpUrl: `${apiBaseUrl}/dump`,
+    viewerUrl: APEX_DATABASE_VIEWER_PATH,
+    apiBaseUrl: APEX_DATABASE_API_BASE,
+    healthUrl: `${APEX_DATABASE_API_BASE}/health`,
   };
 }
 
-/** Fetch a JSON endpoint from the ready database preview. The URL is never guessed. */
+/** Fetch a JSON endpoint from the Apex bridge. Preview arguments are ignored. */
 export async function fetchLocalDatabaseApi<T>(
-  previews: readonly PreviewInfo[] | undefined,
-  path: '/schema' | '/query',
+  _previews: readonly PreviewInfo[] | undefined,
+  endpoint: '/schema' | '/query',
   init?: RequestInit,
 ): Promise<T> {
-  const readyPreview = previews?.find((preview) => preview.port === APEX_DATABASE_PORT && preview.ready);
-  const { apiBaseUrl } = localDatabaseUrls(readyPreview);
-
-  if (!apiBaseUrl || !readyPreview?.baseUrl) {
-    throw new Error(
-      'The local database is not ready. Start it with npm run apex:db and wait for port ' + APEX_DATABASE_PORT + '.',
-    );
-  }
-
   const readJson = async (response: Response): Promise<T> => {
     let body: T & { error?: string };
 
     try {
       body = (await response.json()) as T & { error?: string };
     } catch {
-      throw new Error('Local database returned an invalid response.');
+      throw new Error('Apex database returned an invalid response.');
     }
 
     if (!response.ok || body.error) {
@@ -193,29 +178,14 @@ export async function fetchLocalDatabaseApi<T>(
     return body;
   };
 
-  /*
-   * Packaged Apex carries the request through its same-origin API so browser
-   * isolation cannot block a reachable WebContainer preview. The workbench dev
-   * server has no such route, so 404 falls back to the direct preview URL.
-   */
-  const proxyQuery = new URLSearchParams({ base: readyPreview.baseUrl, path });
-
-  try {
-    const proxied = await fetch(`/apex-api/local-db?${proxyQuery.toString()}`, init);
-
-    if (proxied.status !== 404) {
-      return await readJson(proxied);
-    }
-  } catch {
-    // Try the preview directly below.
-  }
-
   let response: Response;
 
   try {
-    response = await fetch(`${apiBaseUrl}${path}`, init);
+    response = await fetch(`${APEX_DATABASE_API_BASE}${endpoint}`, init);
   } catch {
-    throw new Error('Could not reach the local database preview.');
+    throw new Error(
+      'Could not reach the Apex bridge. Start it with pnpm dev:all, then run "npx supabase start" on the host.',
+    );
   }
 
   return readJson(response);
@@ -225,23 +195,25 @@ export function describeLocalDatabase(
   files: ProjectFileMap,
   previews: readonly PreviewInfo[] | undefined,
   root = WORK_DIR,
+  hostReady = false,
 ): LocalDatabaseSettingsState {
   const entries = fileEntries(files, root);
   const entryPaths = new Set(entries.map((entry) => entry.relativePath));
   const kitFiles = APEX_DATABASE_KIT_PATHS.filter((filePath) => entryPaths.has(filePath));
 
   const migrations = entries
-    .filter((entry) => entry.relativePath.startsWith('db/migrations/') && entry.relativePath.endsWith('.sql'))
+    .filter((entry) => entry.relativePath.startsWith('supabase/migrations/') && entry.relativePath.endsWith('.sql'))
     .map((entry) => ({ name: path.basename(entry.relativePath), path: entry.absolutePath }))
     .sort((a, b) => a.name.localeCompare(b.name));
 
-  const readyPreview = previews?.find((preview) => preview.port === APEX_DATABASE_PORT && preview.ready);
-  const urls = localDatabaseUrls(readyPreview);
-  const provisioned = entryPaths.has('server/apex-db.mjs') && hasApexDatabaseScript(files, root);
+  const provisioned =
+    entryPaths.has('supabase/config.toml') && (hasSupabaseScript(files, root) || entryPaths.has(APEX_DATABASE_SEED));
+
+  const urls = provisioned ? localDatabaseUrls(previews?.find((preview) => preview.ready)) : {};
 
   return {
     provisioned,
-    ready: !!urls.viewerUrl,
+    ready: provisioned && hostReady,
     ...urls,
     kitFiles,
     migrations,
@@ -249,18 +221,18 @@ export function describeLocalDatabase(
     externalAccessEnabled: false,
     port: APEX_DATABASE_PORT,
     viewerPath: APEX_DATABASE_VIEWER_PATH,
-    dataDirectory: '.apex-db/pgdata',
+    dataDirectory: 'supabase/.temp',
   };
 }
 
-/** Choose the next never-rewritten migration filename. */
+/** Choose the next never-rewritten Supabase migration filename. */
 export function nextMigrationPath(files: ProjectFileMap, root = WORK_DIR): string {
   const used = new Set(fileEntries(files, root).map((entry) => entry.relativePath));
 
   let highest = 0;
 
   for (const filePath of used) {
-    const match = /^db\/migrations\/(\d{4,})_/.exec(filePath);
+    const match = /^supabase\/migrations\/(\d{4,})_/.exec(filePath);
 
     if (match) {
       highest = Math.max(highest, Number(match[1]));
@@ -270,25 +242,25 @@ export function nextMigrationPath(files: ProjectFileMap, root = WORK_DIR): strin
   const base = String(highest + 1).padStart(4, '0');
 
   for (let suffix = 0; suffix < 1000; suffix++) {
-    const candidate = `db/migrations/${base}_new_table${suffix === 0 ? '' : `_${suffix + 1}`}.sql`;
+    const candidate = `supabase/migrations/${base}_new_table${suffix === 0 ? '' : `_${suffix + 1}`}.sql`;
 
     if (!used.has(candidate)) {
       return candidate;
     }
   }
 
-  return `db/migrations/${base}_new_table_${Date.now()}.sql`;
+  return `supabase/migrations/${base}_new_table_${Date.now()}.sql`;
 }
 
 export const NEW_MIGRATION_TEMPLATE = `-- Apex migration. Write portable Postgres SQL only.
 -- Do not rewrite migrations that have already been applied.
 CREATE TABLE IF NOT EXISTS new_table (
-  id SERIAL PRIMARY KEY,
+  id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 `;
 
-export const NEW_SEED_TEMPLATE = `-- Apex local database seed data. Apex applies this file once.
+export const NEW_SEED_TEMPLATE = `-- Apex local database seed data. Supabase applies this on "npx supabase db reset".
 -- Use portable INSERT ... ON CONFLICT statements so it is safe to rerun.
 `;
 
@@ -303,11 +275,16 @@ export function isDatabaseViewerState(value: unknown): value is DatabaseViewerSt
 }
 
 export const EXTERNAL_ACCESS_COPY = {
-  status: 'Off — local preview only',
+  status: 'Off — local host only',
   detail:
-    'Apex does not invent a public URL, API password, or token. When external access is enabled it will require an explicit opt-in and a server-held token; only a masked preview appears in Apex.',
+    'Apex does not invent a public URL, API password, or token. Supabase local listens on the host by default; when external access is enabled it will require an explicit opt-in and a server-held token, and only a masked preview appears in Apex.',
   backend:
-    'Local dev server first. Render and VPS adapters will use the same review-first database flow; no cloud credentials are stored in this tab.',
+    'Supabase local first. Render and VPS adapters will use the same review-first database flow; no cloud credentials are stored in this tab.',
 } as const;
 
 export const LOCAL_DATABASE_MIGRATION_PATH = APEX_DATABASE_MIGRATION;
+
+/** Resolve the viewer URL for UI consumers without requiring a preview. */
+export function currentDatabaseViewerUrl(preview?: PreviewInfo): string | undefined {
+  return databaseViewerUrl(preview);
+}

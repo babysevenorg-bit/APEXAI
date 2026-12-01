@@ -1,9 +1,18 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { applyLocalDatabaseKit } from './localDatabaseKit';
 import { numberProjectLines, replaceProjectLines, replaceProjectText } from './projectFilePatch';
 import { getFileRevision, validateProjectSource } from './projectFileValidation';
-import { MAX_LIST_RESULTS, PROJECT_TOOL_NAMES, projectToolDefinitions } from './projectMcp.shared';
+import {
+  APEX_DATABASE_QUERY_TOOL,
+  APEX_DATABASE_SCHEMA_TOOL,
+  APEX_ENABLE_LOCAL_DATABASE_TOOL,
+  APEX_OPEN_DATABASE_VIEWER_TOOL,
+  MAX_LIST_RESULTS,
+  PROJECT_TOOL_NAMES,
+  projectToolDefinitions,
+} from './projectMcp.shared';
 export {
   APEX_DATABASE_QUERY_TOOL,
   APEX_DATABASE_SCHEMA_TOOL,
@@ -14,6 +23,7 @@ export {
   projectToolDefinitions,
 } from './projectMcp.shared';
 import { searchWithRipgrep } from './ripgrepClient';
+import { openApexDatabaseTab } from '~/lib/apex-navigation';
 import { playCommandDoneSound, playCommandErrorSound } from '~/lib/audio/notificationSounds';
 import {
   SHELL_WATCH_ARM_WINDOW_MS,
@@ -205,7 +215,7 @@ function failure(error: unknown, details?: Record<string, unknown>) {
   };
 }
 
-function processResult(processId: string, record: ProcessRecord, reused = false) {
+function processResult(processId: string, record: ProcessRecord, reused = false, resolvedFrom?: string) {
   const failed = record.exitCode !== undefined && record.exitCode !== 0;
 
   const missingCommand =
@@ -222,6 +232,13 @@ function processResult(processId: string, record: ProcessRecord, reused = false)
     truncated: record.truncated,
     previewReady: workbenchStore.previews.get().some((preview) => preview.ready),
     ...(reused ? { reused: true } : {}),
+    ...(resolvedFrom
+      ? {
+          requestedProcessId: resolvedFrom,
+          resolvedProcessId: processId,
+          note: `Resolved the requested process ID ${resolvedFrom} to ${processId}. Use ${processId} for future calls.`,
+        }
+      : {}),
     ...(failed
       ? {
           isError: true,
@@ -285,8 +302,60 @@ export async function createProjectMcpBridge() {
   const bridgeChatId = chatId.get();
   const processes = new Map<string, ProcessRecord>();
 
-  const unknownProcess = (processId: string) =>
-    failure(new Error(`Unknown process: ${processId}. Copy the exact processId from the project_run_command result.`));
+  const resolveProcessId = (requested: string): string | undefined => {
+    if (processes.has(requested)) {
+      return requested;
+    }
+
+    const requestedNorm = requested
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim();
+
+    for (const [id, record] of processes) {
+      const commandNorm = record.command
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, ' ')
+        .trim();
+      const commandSlug = record.command
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '');
+
+      if (commandSlug === requested.toLowerCase() || requested.toLowerCase() === commandSlug) {
+        return id;
+      }
+
+      if (
+        requestedNorm &&
+        (commandNorm === requestedNorm || commandNorm.includes(requestedNorm) || requestedNorm.includes(commandNorm))
+      ) {
+        return id;
+      }
+    }
+
+    return undefined;
+  };
+
+  const unknownProcess = (processId: string) => {
+    const active = [...processes].map(([id, record]) => ({
+      processId: id,
+      command: record.command,
+      purpose: record.purpose,
+      status: record.exitCode === undefined ? 'running' : 'exited',
+      exitCode: record.exitCode,
+    }));
+
+    return failure(
+      new Error(
+        `Unknown process: ${processId}. Process IDs look like p-abc12345 and must be copied exactly from project_run_command. ` +
+          (active.length
+            ? `Active processes: ${active.map((item) => `${item.processId} (${item.command})`).join(', ')}.`
+            : 'No project commands are currently tracked.'),
+      ),
+      { requestedProcessId: processId, activeProcesses: active },
+    );
+  };
 
   const stopProcesses = () => {
     for (const record of processes.values()) {
@@ -971,27 +1040,31 @@ export async function createProjectMcpBridge() {
     'project_get_process_output',
     projectToolDefinitions.project_get_process_output,
     async ({ processId }) => {
-      const record = processes.get(processId);
+      const resolved = resolveProcessId(processId);
 
-      if (!record) {
+      if (!resolved) {
         return unknownProcess(processId);
       }
+
+      const record = processes.get(resolved)!;
 
       await waitForProcess(record, 1000);
       assertProjectCurrent();
 
       detectExpoUrl(record.output);
 
-      return processResult(processId, record);
+      return processResult(resolved, record, false, resolved !== processId ? processId : undefined);
     },
   );
 
   server.registerTool('project_stop_process', projectToolDefinitions.project_stop_process, async ({ processId }) => {
-    const record = processes.get(processId);
+    const resolved = resolveProcessId(processId);
 
-    if (!record) {
+    if (!resolved) {
       return unknownProcess(processId);
     }
+
+    const record = processes.get(resolved)!;
 
     if (record.exitCode === undefined) {
       try {
@@ -1006,7 +1079,13 @@ export async function createProjectMcpBridge() {
       new Promise((resolve) => setTimeout(resolve, 1500)),
     ]);
 
-    return success({ processId, stopped: true, command: record.command, purpose: record.purpose });
+    return success({
+      processId: resolved,
+      requestedProcessId: resolved === processId ? undefined : processId,
+      stopped: true,
+      command: record.command,
+      purpose: record.purpose,
+    });
   });
 
   server.registerTool('web_search', projectToolDefinitions.web_search, async ({ query, limit = 5 }, extra) => {
@@ -1075,6 +1154,94 @@ export async function createProjectMcpBridge() {
       }
     },
   );
+
+  server.registerTool(
+    APEX_ENABLE_LOCAL_DATABASE_TOOL,
+    projectToolDefinitions[APEX_ENABLE_LOCAL_DATABASE_TOOL],
+    async () => {
+      try {
+        const result = await queueMutation(() =>
+          applyLocalDatabaseKit({
+            files: workbenchStore.files.get(),
+            writeFile: (absolutePath, content) => workbenchStore.saveFileContent(absolutePath, content),
+          }),
+        );
+
+        return success({
+          applied: result.applied,
+          writes: result.writes.map((write) => write.path),
+          preserved: result.preserved,
+          addedDependencies: result.addedDependencies,
+          addedScripts: result.addedScripts,
+          start: 'npm run supabase:start',
+          studioUrl: 'http://localhost:54323',
+          note: 'Files only. Run npx supabase start on the host before reading real data.',
+        });
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    APEX_OPEN_DATABASE_VIEWER_TOOL,
+    projectToolDefinitions[APEX_OPEN_DATABASE_VIEWER_TOOL],
+    async () => {
+      openApexDatabaseTab();
+
+      return success({
+        opened: true,
+        studioUrl: 'http://localhost:54323',
+        note: 'Supabase Studio opens in an Apex tab. Start the host stack first if it is blank.',
+      });
+    },
+  );
+
+  server.registerTool(APEX_DATABASE_SCHEMA_TOOL, projectToolDefinitions[APEX_DATABASE_SCHEMA_TOOL], async () => {
+    try {
+      const response = await fetch('/apex-api/database/schema', { cache: 'no-store' });
+
+      const body = (await response.json()) as {
+        engine?: string;
+        tables?: unknown[];
+        error?: string;
+      };
+
+      if (!response.ok || body.error) {
+        throw new Error(body.error || `Apex database schema failed (${response.status}).`);
+      }
+
+      return success({ engine: body.engine, tables: body.tables ?? [] });
+    } catch (error) {
+      return failure(error);
+    }
+  });
+
+  server.registerTool(APEX_DATABASE_QUERY_TOOL, projectToolDefinitions[APEX_DATABASE_QUERY_TOOL], async ({ sql }) => {
+    try {
+      const response = await fetch('/apex-api/database/query', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ sql }),
+        cache: 'no-store',
+      });
+      const body = (await response.json()) as {
+        columns?: string[];
+        rows?: unknown[];
+        rowCount?: number;
+        truncated?: boolean;
+        error?: string;
+      };
+
+      if (!response.ok || body.error) {
+        throw new Error(body.error || `Apex database query failed (${response.status}).`);
+      }
+
+      return success(body);
+    } catch (error) {
+      return failure(error);
+    }
+  });
 
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: 'apex-project-client', version: '1.0.0' });

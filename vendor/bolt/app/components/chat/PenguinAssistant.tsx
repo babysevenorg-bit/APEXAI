@@ -43,13 +43,7 @@ interface AssistantMessage {
   plan?: DatabaseAssistantPlan;
 }
 
-const QUICK_PROMPTS = [
-  'Set up Penguin DB',
-  'Switch to serverless mode',
-  'Create a private bucket',
-  'Explain my tables',
-  'Open the Penguin console',
-];
+const QUICK_PROMPTS = ['Set up Supabase', 'Explain my tables', 'Create a starter table', 'Open Supabase Studio'];
 
 function redact(value: string): string {
   return value
@@ -96,13 +90,13 @@ export function PenguinAssistant({
   controller: ReturnType<typeof usePenguinDatabase>;
   onClose: () => void;
 }) {
-  const { busy, config, previews, savePenguinSettings, state } = controller;
+  const { busy, config, savePenguinSettings, state } = controller;
 
   const [messages, setMessages] = useState<AssistantMessage[]>([
     {
       id: 0,
       role: 'assistant',
-      text: 'Hi — I am the Penguin DB assistant. I can set up the database, explain tables in plain language, manage buckets and permissions, and open the real console in an Apex tab. I only apply an action after you click it.',
+      text: 'Hi — I am the Apex database assistant. I can add the Supabase kit, explain tables in plain language, and open Supabase Studio in an Apex tab. I only apply an action after you click it.',
     },
   ]);
 
@@ -131,7 +125,7 @@ export function PenguinAssistant({
       return [];
     }
 
-    const body = await fetchLocalDatabaseApi<SchemaResponse>(previews, '/schema');
+    const body = await fetchLocalDatabaseApi<SchemaResponse>(undefined, '/schema');
     setSchemaTables(body.tables);
 
     return body.tables;
@@ -150,7 +144,7 @@ export function PenguinAssistant({
     setMessages((current) => [
       ...current,
       { id: userId, role: 'user', text },
-      { id: placeholderId, role: 'assistant', text: 'Penguin is thinking…' },
+      { id: placeholderId, role: 'assistant', text: 'Thinking…' },
     ]);
     setInput('');
     setThinking(true);
@@ -168,7 +162,7 @@ export function PenguinAssistant({
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
-          system: `${DATABASE_ASSISTANT_SYSTEM_PROMPT}\n\nPenguin DB state:\n${buildDatabaseAssistantContext(context(schema))}`,
+          system: `${DATABASE_ASSISTANT_SYSTEM_PROMPT}\n\nDatabase state:\n${buildDatabaseAssistantContext(context(schema))}`,
           message: `${text}\n\nReply with JSON only. Keep the message short and plain-language.`,
           model,
           provider: { name: providerName },
@@ -187,7 +181,10 @@ export function PenguinAssistant({
     }
 
     const finalPlan = plan ?? suggestDatabaseAssistantPlan(text, context());
-    const prefix = usedFallback ? 'Penguin used its local setup guide because the model was unavailable.\n\n' : '';
+
+    const prefix = usedFallback
+      ? 'The assistant used its local setup guide because the model was unavailable.\n\n'
+      : '';
 
     setMessages((current) =>
       current.map((message) =>
@@ -224,7 +221,7 @@ export function PenguinAssistant({
           break;
         case 'write_migration': {
           if (!isSafeMigrationPath(action.path)) {
-            throw new Error('Apex only writes to a numbered db/migrations file.');
+            throw new Error('Apex only writes to a numbered supabase/migrations file.');
           }
 
           const absolutePath = path.join(WORK_DIR, action.path);
@@ -240,7 +237,7 @@ export function PenguinAssistant({
         }
         case 'write_seed':
           if (!isSafeSeedPath(action.path)) {
-            throw new Error('Apex only writes seed data to db/seed.sql.');
+            throw new Error('Apex only writes seed data to supabase/seed.sql.');
           }
 
           await workbenchStore.waitForExecutionQueue();
@@ -266,7 +263,7 @@ export function PenguinAssistant({
           }
 
           {
-            const result = await fetchLocalDatabaseApi<QueryResponse>(previews, '/query', {
+            const result = await fetchLocalDatabaseApi<QueryResponse>(undefined, '/query', {
               method: 'POST',
               headers: { 'content-type': 'application/json' },
               body: JSON.stringify({ sql: action.sql }),
@@ -276,14 +273,14 @@ export function PenguinAssistant({
           break;
         case 'open_database_tab':
           if (!state.ready) {
-            throw new Error('Start the Penguin server before opening the preview.');
+            throw new Error('Start Supabase on the host with "npx supabase start" before opening Studio.');
           }
 
           openApexDatabaseTab();
           break;
       }
     } catch (error) {
-      setActionError(error instanceof Error ? error.message : 'Penguin could not apply that action.');
+      setActionError(error instanceof Error ? error.message : 'The assistant could not apply that action.');
     } finally {
       setPendingAction(null);
     }
@@ -291,19 +288,19 @@ export function PenguinAssistant({
 
   return (
     <aside
-      aria-label="Penguin DB assistant side chat"
+      aria-label="Apex database assistant side chat"
       className="flex h-full w-full max-w-[420px] flex-col border-l border-bolt-elements-borderColor bg-bolt-elements-background-depth-1 shadow-2xl"
     >
       <div className="flex items-start justify-between gap-3 border-b border-bolt-elements-borderColor p-4">
         <div>
-          <h2 className="text-base font-semibold text-bolt-elements-textPrimary">Penguin DB assistant</h2>
+          <h2 className="text-base font-semibold text-bolt-elements-textPrimary">Database assistant</h2>
           <p className="mt-1 text-xs text-bolt-elements-textSecondary">
             Side chat only. Commands stay allowlisted; nothing is applied without your click.
           </p>
         </div>
         <button
           type="button"
-          aria-label="Close Penguin DB assistant"
+          aria-label="Close database assistant"
           onClick={onClose}
           className="rounded-md border border-bolt-elements-borderColor px-2 py-1 text-sm text-bolt-elements-textSecondary hover:text-bolt-elements-textPrimary"
         >
@@ -322,7 +319,7 @@ export function PenguinAssistant({
             }`}
           >
             <div className="mb-1 text-[10px] uppercase tracking-wide text-bolt-elements-textSecondary">
-              {message.role === 'user' ? 'You' : 'Penguin assistant'}
+              {message.role === 'user' ? 'You' : 'Database assistant'}
             </div>
             <pre className="whitespace-pre-wrap font-sans text-xs leading-relaxed">{redact(message.text)}</pre>
             {message.plan?.actions.map((action, index) => (
@@ -371,7 +368,7 @@ export function PenguinAssistant({
         </div>
         <div className="flex gap-2">
           <textarea
-            aria-label="Ask the Penguin DB assistant"
+            aria-label="Ask the database assistant"
             value={input}
             onChange={(event) => setInput(event.target.value)}
             onKeyDown={(event) => {

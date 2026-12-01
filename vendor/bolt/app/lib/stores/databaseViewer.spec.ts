@@ -7,9 +7,10 @@ import {
   selectReadyDatabasePreview,
 } from './databaseViewer';
 import type { PreviewInfo } from './previews';
+import { APEX_DATABASE_PORT } from '~/lib/runtime/localDatabaseKit';
 
 const readyDatabase: PreviewInfo = {
-  port: 5544,
+  port: APEX_DATABASE_PORT,
   ready: true,
   baseUrl: 'https://abc123.local-credentialless.webcontainer-api.io/',
 };
@@ -19,32 +20,22 @@ describe('database viewer store', () => {
     closeDatabaseViewer();
   });
 
-  it('selects only a ready preview on the Apex database port', () => {
+  it('still selects a ready legacy preview on the database API port', () => {
     expect(selectReadyDatabasePreview([{ ...readyDatabase, port: 5173 }, readyDatabase])).toBe(readyDatabase);
     expect(selectReadyDatabasePreview([{ ...readyDatabase, ready: false }])).toBeUndefined();
     expect(selectReadyDatabasePreview(undefined)).toBeUndefined();
   });
 
-  it('builds a safe viewer URL from the preview base URL', () => {
-    expect(databaseViewerUrl(readyDatabase)).toBe('https://abc123.local-credentialless.webcontainer-api.io/_apex/db');
-    expect(databaseViewerUrl({ ...readyDatabase, baseUrl: 'not a url' })).toBeUndefined();
-    expect(databaseViewerUrl({ ...readyDatabase, baseUrl: 'javascript:alert(1)' })).toBeUndefined();
+  it('resolves Supabase Studio as an absolute URL without a preview', () => {
+    expect(databaseViewerUrl()).toBe('http://localhost:54323/');
+    expect(databaseViewerUrl(readyDatabase)).toBe('http://localhost:54323/');
   });
 
-  it('opens the popup from a ready database preview and closes it', () => {
-    expect(openDatabaseViewer([readyDatabase])).toEqual({
-      url: 'https://abc123.local-credentialless.webcontainer-api.io/_apex/db',
-      port: 5544,
-    });
-    expect(databaseViewerAtom.get()).toMatchObject({ port: 5544 });
+  it('opens Studio from any state and closes it', () => {
+    expect(openDatabaseViewer([])).toEqual({ url: 'http://localhost:54323/', port: APEX_DATABASE_PORT });
+    expect(databaseViewerAtom.get()).toMatchObject({ port: APEX_DATABASE_PORT });
 
     closeDatabaseViewer();
-    expect(databaseViewerAtom.get()).toBeNull();
-  });
-
-  it('does not open the popup without a ready database preview', () => {
-    expect(openDatabaseViewer([{ ...readyDatabase, ready: false }])).toBeUndefined();
-    expect(openDatabaseViewer([{ ...readyDatabase, port: 5173 }])).toBeUndefined();
     expect(databaseViewerAtom.get()).toBeNull();
   });
 });

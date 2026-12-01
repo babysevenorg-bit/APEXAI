@@ -1,9 +1,10 @@
 import { useStore } from '@nanostores/react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'react-toastify';
 import { isAllowedDatabaseCommand } from '~/lib/runtime/databaseAssistant';
 import { APEX_DATABASE_SCRIPT, applyLocalDatabaseKit, planLocalDatabaseKit } from '~/lib/runtime/localDatabaseKit';
 import {
+  APEX_DATABASE_API_BASE,
   NEW_MIGRATION_TEMPLATE,
   NEW_SEED_TEMPLATE,
   describeLocalDatabase,
@@ -24,7 +25,7 @@ import { WORK_DIR } from '~/utils/constants';
 import { path } from '~/utils/path';
 
 /**
- * One controller for every user-opened Penguin surface: the Settings setup
+ * One controller for every user-opened database surface: the Settings setup
  * wizard and the side-chat assistant. Commands stay allowlisted and file writes
  * stay inside the workbench mutation queue.
  */
@@ -32,8 +33,41 @@ export function usePenguinDatabase() {
   const files = useStore(workbenchStore.files);
   const previews = useStore(workbenchStore.previews);
   const [busy, setBusy] = useState(false);
+  const [hostReady, setHostReady] = useState(false);
 
-  const state = useMemo(() => describeLocalDatabase(files, previews), [files, previews]);
+  useEffect(() => {
+    let active = true;
+
+    const check = async () => {
+      try {
+        const response = await fetch(`${APEX_DATABASE_API_BASE}/health`, { cache: 'no-store' });
+        const body = (await response.json().catch(() => undefined)) as { available?: boolean } | undefined;
+
+        if (active) {
+          setHostReady(!!body?.available);
+        }
+      } catch {
+        if (active) {
+          setHostReady(false);
+        }
+      }
+    };
+
+    void check();
+
+    const timer = setInterval(() => void check(), 15000);
+
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, []);
+
+  const state = useMemo(
+    () => describeLocalDatabase(files, previews, WORK_DIR, hostReady),
+    [files, previews, hostReady],
+  );
+
   const plan = useMemo(() => planLocalDatabaseKit(files), [files]);
   const config = useMemo(() => readPenguinConfig(files), [files]);
 
@@ -50,10 +84,10 @@ export function usePenguinDatabase() {
         }),
       );
 
-      toast.success(`Penguin DB kit added: ${result.writes.length} files. Start it with ${APEX_DATABASE_SCRIPT}.`);
+      toast.success(`Supabase local kit added: ${result.writes.length} files. Start it with ${APEX_DATABASE_SCRIPT}.`);
 
       if (result.packageJsonRecovered) {
-        toast.warning('Apex repaired an invalid package.json before writing the Penguin DB kit.');
+        toast.warning('Apex repaired an invalid package.json before writing the Supabase local kit.');
       }
 
       return result;
@@ -66,7 +100,7 @@ export function usePenguinDatabase() {
     const normalized = parsePenguinSetup(setup);
 
     if (!normalized) {
-      throw new Error('Check the Penguin name, mode, location, permissions and bucket name.');
+      throw new Error('Check the database name, mode, location, permissions and bucket name.');
     }
 
     setBusy(true);
@@ -90,11 +124,11 @@ export function usePenguinDatabase() {
       });
 
       toast.success(
-        `${normalized.name} is configured in ${normalized.mode} mode. ${result.writes.length} Penguin files are ready.`,
+        `${normalized.name} is configured in ${normalized.mode} mode. ${result.writes.length} database files are ready.`,
       );
 
       if (result.packageJsonRecovered) {
-        toast.warning('Apex repaired an invalid package.json before applying Penguin settings.');
+        toast.warning('Apex repaired an invalid package.json before applying database settings.');
       }
 
       return result;
@@ -168,7 +202,7 @@ export function usePenguinDatabase() {
   }
 
   async function editSeed() {
-    const relative = state.seedPath ? path.relative(WORK_DIR, state.seedPath) : 'db/seed.sql';
+    const relative = state.seedPath ? path.relative(WORK_DIR, state.seedPath) : 'supabase/seed.sql';
 
     setBusy(true);
 
@@ -194,7 +228,6 @@ export function usePenguinDatabase() {
     config,
     files,
     plan,
-    previews,
     state,
     createMigration,
     editSeed,

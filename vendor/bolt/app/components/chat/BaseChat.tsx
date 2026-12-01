@@ -726,7 +726,7 @@ export const BaseChat = React.forwardRef<HTMLDivElement, BaseChatProps>(
           {penguinAssistantOpen && (
             <div className="absolute inset-0 z-50 flex justify-end bg-black/40" role="presentation">
               <div className="absolute inset-0" onClick={() => setPenguinAssistantOpen(false)} role="presentation" />
-              <div className="relative h-full" role="dialog" aria-label="Penguin DB assistant">
+              <div className="relative h-full" role="dialog" aria-label="Database assistant">
                 <PenguinAssistant controller={penguin} onClose={() => setPenguinAssistantOpen(false)} />
               </div>
             </div>

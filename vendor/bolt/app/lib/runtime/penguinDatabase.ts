@@ -1,10 +1,10 @@
 /*
- * Penguin DB setup contract.
+ * Project database settings contract.
  *
- * Penguin is Apex's local-first database product built on the deterministic
- * PGlite kit. This module owns the user-facing setup fields and keeps the
- * generated config secret-free: names, modes, locations, permissions and
- * bucket metadata only. Cloud/serverless hosting stays explicitly deferred.
+ * Apex writes one secret-free settings file for the project's database
+ * metadata: names, modes, locations, permissions and bucket metadata only.
+ * The real database is Supabase local; cloud/serverless hosting stays
+ * explicitly deferred.
  */
 
 import type { ProjectFileMap } from './localDatabaseKit';
@@ -44,7 +44,7 @@ export type PenguinConfigPatch = Partial<Omit<PenguinSetup, 'permissions'>> & {
 
 export const DEFAULT_PENGUIN_CONFIG: PenguinDatabaseConfig = {
   version: 1,
-  name: 'Penguin DB',
+  name: 'Apex Studio DB',
   mode: 'server',
   location: 'local-project',
   permissions: {
@@ -58,12 +58,12 @@ export const DEFAULT_PENGUIN_CONFIG: PenguinDatabaseConfig = {
 export const PENGUIN_MODE_DETAILS: Record<PenguinMode, { label: string; detail: string }> = {
   server: {
     label: 'Local server',
-    detail: 'Apex runs a real PGlite sidecar on port 5544 and opens it in a native Apex tab.',
+    detail: 'Supabase local runs Postgres, the API and Studio on your host; Apex opens Studio in a native tab.',
   },
   serverless: {
     label: 'Serverless-ready',
     detail:
-      'Apex writes a deployable handler, but hosting is Connectable until you configure a provider. Local preview still uses the sidecar.',
+      'Apex writes deployable project code, but hosting is Connectable until you configure a provider. Local development still uses the host Supabase stack.',
   },
 };
 

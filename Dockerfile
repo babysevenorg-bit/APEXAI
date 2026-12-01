@@ -75,7 +75,8 @@ ENV NODE_ENV=production \
     NEXT_PUBLIC_WORKBENCH_URL=http://localhost:5173
 
 RUN apt-get update && apt-get install -y --no-install-recommends bash curl ca-certificates \
-  && rm -rf /var/lib/apt/lists/*
+  && rm -rf /var/lib/apt/lists/* \
+  && mkdir -p /opt/apex/scripts
 
 COPY --from=core-build /workspace/apps/web/.next/standalone/ ./
 COPY --from=core-build /workspace/apps/web/.next/static ./apps/web/.next/static
@@ -83,7 +84,9 @@ COPY --from=core-build /workspace/apps/web/.next/static ./apps/web/.next/static
 COPY --from=workbench-build /workspace/vendor/bolt ./workbench
 
 COPY scripts/docker-entrypoint.sh /usr/local/bin/apex-entrypoint.sh
-RUN chmod +x /usr/local/bin/apex-entrypoint.sh \
+COPY scripts/docker-entrypoint-render.sh /usr/local/bin/apex-entrypoint-render.sh
+COPY scripts/render-proxy.mjs /opt/apex/scripts/render-proxy.mjs
+RUN chmod +x /usr/local/bin/apex-entrypoint.sh /usr/local/bin/apex-entrypoint-render.sh \
   && mkdir -p /opt/apex/apps/web/.data
 
 EXPOSE 3001 5173

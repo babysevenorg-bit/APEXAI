@@ -465,7 +465,7 @@ export const Workbench = memo(
                         : 'text-bolt-elements-item-contentDefault hover:text-bolt-elements-item-contentActive',
                     )}
                   >
-                    Penguin DB
+                    Database
                   </button>
                   <div className="ml-auto" />
                   {selectedView === 'code' && (

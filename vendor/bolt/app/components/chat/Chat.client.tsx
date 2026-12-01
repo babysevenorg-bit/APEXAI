@@ -81,7 +81,7 @@ import {
 import { clearApexQuestion, pendingApexQuestion, requestApexQuestion } from '~/lib/stores/apexQuestion';
 import { chatStore } from '~/lib/stores/chat';
 import { databaseConnectorStatuses, refreshDatabaseConnectorStatuses } from '~/lib/stores/databaseConnectors';
-import { closeDatabaseViewer, databaseViewerUrl, selectReadyDatabasePreview } from '~/lib/stores/databaseViewer';
+import { closeDatabaseViewer, databaseViewerUrl } from '~/lib/stores/databaseViewer';
 import { logStore } from '~/lib/stores/logs';
 import { useMCPStore } from '~/lib/stores/mcp';
 import { usePluginStore } from '~/lib/stores/plugins';
@@ -930,9 +930,9 @@ export const ChatImpl = memo(
             const nextSteps = [
               'Call project_run_command with command "npm install" and purpose "install".',
               'Poll that processId with project_get_process_output until exitCode is 0.',
-              'Call project_run_command with command "npm run apex:db" and purpose "run".',
-              'Poll that processId with project_get_process_output until previewReady is true and the port 5544 preview is ready.',
-              'Call apex_open_database_viewer (no arguments) to open the real Penguin DB console in a native Apex tab.',
+              'Call project_run_command with command "npm run supabase:start" and purpose "run".',
+              'Poll that processId with project_get_process_output until the Supabase stack is ready (Studio at http://localhost:54323).',
+              'Run "npm run supabase:reset" to apply migrations and seed data.',
             ];
 
             addToolOutput({
@@ -942,12 +942,13 @@ export const ChatImpl = memo(
                 content: [
                   {
                     type: 'text',
-                    text: `Apex applied the Penguin DB kit: ${result.writes.length} new text files, ${result.preserved.length} existing files preserved. Do the following in order: ${nextSteps.join(' ')} Write schema in db/migrations/*.sql and sample rows in db/seed.sql; do not overwrite migrations that already exist. Never invent credentials or a separate SQL console.`,
+                    text: `Apex applied the Supabase local kit: ${result.writes.length} new text files, ${result.preserved.length} existing files preserved. Do the following in order: ${nextSteps.join(' ')} Write schema in supabase/migrations/*.sql and sample rows in supabase/seed.sql; do not overwrite migrations that already exist. Never invent credentials.`,
                   },
                 ],
                 structuredContent: {
                   applied: true,
-                  port: 5544,
+                  port: 54321,
+                  studioUrl: 'http://localhost:54323',
                   files: result.writes.map((write) => write.path.replace(`${WORK_DIR}/`, '')),
                   preserved: result.preserved,
                   addedDependencies: result.addedDependencies,
@@ -980,19 +981,18 @@ export const ChatImpl = memo(
         }
 
         if (tool === APEX_OPEN_DATABASE_VIEWER_TOOL) {
-          const preview = selectReadyDatabasePreview(workbenchStore.previews.get());
-          const viewerUrl = preview ? databaseViewerUrl(preview) : undefined;
+          const viewerUrl = databaseViewerUrl();
           executingProjectCallsRef.current.delete(toolCallId);
           projectToolControllersRef.current.delete(toolCallId);
 
-          if (!viewerUrl || !preview) {
+          if (!viewerUrl) {
             addToolOutput({
               tool,
               toolCallId,
               output: {
                 isError: true,
                 error:
-                  'No ready database preview exists on port 5544. Start it with project_run_command using "npm run apex:db" and purpose "run", then poll its processId until the preview is ready before calling apex_open_database_viewer again.',
+                  'Apex could not resolve the Supabase Studio URL. Make sure the workbench is configured with the standard local Studio endpoint.',
               },
             });
             return;
@@ -1007,10 +1007,10 @@ export const ChatImpl = memo(
               content: [
                 {
                   type: 'text',
-                  text: `Apex opened the real Penguin DB console in a native Apex workbench tab from the ready port 5544 preview: ${viewerUrl}. Tell the user the tab is open; do not describe or draw a separate SQL console.`,
+                  text: `Apex opened Supabase Studio in a native Apex workbench tab at ${viewerUrl}. Studio reads the host Postgres database. Tell the user the tab is open; do not describe or draw a separate SQL console.`,
                 },
               ],
-              structuredContent: { opened: true, url: viewerUrl, port: preview.port },
+              structuredContent: { opened: true, url: viewerUrl, port: 54323 },
             },
           });
 
@@ -1018,7 +1018,7 @@ export const ChatImpl = memo(
         }
 
         if (tool === APEX_DATABASE_SCHEMA_TOOL) {
-          void fetchLocalDatabaseApi<{ tables: unknown[] }>(workbenchStore.previews.get(), '/schema')
+          void fetchLocalDatabaseApi<{ tables: unknown[] }>(undefined, '/schema')
             .then((schema) => {
               if (abortController.signal.aborted) {
                 return;
@@ -1031,7 +1031,7 @@ export const ChatImpl = memo(
                   content: [
                     {
                       type: 'text',
-                      text: `Apex read the real local database schema from the ready port 5544 preview. Use these tables, columns, keys and relationships in generated code; do not guess the schema.`,
+                      text: `Apex read the real schema from the host Supabase database through the Apex bridge. Use these tables, columns, keys and relationships in generated code; do not guess the schema.`,
                     },
                   ],
                   structuredContent: schema,
@@ -1076,7 +1076,7 @@ export const ChatImpl = memo(
             return;
           }
 
-          void fetchLocalDatabaseApi<{ columns: string[]; rows: unknown[] }>(workbenchStore.previews.get(), '/query', {
+          void fetchLocalDatabaseApi<{ columns: string[]; rows: unknown[] }>(undefined, '/query', {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ sql }),
@@ -1093,7 +1093,7 @@ export const ChatImpl = memo(
                   content: [
                     {
                       type: 'text',
-                      text: `Apex ran one read-only query against the real local database preview. ${result.rows.length} row(s) returned. Use the structured result; do not invent database output.`,
+                      text: `Apex ran one read-only query against the host Supabase database through the Apex bridge. ${result.rows.length} row(s) returned. Use the structured result; do not invent database output.`,
                     },
                   ],
                   structuredContent: result,

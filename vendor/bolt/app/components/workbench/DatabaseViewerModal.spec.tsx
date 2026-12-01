@@ -8,20 +8,15 @@ describe('DatabaseViewerModal', () => {
     closeDatabaseViewer();
   });
 
-  it('renders an iframe for the app-owned database viewer page', () => {
-    openDatabaseViewer([
-      { port: 5544, ready: true, baseUrl: 'https://abc123.local-credentialless.webcontainer-api.io/' },
-    ]);
+  it('renders an iframe for Supabase Studio', () => {
+    openDatabaseViewer([]);
 
     render(<DatabaseViewerModal />);
 
-    expect(screen.getByTitle('Apex database viewer')).toHaveAttribute(
-      'src',
-      'https://abc123.local-credentialless.webcontainer-api.io/_apex/db',
-    );
+    expect(screen.getByTitle('Apex database viewer')).toHaveAttribute('src', 'http://localhost:54323/');
   });
 
-  it('does not render an iframe before a database preview is opened', () => {
+  it('does not render an iframe before the viewer is opened', () => {
     const { container } = render(<DatabaseViewerModal />);
 
     expect(container.querySelector('iframe')).toBeNull();

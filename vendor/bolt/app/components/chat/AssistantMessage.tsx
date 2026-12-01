@@ -5,6 +5,7 @@ import { ThinkingDetails } from './Thinking';
 import { ToolInvocations } from './ToolInvocations';
 import Popover from '~/components/ui/Popover';
 import WithTooltip from '~/components/ui/Tooltip';
+import { stripToolCallMarkup } from '~/lib/common/toolCallMarkup';
 import {
   getMessageAnnotations,
   getMessageText,
@@ -82,13 +83,16 @@ export const AssistantMessage = memo(
      * So `content` wins when present and parts are only the fallback; swapping
      * the order would render raw <boltArtifact> tags into the bubble.
      */
-    const messageText = typeof content === 'string' ? content : getMessageText({ parts });
+    const messageText = stripToolCallMarkup(typeof content === 'string' ? content : getMessageText({ parts }));
     const reasoningText = getReasoningText({ parts } as AnyMessage);
 
     const filteredAnnotations = getMessageAnnotations({ annotations, parts } as AnyMessage);
 
     const chatSummaryAnnotation = filteredAnnotations.find((annotation) => annotation.type === 'chatSummary');
-    const chatSummary: string | undefined = chatSummaryAnnotation?.summary;
+
+    const chatSummary: string | undefined = chatSummaryAnnotation?.summary
+      ? stripToolCallMarkup(chatSummaryAnnotation.summary)
+      : undefined;
 
     const codeContextAnnotation = filteredAnnotations.find((annotation) => annotation.type === 'codeContext');
     const codeContext: string[] | undefined = codeContextAnnotation?.files;

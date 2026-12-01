@@ -952,3 +952,38 @@ describe('printed tool call recovery', () => {
     expect(calls).toEqual([]);
   });
 });
+
+describe('agent_complete + web_search recovery hardening', () => {
+  const completeTool = tool({ inputSchema: jsonSchema({ type: 'object', properties: {} }) });
+
+  const webSearchTool = tool({
+    inputSchema: jsonSchema({ type: 'object', properties: { query: { type: 'string' } } }),
+  });
+
+  it('recovers raw <tool_call>agent_complete even on a required specific-tool step', () => {
+    const text =
+      'All tasks completed.<tool_call>agent_complete<arg_key>outcome</arg_key><arg_value>complete</arg_value><arg_key>summary</arg_key><arg_value>Built it</arg_value><arg_key>criteria</arg_key><arg_value>[]</arg_value></tool_call>';
+
+    const calls = recoverToolCallsFromText(
+      text,
+      [{ type: 'function', name: 'agent_complete', ...completeTool }] as any,
+      {
+        type: 'tool',
+        toolName: 'project_list_paths',
+      },
+    );
+
+    expect(calls.some((call) => call.name === 'agent_complete')).toBe(true);
+  });
+
+  it('does not recover web_search for localhost / port checks', () => {
+    const text =
+      '<tool_call>web_search<arg_key>query</arg_key><arg_value>npm run dev vite 5173 ready previewReady</arg_value></tool_call>';
+
+    const calls = recoverToolCallsFromText(text, [{ type: 'function', name: 'web_search', ...webSearchTool }] as any, {
+      type: 'required',
+    });
+
+    expect(calls).toEqual([]);
+  });
+});

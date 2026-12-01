@@ -28,6 +28,14 @@ export default defineConfig((config) => {
       'process.cwd': '() => "/"',
     },
     server: {
+      port: 5173,
+      strictPort: true,
+      proxy: {
+        '/apex-api': {
+          target: process.env.APEX_BRIDGE_URL ?? 'http://localhost:3001',
+          changeOrigin: true,
+        },
+      },
       // Warm up frequently used dependencies
       warmup: {
         clientFiles: [
@@ -40,6 +48,17 @@ export default defineConfig((config) => {
       // Optimize HMR
       hmr: {
         overlay: true,
+      },
+    },
+    /* `vite preview` does NOT inherit server.proxy; mirror /apex-api for production. */
+    preview: {
+      host: true,
+      strictPort: true,
+      proxy: {
+        '/apex-api': {
+          target: process.env.APEX_BRIDGE_URL ?? 'http://localhost:3001',
+          changeOrigin: true,
+        },
       },
     },
     resolve: {

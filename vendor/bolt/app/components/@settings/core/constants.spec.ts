@@ -10,9 +10,9 @@ describe('local database settings tab', () => {
   });
 
   it('has consistent labels, descriptions and icons everywhere', () => {
-    expect(TAB_LABELS['local-database']).toBe('Penguin DB');
-    expect(SHARED_TAB_LABELS['local-database']).toBe('Penguin DB');
-    expect(TAB_DESCRIPTIONS['local-database']).toContain('PGlite');
+    expect(TAB_LABELS['local-database']).toBe('Database');
+    expect(SHARED_TAB_LABELS['local-database']).toBe('Database');
+    expect(TAB_DESCRIPTIONS['local-database']).toContain('Supabase');
     expect(TAB_ICONS['local-database']).toBeDefined();
   });
 });

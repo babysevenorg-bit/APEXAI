@@ -30,26 +30,22 @@ describe('native tool prompt', () => {
     expect(prompt).toContain('row-level security');
   });
 
-  it('requires the Apex local database kit when no cloud database is connected', () => {
+  it('requires a truthful Supabase workflow and the dev bot token when nothing is connected', () => {
     const prompt = PromptLibrary.getPromptFromLibrary('default', { ...options, projectTools: true });
 
     expect(prompt).toContain('No cloud database is connected');
+    expect(prompt).toContain('WebContainer cannot run the Supabase CLI, Docker, or a Postgres binary');
+    expect(prompt).toContain('supabase/migrations/*.sql');
+    expect(prompt).toContain('supabase/seed.sql');
+    expect(prompt).toContain('@supabase/supabase-js');
+    expect(prompt).toContain('SUPABASE_URL and SUPABASE_ANON_KEY');
+    expect(prompt).toContain('http://localhost:54323');
     expect(prompt).toContain('apex_enable_local_database');
-    expect(prompt).toContain('before writing any persistence code');
-    expect(prompt).toContain('db/migrations/*.sql');
-    expect(prompt).toContain('npm run apex:db');
-    expect(prompt).toContain('apex_open_database_viewer');
-    expect(prompt).toContain('apex_database_schema');
-    expect(prompt).toContain('apex_database_query');
-    expect(prompt).toContain('port 5544 preview is ready');
-    expect(prompt).toContain('port 5173 is the app dev server');
-    expect(prompt).toContain('are not a conflict');
-    expect(prompt).toContain('poll it at most 6 times until it exits');
-    expect(prompt).toContain('Poll the database process at most 10 times for readiness');
-    expect(prompt).toContain('If either database tool fails, report the exact error once');
-    expect(prompt).toContain('Do not build, sketch, or describe a separate SQL console');
-    expect(prompt).toContain('configured connection and selected project are still required');
-    expect(prompt).not.toContain('row-level security');
+    expect(prompt).toContain('the kit is files only');
+    expect(prompt).toContain('/api/bot/token');
+    expect(prompt).toContain('swap the dev token');
+    expect(prompt).toContain('Never expose a real nvapi- key');
+    expect(prompt).not.toContain('install the Supabase CLI as a dev dependency');
   });
 
   it('retains the legacy prompt for builds without project tools', () => {

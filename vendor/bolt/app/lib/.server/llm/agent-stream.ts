@@ -118,6 +118,24 @@ export function withAgentToolCallRecovery(
                     for (const part of buffered.splice(0)) {
                       controller.enqueue(part);
                     }
+
+                    /* Never run a web search/fetch for localhost or completion checks. */
+                    if (value.type === 'tool-call') {
+                      let parsedInput: unknown = value.input;
+
+                      if (typeof value.input === 'string') {
+                        try {
+                          parsedInput = JSON.parse(value.input);
+                        } catch {
+                          parsedInput = value.input;
+                        }
+                      }
+
+                      if (isLocalhostWebSearch(value.toolName, parsedInput)) {
+                        continue;
+                      }
+                    }
+
                     controller.enqueue(value);
                   } else {
                     buffered.push(value);
@@ -425,6 +443,19 @@ function hasMeaningfulInput(
  * Only tools declared for the current step can be recovered, and each candidate is
  * normalized with the same repair rules used for native tool calls.
  */
+/** Never recover a web search/fetch for localhost, ports, or completion checks. */
+function isLocalhostWebSearch(toolName: string, input: unknown): boolean {
+  if (toolName !== 'web_search' && toolName !== 'web_fetch') {
+    return false;
+  }
+
+  const text = JSON.stringify(input ?? '').toLowerCase();
+
+  return /localhost|127\.0\.0\.1|::1|0\.0\.0\.0|:5173|:5174|:54321|:54322|:54323|:3001|previewready|exit ?code|exited with/.test(
+    text,
+  );
+}
+
 export function recoverToolCallsFromText(text: string, tools: ModelTools, choice: ToolChoice): RecoveredCall[] {
   if (hasExampleCue(text)) {
     return [];
@@ -447,10 +478,15 @@ export function recoverToolCallsFromText(text: string, tools: ModelTools, choice
     }
   }
 
+  /* Completion is always honoured, even mid required-tool step. */
+  const completionAlwaysAccepted = (calls: RecoveredCall[]) => calls.every((call) => call.name === 'agent_complete');
+
   const accepts = (calls: RecoveredCall[]) =>
     calls.length > 0 &&
     calls.length <= MAX_RECOVERED_CALLS &&
-    (choice.type === 'required' || calls.some((call) => call.name === choice.toolName))
+    (choice.type === 'required' ||
+      calls.some((call) => call.name === choice.toolName) ||
+      completionAlwaysAccepted(calls))
       ? calls
       : [];
 
@@ -468,7 +504,7 @@ export function recoverToolCallsFromText(text: string, tools: ModelTools, choice
         availableToolNames: available,
       });
 
-      if (repaired) {
+      if (repaired && !isLocalhostWebSearch(repaired.toolName, repaired.input)) {
         normalized.push({ name: repaired.toolName, input: repaired.input });
       }
     }

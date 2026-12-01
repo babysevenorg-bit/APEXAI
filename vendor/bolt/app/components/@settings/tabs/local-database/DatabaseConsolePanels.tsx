@@ -6,13 +6,12 @@ import {
   type DatabaseConnectorId,
   type DatabaseConnectorStatus,
 } from '~/lib/common/databaseConnectors';
-import { APEX_DATABASE_PORT, APEX_DATABASE_VIEWER_PATH } from '~/lib/runtime/localDatabaseKit';
 import {
+  APEX_DATABASE_API_BASE,
   DATABASE_CONSOLE_AREAS,
   fetchLocalDatabaseApi,
   type ApexDatabaseSchemaTable,
 } from '~/lib/runtime/localDatabaseSettings';
-import type { PreviewInfo } from '~/lib/stores/previews';
 
 interface SchemaResponse {
   tables: ApexDatabaseSchemaTable[];
@@ -27,23 +26,15 @@ function message(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback;
 }
 
-/** Live, read-only schema and SQL views backed by the real ready database preview. */
-export function LocalConsolePanel({
-  previews,
-  onOpenConsole,
-}: {
-  previews: readonly PreviewInfo[];
-  onOpenConsole: () => void;
-}) {
+/** Live, read-only schema and SQL views backed by the host Supabase database through the Apex bridge. */
+export function LocalConsolePanel({ ready, onOpenConsole }: { ready: boolean; onOpenConsole: () => void }) {
   const [tables, setTables] = useState<ApexDatabaseSchemaTable[]>([]);
   const [schemaError, setSchemaError] = useState<string | null>(null);
   const [schemaLoading, setSchemaLoading] = useState(false);
-  const [sql, setSql] = useState('SELECT * FROM apex_notes LIMIT 10;');
+  const [sql, setSql] = useState('select * from public.items limit 10;');
   const [result, setResult] = useState<QueryResponse | null>(null);
   const [queryError, setQueryError] = useState<string | null>(null);
   const [queryRunning, setQueryRunning] = useState(false);
-
-  const ready = previews.some((preview) => preview.port === APEX_DATABASE_PORT && preview.ready);
 
   useEffect(() => {
     let active = true;
@@ -59,7 +50,7 @@ export function LocalConsolePanel({
 
     setSchemaLoading(true);
 
-    fetchLocalDatabaseApi<SchemaResponse>(previews, '/schema')
+    fetchLocalDatabaseApi<SchemaResponse>(undefined, '/schema')
       .then((body) => {
         if (active) {
           setTables(body.tables);
@@ -80,7 +71,7 @@ export function LocalConsolePanel({
     return () => {
       active = false;
     };
-  }, [previews, ready]);
+  }, [ready]);
 
   async function runQuery() {
     if (!sql.trim()) {
@@ -92,7 +83,7 @@ export function LocalConsolePanel({
     setQueryError(null);
 
     try {
-      const body = await fetchLocalDatabaseApi<QueryResponse>(previews, '/query', {
+      const body = await fetchLocalDatabaseApi<QueryResponse>(undefined, '/query', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ sql }),
@@ -112,14 +103,14 @@ export function LocalConsolePanel({
         <CardHeader>
           <CardTitle className="text-lg">Live schema</CardTitle>
           <CardDescription>
-            Apex reads tables, columns, keys and relationships from the running database at{' '}
-            <code>{APEX_DATABASE_VIEWER_PATH}/api/schema</code>.
+            Apex reads tables, columns, keys and relationships from the host Supabase database at{' '}
+            <code>{APEX_DATABASE_API_BASE}/schema</code>.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3 text-sm">
           {!ready ? (
             <p className="text-xs text-bolt-elements-textSecondary">
-              Waiting for the real port {APEX_DATABASE_PORT} preview. Start the sidecar to see the live schema.
+              The host Supabase stack is not reachable yet. Run &quot;npx supabase start&quot; on your machine.
             </p>
           ) : schemaError ? (
             <p className="text-xs text-red-500">{schemaError}</p>
@@ -127,7 +118,7 @@ export function LocalConsolePanel({
             <p className="text-xs text-bolt-elements-textSecondary">Reading the live schema…</p>
           ) : tables.length === 0 ? (
             <p className="text-xs text-bolt-elements-textSecondary">
-              No tables yet. Add a numbered migration and restart the sidecar.
+              No tables yet. Add a migration under supabase/migrations and run &quot;npx supabase db reset&quot;.
             </p>
           ) : (
             <div className="grid gap-3 sm:grid-cols-2">
@@ -292,7 +283,7 @@ export function CloudConsolePanel({
   );
 }
 
-/** The full Penguin DB console surface, with deferred areas clearly labelled. */
+/** The full database console surface, with deferred areas clearly labelled. */
 export function ConsoleAreasPanel() {
   return (
     <Card>

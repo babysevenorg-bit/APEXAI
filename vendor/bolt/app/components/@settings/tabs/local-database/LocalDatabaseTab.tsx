@@ -47,7 +47,7 @@ export default function LocalDatabaseTab() {
   const [source, setSource] = useState<DatabaseSource>('local');
   const [page, setPage] = useState<DatabasePage>('overview');
   const controller = usePenguinDatabase();
-  const { busy, config, files, previews, state } = controller;
+  const { busy, config, files, state } = controller;
 
   const [setup, setSetup] = useState<PenguinSetup>({
     name: config.name,
@@ -94,10 +94,10 @@ export default function LocalDatabaseTab() {
 
       if (startServer) {
         await controller.startLocalServer();
-        toast.info('Penguin is starting in the Apex terminal. The console opens when port 5544 is ready.');
+        toast.info('Supabase is starting in the Apex terminal. Studio is at http://localhost:54323 when ready.');
       }
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Could not set up Penguin DB.');
+      toast.error(error instanceof Error ? error.message : 'Could not set up the database.');
     }
   }
 
@@ -115,8 +115,8 @@ export default function LocalDatabaseTab() {
   }
 
   function handleOpenViewer() {
-    if (!state.ready) {
-      toast.error('Penguin is not ready yet. Start it with npm run apex:db.');
+    if (!state.viewerUrl) {
+      toast.error('Add the Supabase kit first, then run "npx supabase start".');
       return;
     }
 
@@ -126,42 +126,38 @@ export default function LocalDatabaseTab() {
   const apiExample = state.apiBaseUrl
     ? [
         `curl ${state.healthUrl}`,
-        `curl ${state.apiBaseUrl}/penguin/config`,
-        `curl ${state.apiBaseUrl}/penguin/buckets`,
         `curl ${state.apiBaseUrl}/schema`,
-        `curl "${state.apiBaseUrl}/rows?table=apex_notes"`,
         `curl -X POST ${state.apiBaseUrl}/query \\`,
         `  -H 'content-type: application/json' \\`,
-        `  -d '{"sql":"SELECT * FROM apex_notes;"}'`,
+        `  -d '{"sql":"select * from public.items limit 10;"}'`,
       ].join('\n')
-    : 'Start the Penguin server to see the real API URLs for this project.';
+    : 'Add the Supabase kit to see the real bridge endpoints for this project.';
 
   const localOnlyNotice = (
     <p className="text-sm text-bolt-elements-textSecondary">
-      Select Penguin · PGlite on the Live console page to view local database details.
+      Select Supabase local on the Live console page to view local database details.
     </p>
   );
 
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-xl font-semibold">Penguin DB Console</h2>
+        <h2 className="text-xl font-semibold">Database Console</h2>
         <p className="mt-1 text-sm text-bolt-elements-textSecondary">
-          Penguin is Apex&apos;s local-first database on PGlite. It reads the real schema, keeps row writes
-          review-first, stores files in local buckets, and never shows invented data or raw secrets. The database
-          assistant lives in a side chat you open when you need it.
+          Apex uses Supabase local: Postgres, Auth, Storage and Studio on your host. The console reads the real schema
+          and keeps queries read-only; the database assistant lives in a side chat you open when you need it.
         </p>
         <div className="mt-3 flex flex-wrap gap-2">
           <Button size="sm" onClick={openPenguinAssistant}>
-            Open Penguin side chat
+            Open database assistant
           </Button>
-          <Button size="sm" variant="outline" onClick={handleOpenViewer} disabled={!state.ready}>
-            Open console in Apex tab
+          <Button size="sm" variant="outline" onClick={handleOpenViewer} disabled={!state.viewerUrl}>
+            Open Studio in Apex tab
           </Button>
         </div>
       </div>
 
-      <nav aria-label="Penguin DB pages" className="flex flex-wrap gap-1 border-b border-bolt-elements-borderColor">
+      <nav aria-label="Database pages" className="flex flex-wrap gap-1 border-b border-bolt-elements-borderColor">
         {databasePages.map((item) => (
           <button
             key={item.id}
@@ -196,14 +192,14 @@ export default function LocalDatabaseTab() {
                   <span className="flex items-center gap-2">
                     <StatusDot active={state.ready} /> Server ready
                   </span>
-                  <span>Port {state.port}</span>
+                  <span>API port {state.port}</span>
                 </div>
                 {state.viewerUrl && (
                   <div className="space-y-1">
-                    <p className="text-xs text-bolt-elements-textSecondary">Console URL</p>
+                    <p className="text-xs text-bolt-elements-textSecondary">Studio URL</p>
                     <button
                       type="button"
-                      onClick={() => void copyValue(state.viewerUrl, 'Console URL')}
+                      onClick={() => void copyValue(state.viewerUrl, 'Studio URL')}
                       className="break-all text-left text-xs text-accent-500 hover:underline"
                     >
                       {state.viewerUrl}
@@ -227,10 +223,10 @@ export default function LocalDatabaseTab() {
       {page === 'setup' && (
         <Card>
           <CardHeader>
-            <CardTitle className="text-lg">Welcome to Penguin DB</CardTitle>
+            <CardTitle className="text-lg">Project database settings</CardTitle>
             <CardDescription>
-              Set the database name, server mode, local location, permissions and storage buckets. Everything is written
-              as reviewable project text; no cloud account or key is created.
+              These settings are reviewable project metadata. The real Supabase stack is configured by
+              supabase/config.toml and started with &quot;npx supabase start&quot;; no cloud account or key is created.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -238,7 +234,7 @@ export default function LocalDatabaseTab() {
               <label className="space-y-1 text-sm">
                 <span className="font-medium">Database name</span>
                 <input
-                  aria-label="Penguin database name"
+                  aria-label="Project database name"
                   value={setup.name}
                   onChange={(event) => setSetup((current) => ({ ...current, name: event.target.value }))}
                   className="w-full rounded-md border border-bolt-elements-borderColor bg-bolt-elements-background-depth-2 p-2 text-xs"
@@ -247,7 +243,7 @@ export default function LocalDatabaseTab() {
               <label className="space-y-1 text-sm">
                 <span className="font-medium">Server mode</span>
                 <select
-                  aria-label="Penguin server mode"
+                  aria-label="Project server mode"
                   value={setup.mode}
                   onChange={(event) => setSetup((current) => ({ ...current, mode: event.target.value as PenguinMode }))}
                   className="w-full rounded-md border border-bolt-elements-borderColor bg-bolt-elements-background-depth-2 p-2 text-xs"
@@ -263,7 +259,7 @@ export default function LocalDatabaseTab() {
               <label className="space-y-1 text-sm">
                 <span className="font-medium">Location</span>
                 <select
-                  aria-label="Penguin database location"
+                  aria-label="Project database location"
                   value={setup.location}
                   onChange={(event) =>
                     setSetup((current) => ({
@@ -273,13 +269,13 @@ export default function LocalDatabaseTab() {
                   }
                   className="w-full rounded-md border border-bolt-elements-borderColor bg-bolt-elements-background-depth-2 p-2 text-xs"
                 >
-                  <option value="local-project">This project (.apex-db)</option>
+                  <option value="local-project">This project</option>
                 </select>
               </label>
               <label className="space-y-1 text-sm">
                 <span className="font-medium">Storage buckets</span>
                 <input
-                  aria-label="Penguin storage buckets"
+                  aria-label="Project storage buckets"
                   value={bucketInput()}
                   onChange={(event) => updateBucketInput(event.target.value)}
                   placeholder="uploads, shared-files"
@@ -336,10 +332,10 @@ export default function LocalDatabaseTab() {
 
             <div className="flex flex-wrap gap-2">
               <Button size="sm" disabled={busy} onClick={() => void handleSetup(false)}>
-                Save Penguin setup
+                Save database settings
               </Button>
               <Button size="sm" variant="outline" disabled={busy} onClick={() => void handleSetup(true)}>
-                Set up &amp; start local server
+                Set up &amp; start Supabase
               </Button>
             </div>
           </CardContent>
@@ -351,12 +347,12 @@ export default function LocalDatabaseTab() {
           <Card>
             <CardHeader>
               <CardTitle className="text-lg">Database source</CardTitle>
-              <CardDescription>Switch between Penguin local and server-held cloud connectors.</CardDescription>
+              <CardDescription>Switch between Supabase local and server-held cloud connectors.</CardDescription>
             </CardHeader>
             <CardContent className="flex flex-wrap gap-2">
               <Button size="sm" variant={source === 'local' ? 'default' : 'outline'} onClick={() => setSource('local')}>
                 <span className="flex items-center gap-2">
-                  <StatusDot active={state.ready} /> Penguin · PGlite
+                  <StatusDot active={state.ready} /> Supabase local
                 </span>
               </Button>
               {cloudConnectorIds.map((connector) => (
@@ -376,7 +372,7 @@ export default function LocalDatabaseTab() {
           </Card>
 
           {source === 'local' ? (
-            <LocalConsolePanel previews={previews} onOpenConsole={handleOpenViewer} />
+            <LocalConsolePanel ready={state.ready} onOpenConsole={handleOpenViewer} />
           ) : (
             <CloudConsolePanel
               connector={source}
@@ -429,7 +425,7 @@ export default function LocalDatabaseTab() {
                 <div>
                   <div className="text-sm font-medium">Seed data</div>
                   <p className="mt-1 break-all text-xs text-bolt-elements-textSecondary">
-                    {state.seedPath ? path.relative(WORK_DIR, state.seedPath) : 'db/seed.sql (not added yet)'}
+                    {state.seedPath ? path.relative(WORK_DIR, state.seedPath) : 'supabase/seed.sql (not added yet)'}
                   </p>
                   <Button
                     size="sm"
@@ -444,8 +440,8 @@ export default function LocalDatabaseTab() {
                 <div>
                   <div className="text-sm font-medium">Kit inventory</div>
                   <p className="mt-1 text-xs text-bolt-elements-textSecondary">
-                    {state.kitFiles.length} of {controller.plan.writes.length + state.kitFiles.length} Penguin kit files
-                    present. {files ? 'Only plain text files are written.' : ''}
+                    {state.kitFiles.length} of {controller.plan.writes.length + state.kitFiles.length} Supabase kit
+                    files present. {files ? 'Only plain text files are written.' : ''}
                   </p>
                 </div>
               </CardContent>
@@ -461,20 +457,20 @@ export default function LocalDatabaseTab() {
           {source === 'local' ? (
             <Card>
               <CardHeader>
-                <CardTitle className="text-lg">Penguin backend</CardTitle>
+                <CardTitle className="text-lg">Supabase local backend</CardTitle>
                 <CardDescription>
-                  The generated sidecar exports one request handler. Server mode runs it locally; serverless mode emits
-                  a deployable adapter whose hosting is Connectable until configured.
+                  The kit configures the full Supabase stack on your host: Postgres, Auth, Storage, Studio and Edge
+                  Functions. Hosted deployment is Connectable until you connect a project.
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-2 text-xs text-bolt-elements-textSecondary">
                 <p>
-                  <code>server/apex-db.mjs</code> exposes config, buckets, objects, schema, rows, read-only queries,
-                  review-first mutations and dumps.
+                  <code>supabase/config.toml</code> defines local ports and features. Add tables in{' '}
+                  <code>supabase/migrations/*.sql</code> and seed rows in <code>supabase/seed.sql</code>.
                 </p>
                 <p>
-                  <code>server/penguin-serverless.mjs</code> exports the same handler for a Node-compatible serverless
-                  runtime. Apex does not invent a provider, region or secret.
+                  The app talks to the API with <code>@supabase/supabase-js</code>. Apex does not invent a project,
+                  region or secret.
                 </p>
               </CardContent>
             </Card>

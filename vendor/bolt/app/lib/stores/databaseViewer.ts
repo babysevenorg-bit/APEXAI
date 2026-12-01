@@ -7,15 +7,43 @@ export interface DatabaseViewerState {
   port: number;
 }
 
-/** Apex opens this popup only from a real, ready preview on the database port. */
+/** Native tab state for the database UI (Supabase Studio or a legacy preview viewer). */
 export const databaseViewerAtom = atom<DatabaseViewerState | null>(null);
 
+/** Legacy helper kept for callers that still hold a ready preview list. */
 export function selectReadyDatabasePreview(previews: readonly PreviewInfo[] | undefined): PreviewInfo | undefined {
   return previews?.find((preview) => preview.port === APEX_DATABASE_PORT && preview.ready && !!preview.baseUrl);
 }
 
-/** Build the app-owned viewer URL without trusting arbitrary preview strings. */
-export function databaseViewerUrl(preview: PreviewInfo): string | undefined {
+function normalizeViewerUrl(value: string): string | undefined {
+  try {
+    const url = new URL(value);
+
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+      return undefined;
+    }
+
+    return url.toString();
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Resolve the database viewer URL. Supabase Studio is an absolute URL; a legacy
+ * kit may still provide a path relative to a ready preview.
+ */
+export function databaseViewerUrl(preview?: PreviewInfo): string | undefined {
+  const absolute = normalizeViewerUrl(APEX_DATABASE_VIEWER_PATH);
+
+  if (absolute) {
+    return absolute;
+  }
+
+  if (!preview?.baseUrl) {
+    return undefined;
+  }
+
   try {
     const url = new URL(APEX_DATABASE_VIEWER_PATH, preview.baseUrl);
 
@@ -31,18 +59,13 @@ export function databaseViewerUrl(preview: PreviewInfo): string | undefined {
 
 export function openDatabaseViewer(previews: readonly PreviewInfo[] | undefined): DatabaseViewerState | undefined {
   const preview = selectReadyDatabasePreview(previews);
-
-  if (!preview) {
-    return undefined;
-  }
-
   const url = databaseViewerUrl(preview);
 
   if (!url) {
     return undefined;
   }
 
-  const state = { url, port: APEX_DATABASE_PORT };
+  const state = { url, port: preview?.port ?? APEX_DATABASE_PORT };
   databaseViewerAtom.set(state);
 
   return state;

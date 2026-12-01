@@ -1,0 +1,51 @@
+# Render Blueprint for hosting Apex itself (bridge + workbench).
+# Render exposes ONE port; scripts/docker-entrypoint-render.sh starts both
+# services internally and a small reverse proxy listens on $PORT.
+#
+# No secrets are committed. Set secrets in the Render dashboard or `sync: false`.
+services:
+  - type: web
+    name: apex
+    runtime: docker
+    plan: standard
+    region: oregon
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    dockerCommand: apex-entrypoint-render.sh
+    # Build heavy Next + Vite image; give it room.
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NEXT_TELEMETRY_DISABLED
+        value: "1"
+      # Bridge listens internally; ingress is Render's $PORT.
+      - key: BRIDGE_PORT
+        value: "3001"
+      - key: WORKBENCH_PORT
+        value: "5173"
+      - key: HOSTNAME
+        value: 0.0.0.0
+      # Workbench proxy + public URL. $RENDER_EXTERNAL_HOSTNAME is provided by Render.
+      - key: APEX_BRIDGE_URL
+        value: http://127.0.0.1:3001
+      - key: NEXT_PUBLIC_WORKBENCH_URL
+        value: https://$RENDER_EXTERNAL_HOSTNAME
+      # --- secrets: do NOT commit values; set in Render dashboard ---
+      - key: NVIDIA_API_KEY
+        sync: false
+      - key: APP_KEY_SECRET
+        generateValue: true
+      - key: SUPABASE_DB_URL
+        sync: false
+      # optional overrides
+      - key: NVIDIA_BASE_URL
+        value: https://integrate.api.nvidia.com/v1
+      - key: NVIDIA_CHAT_MODELS
+        sync: false
+      - key: APEX_CREDENTIALS_FILE
+        value: /opt/apex/apps/web/.data/credentials.json
+    healthCheckPath: /api/health
+    disk:
+      name: apex-data
+      mountPath: /opt/apex/apps/web/.data
+      sizeGB: 1
