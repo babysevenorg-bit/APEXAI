@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Render passes dockerCommand as an argument; it cannot clear ENTRYPOINT.
+# Delegate to the single-ingress Render entrypoint when requested.
+if [ "${1:-}" = "apex-entrypoint-render.sh" ] || [ "${RENDER:-}" = "true" ]; then
+  exec /usr/local/bin/apex-entrypoint-render.sh
+fi
+
 export PORT="${PORT:-3001}"
 export HOSTNAME="${HOSTNAME:-0.0.0.0}"
 export WORKBENCH_PORT="${WORKBENCH_PORT:-5173}"

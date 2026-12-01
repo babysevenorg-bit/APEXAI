@@ -10,8 +10,8 @@ services:
     plan: standard
     region: oregon
     dockerfilePath: ./Dockerfile
-    dockerContext: .
     dockerCommand: apex-entrypoint-render.sh
+    dockerContext: .
     # Build heavy Next + Vite image; give it room.
     envVars:
       - key: NODE_ENV
