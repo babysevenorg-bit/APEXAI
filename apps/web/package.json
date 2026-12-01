@@ -17,7 +17,11 @@
     "@apex/orchestrator": "workspace:*",
     "@apex/sandbox": "workspace:*",
     "next": "^15.5.0",
+    "pg": "^8.23.1",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.23.1"
   }
 }
