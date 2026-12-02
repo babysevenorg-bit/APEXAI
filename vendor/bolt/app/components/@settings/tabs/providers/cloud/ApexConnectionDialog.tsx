@@ -193,7 +193,7 @@ const ApexConnectionDialog: React.FC<ApexConnectionDialogProps> = ({ open, onClo
         return;
       }
 
-      const payload = (await response.json()) as { agents?: LocalAgentStatus[] };
+      const payload = (await response.json().catch(() => ({}))) as { agents?: LocalAgentStatus[] };
       const agents = payload.agents ?? [];
       setAgentStatuses(agents);
       window.dispatchEvent(new Event(APEX_LOCAL_AGENTS_UPDATED_EVENT));
